@@ -1080,8 +1080,8 @@ MonoBehaviour:
   m_CollideAgainst:
     serializedVersion: 2
     m_Bits: 513
-  m_IgnoreTag: 
-  Player
+  m_IgnoreTag: Player
+  m_TransparentLayers:
     serializedVersion: 2
     m_Bits: 4294967295
   m_MinimumDistanceFromTarget: 0.5
