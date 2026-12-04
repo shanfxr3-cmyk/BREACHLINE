@@ -1,0 +1,14 @@
+References/
+MainGame/[Ll]ibrary/
+MainGame/[Tt]emp/
+MainGame/[Oo]bj/
+MainGame/[Bb]uild/
+MainGame/[Bb]uilds/
+MainGame/[Ll]ogs/
+MainGame/[Uu]serSettings/
+*.csproj
+*.sln
+*.user
+*.pidb
+*.booproj
+.vs/
