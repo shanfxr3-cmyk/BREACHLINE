@@ -27,7 +27,7 @@ namespace GTA.Editor
         {
             TacticalAssetGenerator.GenerateAll();
 
-            if (!AssetDatabase.IsValidFolder("Assets/Scenes"))
+            if (!AssetDatabase.IsValidFolder("Assets/Scenes") && !System.IO.Directory.Exists("Assets/Scenes"))
                 AssetDatabase.CreateFolder("Assets", "Scenes");
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -305,7 +305,7 @@ namespace GTA.Editor
         private static void BuildEventSystem()
         {
             var es = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-            es.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
+            TacticalAssetGenerator.AssignUIActions(es.GetComponent<InputSystemUIInputModule>());
         }
 
         private static GameObject CreateBlock(string name, Transform parent, Vector3 pos, Vector3 scale, Material mat, int layer, SurfaceMaterial surf, int penCost)

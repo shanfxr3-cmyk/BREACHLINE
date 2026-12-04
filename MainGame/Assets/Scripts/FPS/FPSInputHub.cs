@@ -94,8 +94,47 @@ namespace TacticalFPS
         private void EnsureUIInputModuleReady()
         {
             var uiModule = FindFirstObjectByType<InputSystemUIInputModule>();
-            if (uiModule != null && uiModule.actionsAsset == null)
-                uiModule.AssignDefaultActions();
+            if (uiModule == null || uiModule.actionsAsset != null) return;
+
+            var asset = Resources.Load<InputActionAsset>("TacticalUI");
+            if (asset == null)
+            {
+                asset = ScriptableObject.CreateInstance<InputActionAsset>();
+                var map = asset.AddActionMap("UI");
+                var pt = map.AddAction("Point", InputActionType.PassThrough, "<Pointer>/position");
+                pt.expectedControlType = "Vector2";
+                var clk = map.AddAction("Click", InputActionType.PassThrough, "<Pointer>/press");
+                clk.expectedControlType = "Button";
+                var scr = map.AddAction("ScrollWheel", InputActionType.PassThrough, "<Mouse>/scroll");
+                scr.expectedControlType = "Vector2";
+                map.AddAction("MiddleClick", InputActionType.PassThrough, "<Mouse>/middleButton").expectedControlType = "Button";
+                map.AddAction("RightClick", InputActionType.PassThrough, "<Mouse>/rightButton").expectedControlType = "Button";
+                map.AddAction("Navigate", InputActionType.PassThrough, "<Gamepad>/dpad").expectedControlType = "Vector2";
+                map.AddAction("Submit", InputActionType.Button, "*/{Submit}");
+                map.AddAction("Cancel", InputActionType.Button, "*/{Cancel}");
+            }
+
+            uiModule.actionsAsset = asset;
+            var uiMap = asset.FindActionMap("UI");
+            if (uiMap != null)
+            {
+                try
+                {
+                    uiModule.point = InputActionReference.Create(uiMap.FindAction("Point"));
+                    uiModule.leftClick = InputActionReference.Create(uiMap.FindAction("Click"));
+                    uiModule.scrollWheel = InputActionReference.Create(uiMap.FindAction("ScrollWheel"));
+                    uiModule.middleClick = InputActionReference.Create(uiMap.FindAction("MiddleClick"));
+                    uiModule.rightClick = InputActionReference.Create(uiMap.FindAction("RightClick"));
+                    uiModule.move = InputActionReference.Create(uiMap.FindAction("Navigate"));
+                    uiModule.submit = InputActionReference.Create(uiMap.FindAction("Submit"));
+                    uiModule.cancel = InputActionReference.Create(uiMap.FindAction("Cancel"));
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"[FPSInputHub] UI action reference binding fallback: {ex.Message}");
+                }
+            }
+            asset.Enable();
         }
 
         private void Update()

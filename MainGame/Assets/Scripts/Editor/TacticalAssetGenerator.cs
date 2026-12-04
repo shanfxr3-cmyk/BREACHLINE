@@ -1,5 +1,8 @@
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+using System.IO;
 using TacticalFPS;
 
 namespace GTA.Editor
@@ -23,6 +26,7 @@ namespace GTA.Editor
 
             GenerateWeapons();
             GenerateKitMaterials();
+            GenerateDefaultUIInputActions();
 
             AssetDatabase.SaveAssets();
             if (!BuildPipeline.isBuildingPlayer)
@@ -275,11 +279,81 @@ namespace GTA.Editor
             EditorUtility.SetDirty(mat);
         }
 
+        private static void GenerateDefaultUIInputActions()
+        {
+            const string assetPath = "Assets/Resources/TacticalUI.inputactions";
+            if (!File.Exists(assetPath))
+            {
+                var temp = ScriptableObject.CreateInstance<InputActionAsset>();
+                temp.name = "TacticalUI";
+                var map = temp.AddActionMap("UI");
+                var pt = map.AddAction("Point", InputActionType.PassThrough, "<Pointer>/position");
+                pt.expectedControlType = "Vector2";
+                var clk = map.AddAction("Click", InputActionType.PassThrough, "<Pointer>/press");
+                clk.expectedControlType = "Button";
+                var scr = map.AddAction("ScrollWheel", InputActionType.PassThrough, "<Mouse>/scroll");
+                scr.expectedControlType = "Vector2";
+                map.AddAction("MiddleClick", InputActionType.PassThrough, "<Mouse>/middleButton").expectedControlType = "Button";
+                map.AddAction("RightClick", InputActionType.PassThrough, "<Mouse>/rightButton").expectedControlType = "Button";
+                map.AddAction("Navigate", InputActionType.PassThrough, "<Gamepad>/dpad").expectedControlType = "Vector2";
+                map.AddAction("Submit", InputActionType.Button, "*/{Submit}");
+                map.AddAction("Cancel", InputActionType.Button, "*/{Cancel}");
+
+                File.WriteAllText(assetPath, temp.ToJson());
+                Object.DestroyImmediate(temp);
+                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+            }
+        }
+
+        public static bool AssignUIActions(InputSystemUIInputModule uiInput)
+        {
+            if (uiInput == null) return false;
+            const string assetPath = "Assets/Resources/TacticalUI.inputactions";
+            if (!File.Exists(assetPath))
+                GenerateDefaultUIInputActions();
+
+            var mainAsset = AssetDatabase.LoadAssetAtPath<InputActionAsset>(assetPath);
+            if (mainAsset == null) return false;
+
+            bool changed = false;
+            if (uiInput.actionsAsset != mainAsset)
+            {
+                uiInput.actionsAsset = mainAsset;
+                changed = true;
+            }
+
+            Object[] subAssets = AssetDatabase.LoadAllAssetsAtPath(assetPath);
+            for (int i = 0; i < subAssets.Length; i++)
+            {
+                if (subAssets[i] is InputActionReference actRef && actRef.action != null)
+                {
+                    switch (actRef.action.name)
+                    {
+                        case "Point": if (uiInput.point != actRef) { uiInput.point = actRef; changed = true; } break;
+                        case "Click": if (uiInput.leftClick != actRef) { uiInput.leftClick = actRef; changed = true; } break;
+                        case "ScrollWheel": if (uiInput.scrollWheel != actRef) { uiInput.scrollWheel = actRef; changed = true; } break;
+                        case "MiddleClick": if (uiInput.middleClick != actRef) { uiInput.middleClick = actRef; changed = true; } break;
+                        case "RightClick": if (uiInput.rightClick != actRef) { uiInput.rightClick = actRef; changed = true; } break;
+                        case "Navigate": if (uiInput.move != actRef) { uiInput.move = actRef; changed = true; } break;
+                        case "Submit": if (uiInput.submit != actRef) { uiInput.submit = actRef; changed = true; } break;
+                        case "Cancel": if (uiInput.cancel != actRef) { uiInput.cancel = actRef; changed = true; } break;
+                    }
+                }
+            }
+
+            return changed;
+        }
+
         private static void EnsureFolder(string parent, string folder)
         {
             string full = $"{parent}/{folder}";
             if (!AssetDatabase.IsValidFolder(full))
-                AssetDatabase.CreateFolder(parent, folder);
+            {
+                if (!Directory.Exists(full))
+                    AssetDatabase.CreateFolder(parent, folder);
+                else
+                    AssetDatabase.ImportAsset(full, ImportAssetOptions.ImportRecursive);
+            }
         }
     }
 }

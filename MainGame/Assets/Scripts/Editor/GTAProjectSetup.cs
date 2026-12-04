@@ -28,11 +28,19 @@ namespace GTA.Editor
         [MenuItem("Tools/GTA/Configure Galaxy A71 & Audit All")]
         public static void ConfigureAndAuditAll()
         {
+            TacticalAssetGenerator.GenerateAll();
+            if (!Application.isPlaying && !BuildPipeline.isBuildingPlayer)
+                TacticalLevelGenerator.GenerateLevel();
+
             ConfigureAndroidPlayerSettings();
             ConfigureURPPipelineTiers();
             ConfigureTexturesASTC6x6();
             ConfigureMaterialsInstancingAndAudit();
             AuditAndFixScenesAndPrefabs();
+
+            if (!Application.isPlaying && !BuildPipeline.isBuildingPlayer)
+                TacticalLevelGenerator.EnsureBuildScenesRegistered();
+
             AssetDatabase.SaveAssets();
             if (!BuildPipeline.isBuildingPlayer)
                 AssetDatabase.Refresh();
@@ -472,9 +480,8 @@ namespace GTA.Editor
                 }
 
                 var uiInput = go.GetComponent<InputSystemUIInputModule>();
-                if (uiInput != null && uiInput.actionsAsset == null)
+                if (uiInput != null && TacticalAssetGenerator.AssignUIActions(uiInput))
                 {
-                    uiInput.AssignDefaultActions();
                     EditorUtility.SetDirty(uiInput);
                     dirty = true;
                 }
