@@ -59,8 +59,9 @@
 
 ## Latest DevOps & Code Audit Fixes
 - Resolved `CS0104` `GraphicsTier` ambiguity in `BodycamRigEffect.cs` and `UnityEngine.ShadowQuality` ambiguity in `GTAProjectSetup.cs`.
-- Added `[InitializeOnLoadMethod]` `CIBuild.AutoPrepareCloudBuildProject()` so Unity DevOps `default-android` (`UnityEditor.CloudBuild.Builder.Build`) generates `WeaponConfig` assets, kit materials, `GTA_URP_Low`/`Medium` tiers, and `TacticalCQB.unity` (scene index 0) **before** player build scene collection begins.
+- Removed failing `[InitializeOnLoadMethod]` and guarded `CIBuild` / `GTAProjectSetup` callbacks so Unity DevOps batch builds (`preExportMethod`) generate `WeaponConfig` assets, kit materials, `TacticalUI.inputactions`, `GTA_URP_Low`/`Medium` tiers, and `TacticalCQB.unity` (scene index 0) cleanly.
 - Fixed open hollow optic sight windows (`OpticBaseMount`, `OpticPost_L/R`, `OpticHood_Top`) and twin iron rear sights in `WeaponViewFactory.cs` so ADS sights are never occluded.
 - Removed forced wrist Euler override in `TwoBoneIKSolver.cs` and backwards-walk `Forward` clamp bug in `FPSController.cs`.
 - Eliminated top-HUD overlap across `PerformanceOverlay`, `FPSTouchHUD`, and `BodycamRigEffect`, fixed `Slider` `HandleSlideArea`, and added focus/disable touch-release guards across touch controls.
 - Fixed AI self-raycast collision, post-bake `NavMeshAgent` snapping/warping (`RuntimeNavMeshBuilder`, `TacticalAI`, `SquadMateAI`), SquadMate left/right formation separation, AI weapon/IFF props, and 0-hostile mission completion guard.
+- Fixed Android splash-to-Frame-1 boot crash vectors: disabled `disableDepthAndStencilBuffers`, disabled `androidUseSwappy`, enabled `use32BitDisplayBuffer`, prioritized `OpenGLES3` ahead of `Vulkan` fallback in `GTAProjectSetup`, switched `GTA_URP_Low`/`Medium` upscaling from `FSR` to `Auto`, added null-safe shader fallback in `WeaponViewFactory`, added boot fire grace delay in `SquadMateAI`/`TacticalAI`, and attached `UniversalAdditionalCameraData` on `FPS_Camera`.

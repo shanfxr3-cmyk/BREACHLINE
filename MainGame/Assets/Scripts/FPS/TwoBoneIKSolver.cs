@@ -55,19 +55,22 @@ namespace TacticalFPS
             if (Vector3.Dot(bendAxis, poleDir) < 0f)
                 bendAxis = -bendAxis;
 
-            Vector3 desiredUpperDir = Quaternion.AngleAxis(angleA, Vector3.Cross(dir, bendAxis).normalized) * dir;
-            Vector3 newElbowPos = aPos + desiredUpperDir * abLen;
+            Vector3 rotAxis = Vector3.Cross(dir, bendAxis);
+            Vector3 desiredUpperDir = Quaternion.AngleAxis(angleA, rotAxis.sqrMagnitude > 1e-6f ? rotAxis.normalized : bendNormal) * dir;
 
             // Rotate upper arm so (bPos - aPos) aligns with desiredUpperDir
             Vector3 currentUpperDir = (bPos - aPos).normalized;
-            if (Vector3.Dot(currentUpperDir, desiredUpperDir) < -0.999f)
+            if (currentUpperDir.sqrMagnitude > 1e-6f && desiredUpperDir.sqrMagnitude > 1e-6f)
             {
-                upper.rotation = Quaternion.AngleAxis(180f, bendNormal) * upper.rotation;
-            }
-            else
-            {
-                Quaternion upperDelta = Quaternion.FromToRotation(currentUpperDir, desiredUpperDir);
-                upper.rotation = upperDelta * upper.rotation;
+                if (Vector3.Dot(currentUpperDir, desiredUpperDir) < -0.999f)
+                {
+                    upper.rotation = Quaternion.AngleAxis(180f, bendNormal) * upper.rotation;
+                }
+                else
+                {
+                    Quaternion upperDelta = Quaternion.FromToRotation(currentUpperDir, desiredUpperDir);
+                    upper.rotation = upperDelta * upper.rotation;
+                }
             }
 
             // Recompute lower dir after upper rotation and align forearm to (target - lower.position)

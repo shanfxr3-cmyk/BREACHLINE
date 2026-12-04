@@ -25,7 +25,7 @@ namespace TacticalFPS
         public static WeaponViewInstance BuildView(WeaponConfig cfg, Transform parent, Material muzzleFlashMat = null)
         {
             if (_urpLit == null)
-                _urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                _urpLit = ResolveDefaultShader();
 
             var root = new GameObject($"Weapon_{cfg.displayName}");
             root.transform.SetParent(parent, false);
@@ -102,8 +102,11 @@ namespace TacticalFPS
                     bodyMat, weaponLayer);
 
                 Material reticleMat = CreateWeaponMaterial(new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f);
-                reticleMat.EnableKeyword("_EMISSION");
-                reticleMat.SetColor("_EmissionColor", new Color(1.8f, 0.28f, 0.18f, 1f));
+                if (reticleMat != null)
+                {
+                    reticleMat.EnableKeyword("_EMISSION");
+                    reticleMat.SetColor("_EmissionColor", new Color(1.8f, 0.28f, 0.18f, 1f));
+                }
                 CreatePart("OpticReticleDot", PrimitiveType.Sphere, root.transform,
                     cfg.sightLocalPos,
                     new Vector3(0.0024f, 0.0024f, 0.0024f),
@@ -175,7 +178,7 @@ namespace TacticalFPS
         {
             if (handBone == null) return null;
             if (_urpLit == null)
-                _urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                _urpLit = ResolveDefaultShader();
 
             var propRoot = new GameObject("AI_CarbineProp");
             propRoot.transform.SetParent(handBone, false);
@@ -187,15 +190,27 @@ namespace TacticalFPS
             CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.28f), new Vector3(0.018f, 0.15f, 0.018f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
 
             Material iffMat = CreateWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
-            iffMat.EnableKeyword("_EMISSION");
-            iffMat.SetColor("_EmissionColor", isFriendly ? new Color(0.2f, 1.1f, 1.5f, 1f) : new Color(1.4f, 0.25f, 0.15f, 1f));
+            if (iffMat != null)
+            {
+                iffMat.EnableKeyword("_EMISSION");
+                iffMat.SetColor("_EmissionColor", isFriendly ? new Color(0.2f, 1.1f, 1.5f, 1f) : new Color(1.4f, 0.25f, 0.15f, 1f));
+            }
             CreatePart("AI_IFFMarker", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, 0.04f, 0.02f), new Vector3(0.018f, 0.014f, 0.04f), iffMat, 0);
 
             return propRoot;
         }
 
+        private static Shader ResolveDefaultShader()
+        {
+            return Shader.Find("Universal Render Pipeline/Lit")
+                ?? Shader.Find("Universal Render Pipeline/Simple Lit")
+                ?? Shader.Find("Standard")
+                ?? Shader.Find("Sprites/Default");
+        }
+
         private static Material CreateWeaponMaterial(Color color, float metallic, float smoothness)
         {
+            if (_urpLit == null) return null;
             var mat = new Material(_urpLit);
             mat.color = color;
             mat.SetColor("_BaseColor", color);
@@ -218,7 +233,7 @@ namespace TacticalFPS
             var rend = go.GetComponent<Renderer>();
             if (rend != null)
             {
-                rend.sharedMaterial = mat;
+                if (mat != null) rend.sharedMaterial = mat;
                 rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             return go;

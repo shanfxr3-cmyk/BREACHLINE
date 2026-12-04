@@ -201,8 +201,8 @@ namespace GTA.Editor
                 playerAnim.applyRootMotion = false;
             }
 
-            // Camera + AudioListener
-            var camGo = new GameObject("FPS_Camera", typeof(Camera), typeof(AudioListener));
+            // Camera + AudioListener + URP Additional Camera Data
+            var camGo = new GameObject("FPS_Camera", typeof(Camera), typeof(AudioListener), typeof(UnityEngine.Rendering.Universal.UniversalAdditionalCameraData));
             camGo.tag = "MainCamera";
             camGo.transform.SetParent(playerGo.transform, false);
             var fpsCam = camGo.GetComponent<Camera>();

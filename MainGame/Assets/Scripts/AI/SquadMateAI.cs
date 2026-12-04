@@ -42,6 +42,7 @@ namespace TacticalFPS
 
         private void Start()
         {
+            _nextFireTime = Time.time + 1.25f;
             _audio = FindFirstObjectByType<TacticalAudioManager>();
             if (followLeader == null)
             {

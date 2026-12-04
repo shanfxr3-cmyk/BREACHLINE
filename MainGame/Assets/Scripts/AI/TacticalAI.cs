@@ -78,6 +78,7 @@ namespace TacticalFPS
 
         private void Start()
         {
+            _nextFireTime = Time.time + 1.15f;
             _audio = FindFirstObjectByType<TacticalAudioManager>();
             var player = FindFirstObjectByType<FPSController>();
             if (player != null) _target = player.transform;

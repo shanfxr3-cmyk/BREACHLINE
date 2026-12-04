@@ -50,8 +50,9 @@ namespace GTA.Editor
         public static void ConfigureAndroidPlayerSettings()
         {
             PlayerSettings.colorSpace = ColorSpace.Linear;
+            PlayerSettings.use32BitDisplayBuffer = true;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
-            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan });
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3, GraphicsDeviceType.Vulkan });
 
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -84,7 +85,7 @@ namespace GTA.Editor
                 lowAsset,
                 rendererData,
                 renderScale: 0.67f,
-                upscaling: UpscalingFilterSelection.FSR,
+                upscaling: UpscalingFilterSelection.Auto,
                 supportsHdr: false,
                 msaaSamples: 1,
                 shadowCascades: 1,
@@ -102,7 +103,7 @@ namespace GTA.Editor
                 mediumAsset,
                 rendererData,
                 renderScale: 0.85f,
-                upscaling: UpscalingFilterSelection.FSR,
+                upscaling: UpscalingFilterSelection.Auto,
                 supportsHdr: true,
                 msaaSamples: 1,
                 shadowCascades: 2,
