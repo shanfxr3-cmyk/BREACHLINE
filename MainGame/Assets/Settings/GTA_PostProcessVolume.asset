@@ -51,15 +51,15 @@ MonoBehaviour:
   m_AdvancedMode: 0
   threshold:
     m_OverrideState: 1
-    m_Value: 0.9
+    m_Value: 0.95
     min: 0
   intensity:
     m_OverrideState: 1
-    m_Value: 0.7
+    m_Value: 0.55
     min: 0
   scatter:
     m_OverrideState: 1
-    m_Value: 0.72
+    m_Value: 0.68
     min: 0
     max: 1
   clamp:
@@ -85,7 +85,7 @@ MonoBehaviour:
     m_Value: {fileID: 2800000, guid: b1000000000000000000000000000001, type: 3}
   dirtIntensity:
     m_OverrideState: 1
-    m_Value: 2.2
+    m_Value: 1.5
     min: 0
 --- !u!114 &1003
 MonoBehaviour:
@@ -103,7 +103,7 @@ MonoBehaviour:
   m_AdvancedMode: 0
   intensity:
     m_OverrideState: 1
-    m_Value: 0.065
+    m_Value: 0.045
     min: 0
     max: 1
 --- !u!114 &1004
@@ -131,12 +131,12 @@ MonoBehaviour:
     m_Value: {x: 0.5, y: 0.5}
   intensity:
     m_OverrideState: 1
-    m_Value: 0.22
+    m_Value: 0.14
     min: 0
     max: 1
   smoothness:
     m_OverrideState: 1
-    m_Value: 0.35
+    m_Value: 0.45
     min: 0.01
     max: 1
   rounded:
@@ -158,15 +158,15 @@ MonoBehaviour:
   m_AdvancedMode: 0
   postExposure:
     m_OverrideState: 1
-    m_Value: 0.15
+    m_Value: 0.55
   contrast:
     m_OverrideState: 1
-    m_Value: 18
+    m_Value: 10
     min: -100
     max: 100
   colorFilter:
     m_OverrideState: 1
-    m_Value: {r: 1.03, g: 0.98, b: 0.92, a: 1}
+    m_Value: {r: 1.03, g: 0.99, b: 0.94, a: 1}
     hdr: 1
     showAlpha: 0
     showEyeDropper: 1

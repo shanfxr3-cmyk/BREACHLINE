@@ -56,6 +56,8 @@ namespace GTA.Mobile
         private readonly Queue<GameObject> _decalPool = new Queue<GameObject>();
         private const int MaxActiveDecals = 32;
 
+        private CharacterController _playerController;
+
         private void Awake()
         {
             _currentMag = magazineCapacity;
@@ -65,14 +67,25 @@ namespace GTA.Mobile
                 muzzlePointLight.enabled = false;
             if (muzzleFlashMesh != null)
                 muzzleFlashMesh.enabled = false;
+
+            int exclude = LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
+            hitMask &= ~exclude;
+            _playerController = GetComponentInParent<CharacterController>();
         }
 
         private void Start()
         {
             if (inputManager == null) inputManager = GTAInputManager.Instance;
             if (aimCamera == null) aimCamera = Camera.main;
+            if (cameraController == null) cameraController = FindFirstObjectByType<GTACameraController>();
+            if (mobileHUD == null) mobileHUD = FindFirstObjectByType<GTAMobileHUD>();
+            if (_playerController == null) _playerController = GetComponentInParent<CharacterController>();
+
             if (inputManager != null)
+            {
+                inputManager.OnFirePressed -= TryFireSingle;
                 inputManager.OnFirePressed += TryFireSingle;
+            }
             mobileHUD?.UpdateAmmo(_currentMag, reserveAmmo, false);
         }
 
@@ -223,7 +236,12 @@ namespace GTA.Mobile
             casing.transform.position = ejectionPort.position;
             casing.transform.rotation = ejectionPort.rotation * Quaternion.Euler(90f, 0f, 0f);
             casing.transform.localScale = new Vector3(0.011f, 0.018f, 0.011f);
-            casing.layer = LayerMask.NameToLayer("Ignore Raycast");
+            int ignoreLayer = LayerMask.NameToLayer("Ignore Raycast");
+            if (ignoreLayer >= 0) casing.layer = ignoreLayer;
+
+            var col = casing.GetComponent<Collider>();
+            if (col != null && _playerController != null)
+                Physics.IgnoreCollision(col, _playerController, true);
 
             var rend = casing.GetComponent<Renderer>();
             if (rend != null && brassCasingMaterial != null)
@@ -276,6 +294,7 @@ namespace GTA.Mobile
             var main = ps.main;
             main.duration = 0.25f;
             main.loop = false;
+            main.stopAction = ParticleSystemStopAction.Destroy;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.12f, 0.28f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(2.5f, 6.5f);
             main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.055f);
@@ -292,8 +311,12 @@ namespace GTA.Mobile
             shape.radius = 0.02f;
 
             var psRend = go.GetComponent<ParticleSystemRenderer>();
-            if (psRend != null && sparkMaterial != null)
-                psRend.sharedMaterial = sparkMaterial;
+            if (psRend != null)
+            {
+                psRend.renderMode = ParticleSystemRenderMode.Billboard;
+                psRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (sparkMaterial != null) psRend.sharedMaterial = sparkMaterial;
+            }
 
             ps.Play();
             Destroy(go, 0.6f);

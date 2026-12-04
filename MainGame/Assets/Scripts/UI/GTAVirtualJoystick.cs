@@ -25,6 +25,15 @@ namespace GTA.Mobile
             if (canvasGroup != null) canvasGroup.alpha = idleAlpha;
         }
 
+        private void OnDisable()
+        {
+            _activePointerId = -1;
+            _input = Vector2.zero;
+            if (handle != null) handle.anchoredPosition = Vector2.zero;
+            if (canvasGroup != null) canvasGroup.alpha = idleAlpha;
+            GTAInputManager.Instance?.SetJoystickMove(Vector2.zero);
+        }
+
         public void OnPointerDown(PointerEventData eventData)
         {
             if (_activePointerId != -1) return;

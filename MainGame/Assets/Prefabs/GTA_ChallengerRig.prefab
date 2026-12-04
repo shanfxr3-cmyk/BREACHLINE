@@ -10,7 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4539570319485278}
   - component: {fileID: 137590728635760190}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_sword_holder
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -92,7 +92,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4673752023357538}
   - component: {fileID: 137194127647681826}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_dress
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -174,7 +174,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4684817993573364}
   - component: {fileID: 137122755714988432}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_teeth
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -256,7 +256,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4508042781136852}
   - component: {fileID: 137226245628386962}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_tongue
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -338,7 +338,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4028977240579680}
   - component: {fileID: 137593450709273968}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_pants
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -420,7 +420,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4170368042282376}
   - component: {fileID: 137018370573958016}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_sword_holder2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -438,7 +438,6 @@ Transform:
   m_LocalPosition: {x: -0.0013561249, y: 1.3200345, z: -0.04899597}
   m_LocalScale: {x: 1.0000011, y: 1.0000013, z: 1.0000008}
   m_Children:
-  - {fileID: 494143772238001342}
   m_Father: {fileID: 4625890776483348}
   m_RootOrder: 18
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -503,7 +502,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4413610989800040}
   - component: {fileID: 137151583463768128}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_eyes_refl 1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -584,7 +583,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4018875146797340}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_RightHandProp
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -615,7 +614,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4035145025639752}
   - component: {fileID: 137423075303866926}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_sholders
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -697,7 +696,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4075217855476048}
   - component: {fileID: 137408519196129256}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_knife
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -779,7 +778,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4625890776483348}
   - component: {fileID: 95302561256819686}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: Chal_Rig
   m_TagString: Player
   m_Icon: {fileID: 0}
@@ -819,7 +818,6 @@ Transform:
   - {fileID: 4684817993573364}
   - {fileID: 4508042781136852}
   - {fileID: 4928461861711794}
-  - {fileID: 6599807225124442081}
   m_Father: {fileID: 0}
   m_RootOrder: 0
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -834,8 +832,8 @@ Animator:
   m_Enabled: 1
   m_Avatar: {fileID: 9000000, guid: 6a0af412b3bd5e4429eb52b218255660, type: 3}
   m_Controller: {fileID: 9100000, guid: c1000000000000000000000000000001, type: 2}
-  m_CullingMode: 1
-  m_UpdateMode: 1
+  m_CullingMode: 0
+  m_UpdateMode: 0
   m_ApplyRootMotion: 0
   m_LinearVelocityBlending: 0
   m_WarningMessage: 
@@ -852,7 +850,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4503049408902586}
   - component: {fileID: 137308191192772332}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_beard
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -934,7 +932,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4309967172133590}
   - component: {fileID: 137843891169021562}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_hood
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1016,7 +1014,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4044680243087214}
   - component: {fileID: 137022789036346384}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_boots
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1098,7 +1096,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4930831422770514}
   - component: {fileID: 137059065809742786}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_eyes_refl2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1180,7 +1178,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4490108735487692}
   - component: {fileID: 137720734040347444}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_helm
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1262,7 +1260,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4903184179945810}
   - component: {fileID: 137028659948814626}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_eyes_refl
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1344,7 +1342,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4829093464541632}
   - component: {fileID: 137755446660818248}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_hair
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1426,7 +1424,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4405824424735574}
   - component: {fileID: 137696762473139924}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_head
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1513,9 +1511,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4928461861711794}
   - component: {fileID: 137847526374144228}
-  - component: {fileID: 8268645412009108949}
-  - component: {fileID: 5183453464586397912}
-  m_Layer: 12
+  m_Layer: 8
   m_Name: challenger_torso
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1596,7 +1592,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4375019373647858}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_LeftHandProp
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1627,7 +1623,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4995186144475980}
   - component: {fileID: 137840944078217768}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_hands
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1709,7 +1705,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4674259910664144}
   - component: {fileID: 137923462247939992}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: challenger_fingers
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1781,65 +1777,3 @@ SkinnedMeshRenderer:
     m_Center: {x: -0.17944352, y: -0.2437427, z: -0.4030502}
     m_Extent: {x: 0.4884053, y: 0.29711306, z: 0.446008}
   m_DirtyAABB: 0
---- !u!1 &5889074847916733109
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 6599807225124442081}
-  - component: {fileID: 6041714709775189890}
-  m_Layer: 0
-  m_Name: FoliageRepulsion
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &6599807225124442081
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5889074847916733109}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.5, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_Children: []
-  m_Father: {fileID: 4625890776483348}
-  m_RootOrder: 22
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &9209738605739818688
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 494143772238001342}
-  - component: {fileID: 3610685012896297291}
-  m_Layer: 0
-  m_Name: LanternParent
-  m_TagString: Untagged
-  m_Icon: {fileID: 7866945982896999795, guid: 0000000000000000d000000000000000, type: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &494143772238001342
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 9209738605739818688}
-  m_LocalRotation: {x: -0.4296906, y: -0.55583656, z: -0.4437406, w: 0.5563327}
-  m_LocalPosition: {x: -0.2758, y: 0.4244, z: 0.1886}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_Children: []
-  m_Father: {fileID: 4170368042282376}
-  m_RootOrder: 0
-  m_LocalEulerAnglesHint: {x: -76.263, y: -86.90401, z: -3.8780003}

@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -6,9 +5,10 @@ using UnityEngine.UI;
 namespace GTA.Mobile
 {
     /// <summary>
-    /// Responsive GTA touch button supporting press, hold, release, and active-state visual feedback.
+    /// Responsive multi-touch GTA action button supporting press, hold (without thumb-drift cancel),
+    /// toggle state, and visual highlight feedback.
     /// </summary>
-    public class GTATouchButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    public class GTATouchButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
     {
         public enum ButtonAction { Jump, Sprint, Aim, Fire }
 
@@ -19,6 +19,7 @@ namespace GTA.Mobile
         [SerializeField] private Color activeColor = new Color(0.95f, 0.68f, 0.18f, 0.88f);
         [SerializeField] private float pressedScale = 0.90f;
 
+        private int _activePointerId = -1;
         private bool _isPressed;
         private bool _isToggled;
         private Vector3 _baseScale = Vector3.one;
@@ -30,8 +31,19 @@ namespace GTA.Mobile
             RefreshVisual();
         }
 
+        private void OnDisable()
+        {
+            _activePointerId = -1;
+            _isPressed = false;
+            _isToggled = false;
+            ApplyInput(false);
+            RefreshVisual();
+        }
+
         public void OnPointerDown(PointerEventData eventData)
         {
+            if (_activePointerId != -1 && _activePointerId != eventData.pointerId) return;
+            _activePointerId = eventData.pointerId;
             _isPressed = true;
             if (toggleMode)
                 _isToggled = !_isToggled;
@@ -42,20 +54,12 @@ namespace GTA.Mobile
 
         public void OnPointerUp(PointerEventData eventData)
         {
+            if (eventData.pointerId != _activePointerId) return;
+            _activePointerId = -1;
             _isPressed = false;
             if (!toggleMode)
                 ApplyInput(false);
             RefreshVisual();
-        }
-
-        public void OnPointerExit(PointerEventData eventData)
-        {
-            if (_isPressed && !toggleMode)
-            {
-                _isPressed = false;
-                ApplyInput(false);
-                RefreshVisual();
-            }
         }
 
         private void ApplyInput(bool down)

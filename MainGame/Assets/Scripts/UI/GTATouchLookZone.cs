@@ -33,5 +33,10 @@ namespace GTA.Mobile
             if (eventData.pointerId != _activePointerId) return;
             _activePointerId = -1;
         }
+
+        private void OnDisable()
+        {
+            _activePointerId = -1;
+        }
     }
 }

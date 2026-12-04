@@ -67,7 +67,7 @@ Shader "GTA/Volumetric Sun Shaft"
                 half texAlpha = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv).r;
                 half3 n = normalize(IN.normalWS);
                 half3 v = normalize(IN.viewDirWS);
-                half viewFade = pow(abs(dot(n, v)), _FresnelPower);
+                half viewFade = pow(max(abs(dot(n, v)), 1.0e-4), _FresnelPower);
                 half vertFade = saturate(IN.uv.y * 1.4) * saturate((1.0 - IN.uv.y) * 2.5);
                 half4 col = _Color;
                 col.a *= texAlpha * viewFade * vertFade;

@@ -38,6 +38,7 @@ namespace GTA.Mobile
         {
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (font == null) font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            if (font == null) font = Font.CreateDynamicFontFromOSFont("sans-serif", 22);
 
             if (ammoText == null && ammoPanel != null)
             {
@@ -85,6 +86,7 @@ namespace GTA.Mobile
         private void Start()
         {
             if (inputManager == null) inputManager = GTAInputManager.Instance;
+            if (characterController == null) characterController = FindFirstObjectByType<GTACharacterController>();
         }
 
         private void Update()

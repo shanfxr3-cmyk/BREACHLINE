@@ -1,12 +1,15 @@
 using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 
 namespace GTA.Mobile
 {
     /// <summary>
     /// Unified input hub bridging GTA mobile touch HUD controls and desktop/gamepad InputSystem fallback.
+    /// Executes first (-100) so character, camera, and weapon consume fresh per-frame input cleanly.
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     public class GTAInputManager : MonoBehaviour
     {
         public static GTAInputManager Instance { get; private set; }
@@ -39,6 +42,19 @@ namespace GTA.Mobile
                 return;
             }
             Instance = this;
+            EnsureUIInputModuleReady();
+        }
+
+        private void Start()
+        {
+            EnsureUIInputModuleReady();
+        }
+
+        private void EnsureUIInputModuleReady()
+        {
+            var uiModule = FindFirstObjectByType<InputSystemUIInputModule>();
+            if (uiModule != null && uiModule.actionsAsset == null)
+                uiModule.AssignDefaultActions();
         }
 
         private void Update()
@@ -65,8 +81,10 @@ namespace GTA.Mobile
                     OnJumpPressed?.Invoke();
             }
 
+            // Guard desktop mouse polling so mobile touchscreens do not spoof mouse fire/aim events
+            bool allowMouseInput = !Application.isMobilePlatform || Cursor.lockState == CursorLockMode.Locked;
             var mouse = Mouse.current;
-            if (mouse != null)
+            if (allowMouseInput && mouse != null)
             {
                 keyAim = mouse.rightButton.isPressed;
                 keyFireHeld = mouse.leftButton.isPressed;
@@ -104,9 +122,9 @@ namespace GTA.Mobile
             }
 
             MoveInput = _touchMove.sqrMagnitude > 0.001f ? _touchMove : keyboardMove;
-            IsSprinting = (_touchSprint || keySprint) && MoveInput.sqrMagnitude > 0.05f && !IsAiming;
             IsAiming = _touchAim || keyAim;
             IsFiring = _touchFire || keyFireHeld;
+            IsSprinting = (_touchSprint || keySprint) && MoveInput.sqrMagnitude > 0.05f && !IsAiming && !IsFiring;
 
             Vector2 rawLook = (_touchLookBuffer * touchLookSensitivity) + mouseLook;
             if (invertY) rawLook.y = -rawLook.y;

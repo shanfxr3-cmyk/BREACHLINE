@@ -141,7 +141,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_NoiseProfile: {fileID: 11400000, guid: 46965f9cbaf525742a6da4c2172a99cd, type: 2}
   m_PivotOffset: {x: 0, y: 0, z: 0}
-  m_AmplitudeGain: 0.3
+  m_AmplitudeGain: 0
   m_FrequencyGain: 0.2
   mNoiseOffsets: {x: 0, y: 0, z: 0}
 --- !u!1 &953227511577075091
@@ -435,7 +435,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_NoiseProfile: {fileID: 11400000, guid: 46965f9cbaf525742a6da4c2172a99cd, type: 2}
   m_PivotOffset: {x: 0, y: 0, z: 0}
-  m_AmplitudeGain: 0.3
+  m_AmplitudeGain: 0
   m_FrequencyGain: 0.2
   mNoiseOffsets: {x: 0, y: 0, z: 0}
 --- !u!1 &5124716108385545706
@@ -725,7 +725,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_NoiseProfile: {fileID: 11400000, guid: 46965f9cbaf525742a6da4c2172a99cd, type: 2}
   m_PivotOffset: {x: 0, y: 0, z: 0}
-  m_AmplitudeGain: 0.3
+  m_AmplitudeGain: 0
   m_FrequencyGain: 0.2
   mNoiseOffsets: {x: 0, y: 0, z: 0}
 --- !u!1 &6333144650067166509
@@ -907,17 +907,24 @@ MonoBehaviour:
   playerTarget: {fileID: 0}
   aimFollowPivot: {fileID: 0}
   freeLookCam: {fileID: 8745341641394998849}
+  exploreVCam: {fileID: 0}
   aimVCam: {fileID: 0}
   impulseSource: {fileID: 4256540570827347244}
-  yawSensitivity: 1.6
-  pitchSensitivity: 1.15
-  minPitch: -32
-  maxPitch: 58
-  normalFov: 55
+  yawSensitivity: 1.15
+  pitchSensitivity: 0.85
+  pivotHeight: 1.56
+  minPitch: -18
+  maxPitch: 48
+  initialPitch: 12
+  exploreShoulderOffset: {x: 0.42, y: 0.14, z: 0}
+  exploreDistance: 3.55
+  sprintDistance: 4.1
+  normalFov: 58
   sprintFov: 66
-  aimFov: 38
-  fovLerpSpeed: 8
-  sprintShakeAmplitude: 0.25
+  aimShoulderOffset: {x: 0.58, y: 0.1, z: 0}
+  aimDistance: 1.65
+  aimFov: 40
+  fovLerpSpeed: 9
 --- !u!1 &8745341641394998848
 GameObject:
   m_ObjectHideFlags: 0
@@ -936,7 +943,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &8745341641394998850
 Transform:
   m_ObjectHideFlags: 0
@@ -970,7 +977,7 @@ MonoBehaviour:
   - m_Script
   m_LockStageInInspector: 
   m_StreamingVersion: 20170927
-  m_Priority: 10
+  m_Priority: 0
   m_StandbyUpdate: 2
   m_LookAt: {fileID: 4399786004726619809}
   m_Follow: {fileID: 4399786004726619809}
@@ -978,8 +985,8 @@ MonoBehaviour:
   m_Lens:
     FieldOfView: 55
     OrthographicSize: 10
-    NearClipPlane: 0.01
-    FarClipPlane: 2000
+    NearClipPlane: 0.2
+    FarClipPlane: 450
     Dutch: 0
     ModeOverride: 0
     LensShift: {x: 0, y: 0}
@@ -1065,7 +1072,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8745341641394998848}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e501d18bb52cf8c40b1853ca4904654f, type: 3}
   m_Name: 
@@ -1074,14 +1081,14 @@ MonoBehaviour:
     serializedVersion: 2
     m_Bits: 513
   m_IgnoreTag: 
-  m_TransparentLayers:
+  Player
     serializedVersion: 2
     m_Bits: 4294967295
-  m_MinimumDistanceFromTarget: 0.01
+  m_MinimumDistanceFromTarget: 0.5
   m_AvoidObstacles: 1
   m_DistanceLimit: 0
   m_MinimumOcclusionTime: 0
-  m_CameraRadius: 0.1
+  m_CameraRadius: 0.25
   m_Strategy: 0
   m_MaximumEffort: 4
   m_SmoothingTime: 0
@@ -1160,9 +1167,9 @@ Camera:
     y: 0
     width: 1
     height: 1
-  near clip plane: 0.01
-  far clip plane: 2000
-  field of view: 45
+  near clip plane: 0.2
+  far clip plane: 450
+  field of view: 58
   orthographic: 0
   orthographic size: 10
   m_Depth: -1
@@ -1196,11 +1203,11 @@ MonoBehaviour:
   m_ShowCameraFrustum: 0
   m_IgnoreTimeScale: 0
   m_WorldUpOverride: {fileID: 0}
-  m_UpdateMethod: 2
+  m_UpdateMethod: 1
   m_BlendUpdateMethod: 1
   m_DefaultBlend:
     m_Style: 1
-    m_Time: 2
+    m_Time: 0.2
     m_CustomCurve:
       serializedVersion: 2
       m_Curve: []

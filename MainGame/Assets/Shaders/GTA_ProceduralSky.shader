@@ -61,7 +61,7 @@ SubShader {
 
         static const float kCameraHeight = 0.0001;
 
-        #define kRAYLEIGH (lerp(0.0, 0.0025, pow(abs(_AtmosphereThickness),2.5)))      // Rayleigh constant
+        #define kRAYLEIGH (lerp(0.0, 0.0025, pow(max(abs(_AtmosphereThickness), 1.0e-4), 2.5)))      // Rayleigh constant
         #define kMIE 0.0010             // Mie constant
         #define kSUN_BRIGHTNESS 20.0    // Sun brightness
 
@@ -294,7 +294,7 @@ SubShader {
             }
 
         #if SKYBOX_SUNDISK == SKYBOX_SUNDISK_HQ
-            OUT.vertex          = -v.vertex;
+            OUT.vertex          = -v.vertex.xyz;
         #elif SKYBOX_SUNDISK == SKYBOX_SUNDISK_SIMPLE
             OUT.rayDir          = half3(-eyeRay);
         #else
@@ -337,7 +337,8 @@ SubShader {
         half getMiePhase(half eyeCos, half eyeCos2)
         {
             half temp = 1.0 + MIE_G2 - 2.0 * MIE_G * eyeCos;
-            temp = pow(temp, pow(_SunSize,0.65) * 10);
+            temp = max(temp, 1.0e-4); // prevent negative or zero pow base, esp. in half precision
+            temp = pow(temp, pow(max(_SunSize, 1.0e-4), 0.65) * 10);
             temp = max(temp,1.0e-4); // prevent division by zero, esp. in half precision
             temp = 1.5 * ((1.0 - MIE_G2) / (2.0 + MIE_G2)) * (1.0 + eyeCos2) / temp;
             #if defined(UNITY_COLORSPACE_GAMMA) && SKYBOX_COLOR_IN_TARGET_COLOR_SPACE
@@ -355,7 +356,7 @@ SubShader {
             half spot = 1.0 - smoothstep(0.0, _SunSize, dist);
             return spot * spot;
         #else // SKYBOX_SUNDISK_HQ
-            half focusedEyeCos = pow(saturate(dot(lightPos, ray)), _SunSizeConvergence);
+            half focusedEyeCos = pow(max(saturate(dot(lightPos, ray)), 1.0e-4), _SunSizeConvergence);
             return getMiePhase(-focusedEyeCos, focusedEyeCos * focusedEyeCos);
         #endif
         }

@@ -65,6 +65,26 @@ namespace GTA.Editor
             urpAsset.shadowDistance = 85f;
             urpAsset.useSRPBatcher = true;
 
+            var rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/GTA_URP_Renderer.asset");
+            if (rendererData != null)
+            {
+                if (rendererData.postProcessData == null)
+                {
+                    var ppData = AssetDatabase.LoadAssetAtPath<PostProcessData>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
+                    if (ppData == null)
+                    {
+                        string[] ppGuids = AssetDatabase.FindAssets("t:PostProcessData");
+                        if (ppGuids.Length > 0)
+                            ppData = AssetDatabase.LoadAssetAtPath<PostProcessData>(AssetDatabase.GUIDToAssetPath(ppGuids[0]));
+                    }
+                    if (ppData != null)
+                    {
+                        rendererData.postProcessData = ppData;
+                        EditorUtility.SetDirty(rendererData);
+                    }
+                }
+            }
+
             GraphicsSettings.defaultRenderPipeline = urpAsset;
             for (int i = 0; i < QualitySettings.names.Length; i++)
             {
