@@ -51,7 +51,6 @@ namespace GTA.Mobile
         private float _muzzleFlashTimer;
         private Vector3 _slideRestLocalPos;
         private float _slideKick;
-        private bool _wasFiringHeld;
 
         private readonly Queue<GameObject> _decalPool = new Queue<GameObject>();
         private const int MaxActiveDecals = 32;
@@ -100,13 +99,8 @@ namespace GTA.Mobile
             UpdateMuzzleFlash();
             UpdateSlideKick();
 
-            if (inputManager != null)
-            {
-                bool firingHeld = inputManager.IsFiring;
-                if (firingHeld && (!_wasFiringHeld || Time.time >= _nextFireTime + 0.08f))
-                    TryFireSingle();
-                _wasFiringHeld = firingHeld;
-            }
+            if (inputManager != null && inputManager.IsFiring && Time.time >= _nextFireTime)
+                TryFireSingle();
         }
 
         private void TryFireSingle()
@@ -261,12 +255,13 @@ namespace GTA.Mobile
         {
             if (bulletDecalMaterial == null) return;
 
-            GameObject decal;
-            if (_decalPool.Count >= MaxActiveDecals)
+            GameObject decal = null;
+            while (_decalPool.Count >= MaxActiveDecals && decal == null)
             {
                 decal = _decalPool.Dequeue();
             }
-            else
+
+            if (decal == null)
             {
                 decal = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 decal.name = "BulletHoleDecal";

@@ -17,21 +17,40 @@ namespace GTA.Mobile
         [SerializeField] private Texture lensDirtTexture;
         [SerializeField] private bool applyGoldenHourFog = true;
 
+        private GraphicsTier _activeTier = GraphicsTier.High;
+
         private void OnEnable()
         {
+            SyncTierFromController();
             ApplySettings();
         }
 
         private void Start()
         {
+            SyncTierFromController();
             ApplySettings();
-            if (Application.isPlaying)
+            if (Application.isPlaying && _activeTier != GraphicsTier.Low)
                 StartCoroutine(RefreshReflectionProbesNextFrame());
+        }
+
+        public void ApplyTier(GraphicsTier tier)
+        {
+            _activeTier = tier;
+            ApplySettings();
+        }
+
+        private void SyncTierFromController()
+        {
+            if (QualityTierController.Instance != null)
+                _activeTier = QualityTierController.Instance.CurrentTier;
+            else if (Application.isPlaying && Application.isMobilePlatform)
+                _activeTier = GraphicsTier.Low;
         }
 
         private IEnumerator RefreshReflectionProbesNextFrame()
         {
             yield return null;
+            if (_activeTier == GraphicsTier.Low) yield break;
             DynamicGI.UpdateEnvironment();
             var probes = FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None);
             foreach (var probe in probes)
@@ -46,15 +65,23 @@ namespace GTA.Mobile
 
         public void ApplySettings()
         {
+            bool enableBloom = _activeTier != GraphicsTier.Low;
+            bool highBloom = _activeTier == GraphicsTier.High;
+            bool enableCaAndGrain = _activeTier == GraphicsTier.High;
+            bool enableVignette = _activeTier != GraphicsTier.Low;
+
             var volume = GetComponent<Volume>();
             if (volume != null)
             {
                 volume.isGlobal = true;
-                VolumeProfile profile = volume.sharedProfile;
+                VolumeProfile profile = Application.isPlaying ? volume.profile : volume.sharedProfile;
                 if (profile == null)
                 {
                     profile = ScriptableObject.CreateInstance<VolumeProfile>();
-                    volume.sharedProfile = profile;
+                    if (Application.isPlaying)
+                        volume.profile = profile;
+                    else
+                        volume.sharedProfile = profile;
                 }
 
                 if (!profile.TryGet(out Tonemapping tonemapping))
@@ -64,32 +91,36 @@ namespace GTA.Mobile
 
                 if (!profile.TryGet(out Bloom bloom))
                     bloom = profile.Add<Bloom>(true);
-                bloom.active = true;
+                bloom.active = enableBloom;
                 bloom.threshold.Override(0.95f);
-                bloom.intensity.Override(0.55f);
+                bloom.intensity.Override(highBloom ? 0.55f : 0.40f);
                 bloom.scatter.Override(0.68f);
-                bloom.highQualityFiltering.Override(true);
-                if (lensDirtTexture != null)
+                bloom.highQualityFiltering.Override(highBloom);
+                if (highBloom && lensDirtTexture != null)
                 {
                     bloom.dirtTexture.Override(lensDirtTexture);
                     bloom.dirtIntensity.Override(1.5f);
                 }
+                else
+                {
+                    bloom.dirtIntensity.Override(0f);
+                }
 
                 if (!profile.TryGet(out ChromaticAberration ca))
                     ca = profile.Add<ChromaticAberration>(true);
-                ca.active = true;
+                ca.active = enableCaAndGrain;
                 ca.intensity.Override(0.045f);
 
                 if (!profile.TryGet(out FilmGrain grain))
                     grain = profile.Add<FilmGrain>(true);
-                grain.active = true;
+                grain.active = enableCaAndGrain;
                 grain.type.Override(FilmGrainLookup.Medium3);
                 grain.intensity.Override(0.12f);
                 grain.response.Override(0.8f);
 
                 if (!profile.TryGet(out Vignette vignette))
                     vignette = profile.Add<Vignette>(true);
-                vignette.active = true;
+                vignette.active = enableVignette;
                 vignette.intensity.Override(0.14f);
                 vignette.smoothness.Override(0.45f);
                 vignette.rounded.Override(true);

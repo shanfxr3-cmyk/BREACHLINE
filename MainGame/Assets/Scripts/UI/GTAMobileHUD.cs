@@ -37,7 +37,6 @@ namespace GTA.Mobile
         private void EnsureHudLabels()
         {
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (font == null) font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             if (font == null) font = Font.CreateDynamicFontFromOSFont("sans-serif", 22);
 
             if (ammoText == null && ammoPanel != null)

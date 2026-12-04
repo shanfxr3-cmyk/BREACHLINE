@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using Cinemachine;
 
 namespace GTA.Mobile
@@ -144,8 +146,10 @@ namespace GTA.Mobile
                 _mainCamera.tag = "MainCamera";
                 _mainCamera.nearClipPlane = 0.20f;
                 _mainCamera.farClipPlane = 450f;
-                _mainCamera.allowHDR = true;
-                _mainCamera.allowMSAA = true;
+
+                var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+                _mainCamera.allowHDR = urp != null && urp.supportsHDR;
+                _mainCamera.allowMSAA = urp != null && urp.msaaSampleCount > 1;
 
                 _brain = _mainCamera.GetComponent<CinemachineBrain>();
                 if (_brain != null)

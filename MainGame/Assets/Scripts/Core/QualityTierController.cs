@@ -1,0 +1,166 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+
+namespace GTA.Mobile
+{
+    public enum GraphicsTier
+    {
+        Low = 0,
+        Medium = 1,
+        High = 2
+    }
+
+    /// <summary>
+    /// Manages LOW / MEDIUM / HIGH quality tiers at runtime:
+    /// swaps URP quality levels, enforces FPS cap, HDR/MSAA, texture mip limit,
+    /// anisotropic limits, shadow softness, and post-processing tier overrides.
+    /// </summary>
+    [DefaultExecutionOrder(-90)]
+    public class QualityTierController : MonoBehaviour
+    {
+        private const string PrefKeyTier = "GTA_GraphicsTier";
+
+        public static QualityTierController Instance { get; private set; }
+
+        public GraphicsTier CurrentTier { get; private set; } = GraphicsTier.Low;
+        public int TargetFrameRate { get; private set; } = 30;
+        public float CurrentRenderScale
+        {
+            get
+            {
+                var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+                return urp != null ? urp.renderScale : 1f;
+            }
+        }
+
+        public event Action<GraphicsTier> OnTierChanged;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void Bootstrap()
+        {
+            if (Instance != null) return;
+            var existing = FindFirstObjectByType<QualityTierController>();
+            if (existing != null)
+            {
+                Instance = existing;
+                return;
+            }
+
+            var go = new GameObject("QualityTierController");
+            DontDestroyOnLoad(go);
+            go.AddComponent<QualityTierController>();
+        }
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+            DontDestroyOnLoad(gameObject);
+
+            int defaultTier = Application.isMobilePlatform ? (int)GraphicsTier.Low : (int)GraphicsTier.High;
+            int saved = PlayerPrefs.GetInt(PrefKeyTier, defaultTier);
+            GraphicsTier initial = (GraphicsTier)Mathf.Clamp(saved, 0, 2);
+
+            ApplyTier(initial, save: false);
+        }
+
+        private void OnEnable()
+        {
+            SceneManager.sceneLoaded += HandleSceneLoaded;
+        }
+
+        private void OnDisable()
+        {
+            SceneManager.sceneLoaded -= HandleSceneLoaded;
+        }
+
+        private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            ApplyTier(CurrentTier, save: false);
+        }
+
+        public void CycleTier()
+        {
+            int next = ((int)CurrentTier + 1) % 3;
+            ApplyTier((GraphicsTier)next, save: true);
+        }
+
+        public void ApplyTier(GraphicsTier tier, bool save = true)
+        {
+            CurrentTier = tier;
+
+            int maxLevel = Mathf.Max(0, QualitySettings.names.Length - 1);
+            int targetLevel = Mathf.Clamp((int)tier, 0, maxLevel);
+            if (QualitySettings.GetQualityLevel() != targetLevel)
+                QualitySettings.SetQualityLevel(targetLevel, true);
+
+            QualitySettings.vSyncCount = 0;
+            TargetFrameRate = tier == GraphicsTier.Low ? 30 : 60;
+            Application.targetFrameRate = TargetFrameRate;
+
+            // Cap textures at 1024 on Low (mip limit 1 halves 2048 assets) while preserving full res on Med/High
+            QualitySettings.globalTextureMipmapLimit = tier == GraphicsTier.Low ? 1 : 0;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+            int maxAniso = tier == GraphicsTier.Low ? 2 : (tier == GraphicsTier.Medium ? 4 : 8);
+            int minAniso = tier == GraphicsTier.Low ? 1 : -1;
+            Texture.SetGlobalAnisotropicFilteringLimits(minAniso, maxAniso);
+
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            bool hdr = urp != null ? urp.supportsHDR : (tier != GraphicsTier.Low);
+            bool msaa = urp != null ? urp.msaaSampleCount > 1 : (tier == GraphicsTier.High);
+
+            var cameras = FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (Camera cam in cameras)
+            {
+                if (cam == null) continue;
+                cam.allowHDR = hdr;
+                cam.allowMSAA = msaa;
+
+                var camData = cam.GetUniversalAdditionalCameraData();
+                if (camData != null)
+                {
+                    camData.renderPostProcessing = true;
+                    camData.antialiasing = AntialiasingMode.None;
+                }
+            }
+
+            if (RenderSettings.sun != null)
+            {
+                RenderSettings.sun.shadows = tier == GraphicsTier.Low ? LightShadows.Hard : LightShadows.Soft;
+            }
+
+            var postConfigs = FindObjectsByType<GTAPostProcessConfigurator>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var cfg in postConfigs)
+            {
+                if (cfg != null)
+                    cfg.ApplyTier(tier);
+            }
+
+            if (save)
+            {
+                PlayerPrefs.SetInt(PrefKeyTier, (int)tier);
+                PlayerPrefs.Save();
+            }
+
+            OnTierChanged?.Invoke(tier);
+            Debug.Log($"[QualityTierController] Tier={tier}, TargetFPS={TargetFrameRate}, RenderScale={CurrentRenderScale:F2}, HDR={hdr}, MSAA={msaa}");
+        }
+
+        public static string GetShortLabel(GraphicsTier tier)
+        {
+            switch (tier)
+            {
+                case GraphicsTier.Low: return "LOW";
+                case GraphicsTier.Medium: return "MED";
+                default: return "HIGH";
+            }
+        }
+    }
+}

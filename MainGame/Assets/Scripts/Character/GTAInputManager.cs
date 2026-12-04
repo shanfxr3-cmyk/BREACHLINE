@@ -33,6 +33,10 @@ namespace GTA.Mobile
         private bool _touchSprint;
         private bool _touchAim;
         private bool _touchFire;
+        private bool _benchmarkActive;
+        private Vector2 _benchmarkMove;
+        private Vector2 _benchmarkLook;
+        private bool _benchmarkAim;
 
         private void Awake()
         {
@@ -121,6 +125,17 @@ namespace GTA.Mobile
                     keySprint = true;
             }
 
+            if (_benchmarkActive)
+            {
+                MoveInput = _benchmarkMove;
+                IsAiming = _benchmarkAim;
+                IsFiring = false;
+                IsSprinting = false;
+                LookDelta = _benchmarkLook;
+                _touchLookBuffer = Vector2.zero;
+                return;
+            }
+
             MoveInput = _touchMove.sqrMagnitude > 0.001f ? _touchMove : keyboardMove;
             IsAiming = _touchAim || keyAim;
             IsFiring = _touchFire || keyFireHeld;
@@ -130,6 +145,14 @@ namespace GTA.Mobile
             if (invertY) rawLook.y = -rawLook.y;
             LookDelta = rawLook;
             _touchLookBuffer = Vector2.zero;
+        }
+
+        public void SetBenchmarkInput(bool active, Vector2 move, Vector2 lookDelta, bool aiming)
+        {
+            _benchmarkActive = active;
+            _benchmarkMove = Vector2.ClampMagnitude(move, 1f);
+            _benchmarkLook = lookDelta;
+            _benchmarkAim = aiming;
         }
 
         public void SetJoystickMove(Vector2 value)

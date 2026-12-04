@@ -1,37 +1,45 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+using GTA.Mobile;
 
 namespace GTA.Editor
 {
     /// <summary>
-    /// Enforces Samsung Galaxy A71 4G (Snapdragon 730 / Adreno 618) Android PlayerSettings,
-    /// URP 2-cascade soft shadow / MSAA 2x / HDR configuration, ASTC 6x6 textures,
-    /// GPU Instancing, and performs a full material & shader audit.
+    /// Enforces Android Vulkan / IL2CPP ARM64 settings, builds Low/Medium/High URP pipeline assets
+    /// (preserving the original look as High and targeting Galaxy A71 4G on Low),
+    /// configures textures/materials, and audits scenes & prefabs for missing references.
     /// </summary>
     public static class GTAProjectSetup
     {
+        private const string RendererPath = "Assets/Settings/GTA_URP_Renderer.asset";
+        private const string LowUrpPath = "Assets/Settings/GTA_URP_Low.asset";
+        private const string MediumUrpPath = "Assets/Settings/GTA_URP_Medium.asset";
+        private const string HighUrpPath = "Assets/Settings/GTA_URP_Asset.asset";
+        private const string LensDirtPath = "Assets/Textures/VFX/LensDirt_GTA.png";
+
         [MenuItem("Tools/GTA/Configure Galaxy A71 & Audit All")]
         public static void ConfigureAndAuditAll()
         {
             ConfigureAndroidPlayerSettings();
-            ConfigureURPPipeline();
+            ConfigureURPPipelineTiers();
             ConfigureTexturesASTC6x6();
             ConfigureMaterialsInstancingAndAudit();
+            AuditAndFixScenesAndPrefabs();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[GTAProjectSetup] Galaxy A71 configuration and asset audit completed cleanly.");
+            Debug.Log("[GTAProjectSetup] P0 configuration and full project audit completed cleanly.");
         }
 
         public static void ConfigureAndroidPlayerSettings()
         {
-            PlayerSettings.companyName = "GTAVerticalSlice";
-            PlayerSettings.productName = "GTA_StreetSlice";
-            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.gtaverticalslice.streetslice");
-
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan });
@@ -49,51 +57,255 @@ namespace GTA.Editor
             PlayerSettings.MTRendering = true;
         }
 
-        public static void ConfigureURPPipeline()
+        public static void ConfigureURPPipelineTiers()
         {
-            var urpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/GTA_URP_Asset.asset");
-            if (urpAsset == null)
+            var rendererData = EnsureRendererData();
+            if (rendererData == null)
             {
-                Debug.LogWarning("[GTAProjectSetup] GTA_URP_Asset.asset not found at Assets/Settings/GTA_URP_Asset.asset.");
+                Debug.LogWarning("[GTAProjectSetup] GTA_URP_Renderer.asset not found or could not be created.");
                 return;
             }
 
-            urpAsset.supportsHDR = true;
-            urpAsset.msaaSampleCount = 2;
-            urpAsset.shadowCascadeCount = 2;
-            urpAsset.mainLightShadowmapResolution = 2048;
-            urpAsset.shadowDistance = 85f;
-            urpAsset.useSRPBatcher = true;
+            var highAsset = EnsureOrLoadURPAsset(HighUrpPath, rendererData);
+            var mediumAsset = EnsureOrLoadURPAsset(MediumUrpPath, rendererData);
+            var lowAsset = EnsureOrLoadURPAsset(LowUrpPath, rendererData);
 
-            var rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/GTA_URP_Renderer.asset");
-            if (rendererData != null)
+            // LOW tier: Galaxy A71 4G target
+            ConfigureURPAsset(
+                lowAsset,
+                rendererData,
+                renderScale: 0.67f,
+                upscaling: UpscalingFilterSelection.FSR,
+                supportsHdr: false,
+                msaaSamples: 1,
+                shadowCascades: 1,
+                mainShadowRes: 1024,
+                shadowDistance: 30f,
+                softShadows: false,
+                additionalLightMode: LightRenderingMode.PerVertex,
+                maxAdditionalLights: 2,
+                additionalLightShadows: false,
+                requireDepth: false,
+                requireOpaque: false);
+
+            // MEDIUM tier: balanced mobile tier (adds HDR, soft shadows, per-pixel additional lights, 2 cascades)
+            ConfigureURPAsset(
+                mediumAsset,
+                rendererData,
+                renderScale: 0.85f,
+                upscaling: UpscalingFilterSelection.FSR,
+                supportsHdr: true,
+                msaaSamples: 1,
+                shadowCascades: 2,
+                mainShadowRes: 1024,
+                shadowDistance: 55f,
+                softShadows: true,
+                additionalLightMode: LightRenderingMode.PerPixel,
+                maxAdditionalLights: 4,
+                additionalLightShadows: false,
+                requireDepth: true,
+                requireOpaque: false);
+
+            // HIGH tier: preserves original golden-hour look
+            ConfigureURPAsset(
+                highAsset,
+                rendererData,
+                renderScale: 1.0f,
+                upscaling: UpscalingFilterSelection.Auto,
+                supportsHdr: true,
+                msaaSamples: 2,
+                shadowCascades: 2,
+                mainShadowRes: 2048,
+                shadowDistance: 85f,
+                softShadows: true,
+                additionalLightMode: LightRenderingMode.PerPixel,
+                maxAdditionalLights: 8,
+                additionalLightShadows: true,
+                requireDepth: true,
+                requireOpaque: true);
+
+            // Keep Low as the default active/Android pipeline so A71 boots safely on LOW
+            GraphicsSettings.defaultRenderPipeline = lowAsset;
+            ConfigureQualitySettingsTiers(lowAsset, mediumAsset, highAsset);
+        }
+
+        private static UniversalRendererData EnsureRendererData()
+        {
+            var rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(RendererPath);
+            if (rendererData == null)
             {
-                if (rendererData.postProcessData == null)
+                rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
+                AssetDatabase.CreateAsset(rendererData, RendererPath);
+            }
+
+            bool dirty = false;
+            if (rendererData.postProcessData == null)
+            {
+                string[] ppGuids = AssetDatabase.FindAssets("t:PostProcessData");
+                if (ppGuids.Length > 0)
                 {
-                    var ppData = AssetDatabase.LoadAssetAtPath<PostProcessData>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
-                    if (ppData == null)
-                    {
-                        string[] ppGuids = AssetDatabase.FindAssets("t:PostProcessData");
-                        if (ppGuids.Length > 0)
-                            ppData = AssetDatabase.LoadAssetAtPath<PostProcessData>(AssetDatabase.GUIDToAssetPath(ppGuids[0]));
-                    }
-                    if (ppData != null)
-                    {
-                        rendererData.postProcessData = ppData;
-                        EditorUtility.SetDirty(rendererData);
-                    }
+                    rendererData.postProcessData = AssetDatabase.LoadAssetAtPath<PostProcessData>(AssetDatabase.GUIDToAssetPath(ppGuids[0]));
+                    dirty = true;
                 }
             }
 
-            GraphicsSettings.defaultRenderPipeline = urpAsset;
-            for (int i = 0; i < QualitySettings.names.Length; i++)
+            if (dirty)
+                EditorUtility.SetDirty(rendererData);
+
+            return rendererData;
+        }
+
+        private static UniversalRenderPipelineAsset EnsureOrLoadURPAsset(string path, UniversalRendererData rendererData)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
+            if (asset != null) return asset;
+
+            asset = UniversalRenderPipelineAsset.Create(rendererData);
+            AssetDatabase.CreateAsset(asset, path);
+            EditorUtility.SetDirty(asset);
+            return asset;
+        }
+
+        private static void ConfigureURPAsset(
+            UniversalRenderPipelineAsset asset,
+            UniversalRendererData rendererData,
+            float renderScale,
+            UpscalingFilterSelection upscaling,
+            bool supportsHdr,
+            int msaaSamples,
+            int shadowCascades,
+            int mainShadowRes,
+            float shadowDistance,
+            bool softShadows,
+            LightRenderingMode additionalLightMode,
+            int maxAdditionalLights,
+            bool additionalLightShadows,
+            bool requireDepth,
+            bool requireOpaque)
+        {
+            if (asset == null) return;
+
+            asset.renderScale = renderScale;
+            asset.upscalingFilter = upscaling;
+            asset.supportsHDR = supportsHdr;
+            asset.msaaSampleCount = msaaSamples;
+            asset.shadowCascadeCount = shadowCascades;
+            asset.mainLightShadowmapResolution = mainShadowRes;
+            asset.shadowDistance = shadowDistance;
+            asset.maxAdditionalLightsCount = maxAdditionalLights;
+            asset.useSRPBatcher = true;
+
+            var so = new SerializedObject(asset);
+            SetBool(so, "m_SoftShadowsSupported", softShadows);
+            SetBool(so, "m_AdditionalLightShadowsSupported", additionalLightShadows);
+            SetBool(so, "m_RequireDepthTexture", requireDepth);
+            SetBool(so, "m_RequireOpaqueTexture", requireOpaque);
+            SetBool(so, "m_MainLightShadowsSupported", true);
+            SetInt(so, "m_AdditionalLightsRenderingMode", (int)additionalLightMode);
+            SetInt(so, "m_MainLightRenderingMode", (int)LightRenderingMode.PerPixel);
+
+            SerializedProperty rendererList = so.FindProperty("m_RendererDataList");
+            if (rendererList != null && rendererData != null)
             {
-                QualitySettings.SetQualityLevel(i, false);
-                QualitySettings.renderPipeline = urpAsset;
-                QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+                if (rendererList.arraySize == 0)
+                    rendererList.InsertArrayElementAtIndex(0);
+                rendererList.GetArrayElementAtIndex(0).objectReferenceValue = rendererData;
+                SetInt(so, "m_DefaultRendererIndex", 0);
             }
-            QualitySettings.SetQualityLevel(Mathf.Min(2, QualitySettings.names.Length - 1), true);
-            EditorUtility.SetDirty(urpAsset);
+
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(asset);
+        }
+
+        private static void ConfigureQualitySettingsTiers(
+            UniversalRenderPipelineAsset lowAsset,
+            UniversalRenderPipelineAsset mediumAsset,
+            UniversalRenderPipelineAsset highAsset)
+        {
+            var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/QualitySettings.asset");
+            if (assets != null && assets.Length > 0 && assets[0] != null)
+            {
+                var so = new SerializedObject(assets[0]);
+                SetInt(so, "m_CurrentQuality", 0);
+
+                SerializedProperty levels = so.FindProperty("m_QualitySettings");
+                if (levels != null && levels.isArray)
+                {
+                    var tierAssets = new[] { lowAsset, mediumAsset, highAsset };
+                    var tierNames = new[] { "Low", "Medium", "High" };
+                    var pixelLights = new[] { 1, 2, 4 };
+                    var shadowModes = new[] { (int)ShadowQuality.HardOnly, (int)ShadowQuality.All, (int)ShadowQuality.All };
+                    var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High };
+                    var shadowCascades = new[] { 1, 2, 2 };
+                    var shadowDistances = new[] { 30f, 55f, 85f };
+                    var texLimits = new[] { 1, 0, 0 };
+                    var aaSamples = new[] { 0, 0, 2 };
+                    var lodBiases = new[] { 1.2f, 2.0f, 3.0f };
+
+                    for (int i = 0; i < Mathf.Min(3, levels.arraySize); i++)
+                    {
+                        SerializedProperty level = levels.GetArrayElementAtIndex(i);
+                        SetRelativeString(level, "name", tierNames[i]);
+                        SetRelativeObject(level, "customRenderPipeline", tierAssets[i]);
+                        SetRelativeInt(level, "pixelLightCount", pixelLights[i]);
+                        SetRelativeInt(level, "shadows", shadowModes[i]);
+                        SetRelativeInt(level, "shadowResolution", shadowRes[i]);
+                        SetRelativeInt(level, "shadowCascades", shadowCascades[i]);
+                        SetRelativeFloat(level, "shadowDistance", shadowDistances[i]);
+                        SetRelativeInt(level, "textureQuality", texLimits[i]);
+                        SetRelativeInt(level, "anisotropicTextures", (int)AnisotropicFiltering.Enable);
+                        SetRelativeInt(level, "antiAliasing", aaSamples[i]);
+                        SetRelativeInt(level, "vSyncCount", 0);
+                        SetRelativeFloat(level, "lodBias", lodBiases[i]);
+
+                        SerializedProperty excluded = level.FindPropertyRelative("excludedTargetPlatforms");
+                        if (excluded != null && excluded.isArray)
+                        {
+                            for (int j = excluded.arraySize - 1; j >= 0; j--)
+                            {
+                                string plat = excluded.GetArrayElementAtIndex(j).stringValue;
+                                if (string.Equals(plat, "Android", StringComparison.OrdinalIgnoreCase))
+                                    excluded.DeleteArrayElementAtIndex(j);
+                            }
+                        }
+                    }
+                }
+
+                SerializedProperty defaultMap = so.FindProperty("m_PerPlatformDefaultQuality");
+                if (defaultMap != null && defaultMap.isArray)
+                {
+                    bool setAndroid = false;
+                    for (int i = 0; i < defaultMap.arraySize; i++)
+                    {
+                        SerializedProperty entry = defaultMap.GetArrayElementAtIndex(i);
+                        SerializedProperty key = entry.FindPropertyRelative("first");
+                        SerializedProperty val = entry.FindPropertyRelative("second");
+                        if (key != null && val != null && string.Equals(key.stringValue, "Android", StringComparison.OrdinalIgnoreCase))
+                        {
+                            val.intValue = 0; // Low tier default on Android
+                            setAndroid = true;
+                            break;
+                        }
+                    }
+
+                    if (!setAndroid)
+                    {
+                        int idx = defaultMap.arraySize;
+                        defaultMap.InsertArrayElementAtIndex(idx);
+                        SerializedProperty entry = defaultMap.GetArrayElementAtIndex(idx);
+                        SerializedProperty key = entry.FindPropertyRelative("first");
+                        SerializedProperty val = entry.FindPropertyRelative("second");
+                        if (key != null) key.stringValue = "Android";
+                        if (val != null) val.intValue = 0;
+                    }
+                }
+
+                so.ApplyModifiedPropertiesWithoutUndo();
+                AssetDatabase.SaveAssets();
+            }
+
+            if (QualitySettings.names.Length > 0)
+                QualitySettings.SetQualityLevel(0, false);
         }
 
         public static void ConfigureTexturesASTC6x6()
@@ -155,12 +367,157 @@ namespace GTA.Editor
                 string msg = "[GTAProjectSetup] Broken/pink materials detected:\n - " + string.Join("\n - ", brokenMaterials);
                 Debug.LogError(msg);
                 if (Application.isBatchMode)
-                    throw new System.InvalidOperationException(msg);
+                    throw new InvalidOperationException(msg);
             }
             else
             {
                 Debug.Log($"[GTAProjectSetup] Audited {matGuids.Length} materials: 0 broken/pink materials, GPU Instancing enabled.");
             }
+        }
+
+        public static void AuditAndFixScenesAndPrefabs()
+        {
+            var missingIssues = new List<string>();
+            Texture lensDirtTex = AssetDatabase.LoadAssetAtPath<Texture>(LensDirtPath);
+
+            // Audit prefabs
+            string[] prefabGuids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Prefabs" });
+            foreach (string guid in prefabGuids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (prefab == null) continue;
+
+                AuditHierarchy(prefab, path, missingIssues, lensDirtTex, out bool dirty);
+                if (dirty)
+                    PrefabUtility.SavePrefabAsset(prefab);
+            }
+
+            // Audit enabled build scenes only outside active builds/play mode to avoid disrupting BuildPlayer
+            if (!Application.isPlaying && !BuildPipeline.isBuildingPlayer)
+            {
+                string activeScenePath = SceneManager.GetActiveScene().path;
+                foreach (EditorBuildSettingsScene buildScene in EditorBuildSettings.scenes)
+                {
+                    if (!buildScene.enabled || string.IsNullOrEmpty(buildScene.path)) continue;
+
+                    Scene scene = EditorSceneManager.OpenScene(buildScene.path, OpenSceneMode.Single);
+                    bool sceneDirty = false;
+                    foreach (GameObject root in scene.GetRootGameObjects())
+                    {
+                        AuditHierarchy(root, buildScene.path, missingIssues, lensDirtTex, out bool rootDirty);
+                        if (rootDirty) sceneDirty = true;
+                    }
+
+                    if (sceneDirty)
+                        EditorSceneManager.SaveScene(scene);
+                }
+
+                if (!string.IsNullOrEmpty(activeScenePath) && activeScenePath != SceneManager.GetActiveScene().path)
+                    EditorSceneManager.OpenScene(activeScenePath, OpenSceneMode.Single);
+            }
+
+            if (missingIssues.Count > 0)
+            {
+                string msg = "[GTAProjectSetup] Missing script/reference audit issues:\n - " + string.Join("\n - ", missingIssues);
+                Debug.LogError(msg);
+                if (Application.isBatchMode)
+                    throw new InvalidOperationException(msg);
+            }
+            else
+            {
+                Debug.Log("[GTAProjectSetup] Audited scenes and prefabs: 0 missing scripts or broken material references.");
+            }
+        }
+
+        private static void AuditHierarchy(
+            GameObject root,
+            string ownerPath,
+            List<string> issues,
+            Texture lensDirtTex,
+            out bool dirty)
+        {
+            dirty = false;
+            var transforms = root.GetComponentsInChildren<Transform>(true);
+            foreach (Transform t in transforms)
+            {
+                GameObject go = t.gameObject;
+                int missingCount = GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(go);
+                if (missingCount > 0)
+                    issues.Add($"{ownerPath} -> {go.name} has {missingCount} missing script(s)");
+
+                var rend = go.GetComponent<Renderer>();
+                if (rend != null)
+                {
+                    Material[] mats = rend.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++)
+                    {
+                        Material m = mats[i];
+                        if (m == null)
+                            issues.Add($"{ownerPath} -> {go.name} has null material at slot {i}");
+                        else if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader")
+                            issues.Add($"{ownerPath} -> {go.name} uses error shader on material {m.name}");
+                    }
+                }
+
+                var pp = go.GetComponent<GTAPostProcessConfigurator>();
+                if (pp != null && lensDirtTex != null)
+                {
+                    var so = new SerializedObject(pp);
+                    SerializedProperty dirtProp = so.FindProperty("lensDirtTexture");
+                    if (dirtProp != null && dirtProp.objectReferenceValue == null)
+                    {
+                        dirtProp.objectReferenceValue = lensDirtTex;
+                        so.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(pp);
+                        dirty = true;
+                    }
+                }
+
+                var uiInput = go.GetComponent<InputSystemUIInputModule>();
+                if (uiInput != null && uiInput.actionsAsset == null)
+                {
+                    uiInput.AssignDefaultActions();
+                    EditorUtility.SetDirty(uiInput);
+                    dirty = true;
+                }
+            }
+        }
+
+        private static void SetBool(SerializedObject so, string propName, bool value)
+        {
+            SerializedProperty prop = so.FindProperty(propName);
+            if (prop != null) prop.boolValue = value;
+        }
+
+        private static void SetInt(SerializedObject so, string propName, int value)
+        {
+            SerializedProperty prop = so.FindProperty(propName);
+            if (prop != null) prop.intValue = value;
+        }
+
+        private static void SetRelativeInt(SerializedProperty parent, string propName, int value)
+        {
+            SerializedProperty prop = parent.FindPropertyRelative(propName);
+            if (prop != null) prop.intValue = value;
+        }
+
+        private static void SetRelativeFloat(SerializedProperty parent, string propName, float value)
+        {
+            SerializedProperty prop = parent.FindPropertyRelative(propName);
+            if (prop != null) prop.floatValue = value;
+        }
+
+        private static void SetRelativeString(SerializedProperty parent, string propName, string value)
+        {
+            SerializedProperty prop = parent.FindPropertyRelative(propName);
+            if (prop != null) prop.stringValue = value;
+        }
+
+        private static void SetRelativeObject(SerializedProperty parent, string propName, UnityEngine.Object value)
+        {
+            SerializedProperty prop = parent.FindPropertyRelative(propName);
+            if (prop != null) prop.objectReferenceValue = value;
         }
     }
 }
