@@ -1,0 +1,468 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using GTA.Mobile;
+
+namespace TacticalFPS
+{
+    /// <summary>
+    /// Manages the tactical weapon arsenal (ScriptableObjects), deterministic recoil patterns,
+    /// simple multi-hit penetration, HitZone damage, toggleable suppressors, and ADS optics.
+    /// </summary>
+    [DefaultExecutionOrder(30)]
+    public class WeaponController : MonoBehaviour
+    {
+        [Header("Loadout")]
+        [SerializeField] private WeaponConfig[] arsenal;
+        [SerializeField] private FPSController fpsController;
+        [SerializeField] private TacticalAudioManager audioManager;
+
+        [Header("VFX Materials")]
+        [SerializeField] private Material muzzleFlashMaterial;
+        [SerializeField] private Material tracerMaterial;
+        [SerializeField] private Material bulletDecalMaterial;
+
+        [SerializeField] private LayerMask hitMask = ~0;
+
+        private struct WeaponRuntimeState
+        {
+            public int Mag;
+            public int Reserve;
+            public bool Suppressed;
+            public WeaponViewInstance View;
+        }
+
+        private WeaponRuntimeState[] _states;
+        private int _equippedIndex;
+        private float _nextFireTime;
+        private bool _isReloading;
+        private int _recoilStep;
+        private float _lastShotTime;
+        private float _flashTimer;
+        private bool _triggerReleasedSinceShot = true;
+
+        private readonly RaycastHit[] _rayBuffer = new RaycastHit[16];
+        private readonly Queue<GameObject> _decalPool = new Queue<GameObject>();
+        private const int MaxDecals = 36;
+
+        public WeaponConfig CurrentConfig => (arsenal != null && arsenal.Length > 0) ? arsenal[_equippedIndex] : null;
+        public Transform ActiveWeaponRoot => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.Root.transform : null;
+        public Transform ActiveGripPoint => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.GripPoint : null;
+        public Transform ActiveSupportPoint => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.SupportPoint : null;
+        public Transform ActiveSightPoint => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.SightPoint : null;
+        public float CurrentAdsFov => CurrentConfig != null ? CurrentConfig.adsFov : 52f;
+
+        private void Awake()
+        {
+            int exclude = LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
+            hitMask &= ~exclude;
+        }
+
+        private void Start()
+        {
+            if (fpsController == null) fpsController = GetComponentInParent<FPSController>() ?? FindFirstObjectByType<FPSController>();
+            if (audioManager == null) audioManager = FindFirstObjectByType<TacticalAudioManager>();
+
+            EnsureArsenalLoaded();
+            BuildArsenalViews();
+            EquipIndex(0);
+
+            if (FPSInputHub.Instance != null)
+            {
+                FPSInputHub.Instance.OnFirePressed += HandleFirePressed;
+                FPSInputHub.Instance.OnReloadPressed += HandleReloadPressed;
+                FPSInputHub.Instance.OnSwapWeaponPressed += CycleWeapon;
+                FPSInputHub.Instance.OnToggleSuppressorPressed += ToggleSuppressor;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (FPSInputHub.Instance != null)
+            {
+                FPSInputHub.Instance.OnFirePressed -= HandleFirePressed;
+                FPSInputHub.Instance.OnReloadPressed -= HandleReloadPressed;
+                FPSInputHub.Instance.OnSwapWeaponPressed -= CycleWeapon;
+                FPSInputHub.Instance.OnToggleSuppressorPressed -= ToggleSuppressor;
+            }
+        }
+
+        private void EnsureArsenalLoaded()
+        {
+            if (arsenal != null && arsenal.Length > 0) return;
+
+            var loaded = Resources.LoadAll<WeaponConfig>("Weapons");
+            if (loaded != null && loaded.Length > 0)
+            {
+                arsenal = loaded;
+                return;
+            }
+
+            // Runtime fallback so even an empty scene still has all 5 fictional weapons
+            arsenal = new[]
+            {
+                CreateFallbackConfig("kestrel9", "KESTREL-9", WeaponCategory.Sidearm, WeaponFireMode.Semi, 32f, 380f, 1, 15, 90, 1, OpticType.Iron, 52f),
+                CreateFallbackConfig("viper45", "VIPER-45", WeaponCategory.SMG, WeaponFireMode.Auto, 24f, 780f, 1, 30, 150, 1, OpticType.Reflex, 48f),
+                CreateFallbackConfig("m47carbine", "M47-CARBINE", WeaponCategory.Carbine, WeaponFireMode.Auto, 34f, 680f, 1, 30, 150, 2, OpticType.Reflex, 46f),
+                CreateFallbackConfig("sable12", "SABLE-12", WeaponCategory.Shotgun, WeaponFireMode.Shotgun, 18f, 110f, 8, 8, 48, 1, OpticType.Iron, 52f),
+                CreateFallbackConfig("valkyrie762", "VALKYRIE-762", WeaponCategory.Marksman, WeaponFireMode.Semi, 64f, 240f, 1, 20, 80, 3, OpticType.Magnified2x, 30f),
+            };
+        }
+
+        private static WeaponConfig CreateFallbackConfig(
+            string id, string name, WeaponCategory cat, WeaponFireMode mode,
+            float dmg, float rpm, int pellets, int mag, int reserve, int pen, OpticType optic, float adsFov)
+        {
+            var cfg = ScriptableObject.CreateInstance<WeaponConfig>();
+            cfg.weaponId = id;
+            cfg.displayName = name;
+            cfg.category = cat;
+            cfg.fireMode = mode;
+            cfg.baseDamage = dmg;
+            cfg.rpm = rpm;
+            cfg.pellets = pellets;
+            cfg.magazineSize = mag;
+            cfg.reserveAmmoMax = reserve;
+            cfg.penetrationPower = pen;
+            cfg.opticType = optic;
+            cfg.adsFov = adsFov;
+            cfg.receiverLength = cat == WeaponCategory.Sidearm ? 0.18f : 0.28f;
+            cfg.barrelLength = cat == WeaponCategory.Sidearm ? 0.11f : (cat == WeaponCategory.Marksman ? 0.34f : 0.24f);
+            cfg.supportLocalPos = cat == WeaponCategory.Sidearm ? new Vector3(0f, -0.055f, -0.03f) : new Vector3(0f, -0.03f, 0.22f);
+            cfg.sightLocalPos = new Vector3(0f, optic == OpticType.Iron ? 0.044f : 0.055f, -0.02f);
+            cfg.muzzleLocalPos = new Vector3(0f, 0.02f, cfg.receiverLength * 0.5f + cfg.barrelLength);
+            return cfg;
+        }
+
+        private void BuildArsenalViews()
+        {
+            Transform aimRoot = fpsController != null ? fpsController.AimRoot : transform;
+            _states = new WeaponRuntimeState[arsenal.Length];
+
+            for (int i = 0; i < arsenal.Length; i++)
+            {
+                WeaponConfig cfg = arsenal[i];
+                WeaponViewInstance view = WeaponViewFactory.BuildView(cfg, aimRoot, muzzleFlashMaterial);
+                view.Root.SetActive(false);
+
+                _states[i] = new WeaponRuntimeState
+                {
+                    Mag = cfg.magazineSize,
+                    Reserve = cfg.reserveAmmoMax,
+                    Suppressed = cfg.supportsSuppressor && cfg.startSuppressed,
+                    View = view
+                };
+            }
+        }
+
+        public void EquipIndex(int idx)
+        {
+            if (_states == null || _states.Length == 0) return;
+            StopAllCoroutines();
+            _isReloading = false;
+
+            _equippedIndex = ((idx % _states.Length) + _states.Length) % _states.Length;
+            for (int i = 0; i < _states.Length; i++)
+            {
+                if (_states[i].View?.Root != null)
+                    _states[i].View.Root.SetActive(i == _equippedIndex);
+            }
+            _recoilStep = 0;
+            PushHUD();
+        }
+
+        public void CycleWeapon() => EquipIndex(_equippedIndex + 1);
+
+        public void ToggleSuppressor()
+        {
+            WeaponConfig cfg = CurrentConfig;
+            if (cfg == null || !cfg.supportsSuppressor) return;
+            _states[_equippedIndex].Suppressed = !_states[_equippedIndex].Suppressed;
+            if (_states[_equippedIndex].View.SuppressorObject != null)
+                _states[_equippedIndex].View.SuppressorObject.SetActive(_states[_equippedIndex].Suppressed);
+            PushHUD();
+        }
+
+        private void Update()
+        {
+            UpdateMuzzleFlashTimer();
+
+            var input = FPSInputHub.Instance;
+            if (input == null) return;
+
+            if (!input.IsFiring)
+            {
+                _triggerReleasedSinceShot = true;
+                return;
+            }
+
+            WeaponConfig cfg = CurrentConfig;
+            if (cfg == null) return;
+
+            if (cfg.fireMode == WeaponFireMode.Auto && Time.time >= _nextFireTime)
+            {
+                TryFire();
+            }
+            else if (cfg.fireMode != WeaponFireMode.Auto && _triggerReleasedSinceShot && Time.time >= _nextFireTime)
+            {
+                TryFire();
+            }
+        }
+
+        private void HandleFirePressed()
+        {
+            TryFire();
+        }
+
+        private void HandleReloadPressed()
+        {
+            if (_isReloading || CurrentConfig == null) return;
+            ref var state = ref _states[_equippedIndex];
+            if (state.Mag >= CurrentConfig.magazineSize || state.Reserve <= 0) return;
+            StartCoroutine(ReloadRoutine());
+        }
+
+        private void TryFire()
+        {
+            WeaponConfig cfg = CurrentConfig;
+            if (cfg == null || _isReloading || Time.time < _nextFireTime) return;
+            if (fpsController != null && fpsController.IsWallLowered) return;
+
+            ref var state = ref _states[_equippedIndex];
+            if (state.Mag <= 0)
+            {
+                if (state.Reserve > 0) StartCoroutine(ReloadRoutine());
+                return;
+            }
+
+            _triggerReleasedSinceShot = false;
+            _nextFireTime = Time.time + (60f / Mathf.Max(30f, cfg.rpm));
+            state.Mag--;
+
+            if (Time.time - _lastShotTime > cfg.recoilPatternResetSeconds)
+                _recoilStep = 0;
+            _lastShotTime = Time.time;
+
+            float dmg = cfg.baseDamage * (state.Suppressed ? cfg.suppressedDamageMultiplier : 1f);
+            float spread = fpsController != null
+                ? Mathf.Lerp(cfg.hipSpreadDeg, cfg.adsSpreadDeg, fpsController.AdsBlend)
+                : cfg.hipSpreadDeg;
+
+            for (int p = 0; p < Mathf.Max(1, cfg.pellets); p++)
+            {
+                FireBallisticRay(cfg, dmg, spread);
+            }
+
+            // Recoil pattern kick
+            Vector2 patternKick = (cfg.recoilPattern != null && cfg.recoilPattern.Length > 0)
+                ? cfg.recoilPattern[_recoilStep % cfg.recoilPattern.Length]
+                : new Vector2(0f, 1.5f);
+            _recoilStep++;
+
+            float adsDamp = fpsController != null ? Mathf.Lerp(1f, 0.72f, fpsController.AdsBlend) : 1f;
+            fpsController?.AddLookKick(patternKick.y * adsDamp, patternKick.x * adsDamp);
+            fpsController?.AddRecoilImpulse(
+                new Vector3(0f, 0f, cfg.kickbackPosZ),
+                new Vector3(-cfg.kickPitchDeg, UnityEngine.Random.Range(-0.8f, 0.8f), UnityEngine.Random.Range(-1.4f, 1.4f)));
+
+            TriggerMuzzleVFX(state.View, state.Suppressed);
+
+            Vector3 soundPos = state.View.MuzzlePoint != null ? state.View.MuzzlePoint.position : transform.position;
+            audioManager?.PlayGunshot(soundPos, cfg.category, state.Suppressed);
+
+            float noiseRadius = state.Suppressed ? cfg.suppressedNoiseRadius : cfg.unsuppressedNoiseRadius;
+            AINoiseSystem.EmitNoise(soundPos, noiseRadius, fpsController != null ? fpsController.gameObject : gameObject);
+
+            MissionManager.Instance?.RegisterShotFired();
+            PushHUD();
+
+            if (state.Mag <= 0 && state.Reserve > 0)
+                StartCoroutine(ReloadRoutine());
+        }
+
+        private void FireBallisticRay(WeaponConfig cfg, float damage, float spreadDeg)
+        {
+            Camera cam = fpsController != null ? fpsController.FPSCamera : Camera.main;
+            if (cam == null) return;
+
+            Vector3 dir = cam.transform.forward;
+            if (spreadDeg > 0.01f)
+            {
+                Vector2 rand = UnityEngine.Random.insideUnitCircle * spreadDeg;
+                dir = (cam.transform.rotation * Quaternion.Euler(rand.y, rand.x, 0f)) * Vector3.forward;
+            }
+
+            Ray ray = new Ray(cam.transform.position, dir);
+            int hitCount = Physics.RaycastNonAlloc(ray, _rayBuffer, cfg.maxRange, hitMask, QueryTriggerInteraction.Ignore);
+            if (hitCount <= 0)
+            {
+                SpawnTracer(GetMuzzlePos(), ray.origin + ray.direction * 45f);
+                return;
+            }
+
+            // Sort hits by distance without allocating
+            for (int i = 0; i < hitCount - 1; i++)
+            {
+                for (int j = i + 1; j < hitCount; j++)
+                {
+                    if (_rayBuffer[j].distance < _rayBuffer[i].distance)
+                    {
+                        RaycastHit tmp = _rayBuffer[i];
+                        _rayBuffer[i] = _rayBuffer[j];
+                        _rayBuffer[j] = tmp;
+                    }
+                }
+            }
+
+            Vector3 tracerEnd = _rayBuffer[0].point;
+            float remainingDamage = damage;
+            int remainingPen = cfg.penetrationPower;
+            GameObject attacker = fpsController != null ? fpsController.gameObject : gameObject;
+
+            TacticalAI.BroadcastNearMiss(ray.origin, dir, _rayBuffer[hitCount - 1].distance, attacker);
+
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit hit = _rayBuffer[i];
+                tracerEnd = hit.point;
+
+                var hitZone = hit.collider.GetComponent<HitZone>();
+                if (hitZone != null && hitZone.ForwardDamage(remainingDamage, hit.point, hit.normal, dir, attacker))
+                {
+                    FPSTouchHUD.Instance?.ShowHitMarker();
+                    MissionManager.Instance?.RegisterHit(hitZone.ZoneType == HitZoneType.Head);
+                    break;
+                }
+
+                var directDamageable = hit.collider.GetComponentInParent<IDamageable>();
+                if (directDamageable != null)
+                {
+                    directDamageable.ApplyDamage(remainingDamage, hit.point, hit.normal, dir, HitZoneType.Torso, attacker);
+                    FPSTouchHUD.Instance?.ShowHitMarker();
+                    MissionManager.Instance?.RegisterHit(false);
+                    break;
+                }
+
+                // Environment surface hit
+                SpawnDecal(hit.point, hit.normal);
+                audioManager?.PlayBulletImpact(hit.point);
+
+                // Simple penetration check based on SurfaceTag resistance
+                var surface = hit.collider.GetComponent<SurfaceTag>();
+                int resistance = surface != null ? surface.PenetrationCost : 3;
+                if (remainingPen >= resistance && resistance > 0)
+                {
+                    remainingPen -= resistance;
+                    remainingDamage *= cfg.penetrationDamageRetention;
+                    continue;
+                }
+
+                break;
+            }
+
+            SpawnTracer(GetMuzzlePos(), tracerEnd);
+        }
+
+        private Vector3 GetMuzzlePos()
+        {
+            Transform m = _states[_equippedIndex].View?.MuzzlePoint;
+            return m != null ? m.position : transform.position;
+        }
+
+        private void TriggerMuzzleVFX(WeaponViewInstance view, bool suppressed)
+        {
+            _flashTimer = 0.045f;
+            if (view.MuzzleFlashRenderer != null)
+            {
+                view.MuzzleFlashRenderer.enabled = !suppressed;
+                view.MuzzleFlashRenderer.transform.localRotation = Quaternion.Euler(0f, 0f, UnityEngine.Random.Range(0f, 360f));
+            }
+            if (view.MuzzleLight != null)
+            {
+                bool allowLight = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GraphicsTier.Low;
+                view.MuzzleLight.enabled = allowLight && !suppressed;
+            }
+        }
+
+        private void UpdateMuzzleFlashTimer()
+        {
+            if (_flashTimer <= 0f) return;
+            _flashTimer -= Time.deltaTime;
+            if (_flashTimer <= 0f && _states != null)
+            {
+                var view = _states[_equippedIndex].View;
+                if (view?.MuzzleFlashRenderer != null) view.MuzzleFlashRenderer.enabled = false;
+                if (view?.MuzzleLight != null) view.MuzzleLight.enabled = false;
+            }
+        }
+
+        private void SpawnTracer(Vector3 start, Vector3 end)
+        {
+            var go = new GameObject("Tracer");
+            var lr = go.AddComponent<LineRenderer>();
+            lr.positionCount = 2;
+            lr.SetPosition(0, start);
+            lr.SetPosition(1, end);
+            lr.startWidth = 0.014f;
+            lr.endWidth = 0.005f;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            if (tracerMaterial != null) lr.sharedMaterial = tracerMaterial;
+            go.AddComponent<GTATracerFade>();
+        }
+
+        private void SpawnDecal(Vector3 point, Vector3 normal)
+        {
+            if (bulletDecalMaterial == null) return;
+            GameObject decal = null;
+            while (_decalPool.Count >= MaxDecals && decal == null)
+                decal = _decalPool.Dequeue();
+
+            if (decal == null)
+            {
+                decal = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                decal.name = "BulletDecal";
+                Destroy(decal.GetComponent<Collider>());
+                var rend = decal.GetComponent<Renderer>();
+                rend.sharedMaterial = bulletDecalMaterial;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            decal.transform.position = point + normal * 0.008f;
+            decal.transform.rotation = Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, UnityEngine.Random.Range(0f, 360f));
+            decal.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.09f, 0.14f);
+            decal.SetActive(true);
+            _decalPool.Enqueue(decal);
+        }
+
+        private IEnumerator ReloadRoutine()
+        {
+            _isReloading = true;
+            PushHUD();
+            WeaponConfig cfg = CurrentConfig;
+            audioManager?.PlayReload(transform.position);
+            yield return new WaitForSeconds(cfg != null ? cfg.reloadDuration : 1.3f);
+
+            ref var state = ref _states[_equippedIndex];
+            if (cfg != null)
+            {
+                int needed = cfg.magazineSize - state.Mag;
+                int take = Mathf.Min(needed, state.Reserve);
+                state.Mag += take;
+                state.Reserve -= take;
+            }
+
+            _isReloading = false;
+            PushHUD();
+        }
+
+        private void PushHUD()
+        {
+            WeaponConfig cfg = CurrentConfig;
+            if (cfg == null || _states == null) return;
+            var s = _states[_equippedIndex];
+            FPSTouchHUD.Instance?.UpdateWeaponReadout(cfg.displayName, s.Mag, s.Reserve, s.Suppressed, _isReloading);
+        }
+    }
+}

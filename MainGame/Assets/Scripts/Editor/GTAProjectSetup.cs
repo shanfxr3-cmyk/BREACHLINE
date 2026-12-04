@@ -234,7 +234,7 @@ namespace GTA.Editor
                     var tierAssets = new[] { lowAsset, mediumAsset, highAsset };
                     var tierNames = new[] { "Low", "Medium", "High" };
                     var pixelLights = new[] { 1, 2, 4 };
-                    var shadowModes = new[] { (int)ShadowQuality.HardOnly, (int)ShadowQuality.All, (int)ShadowQuality.All };
+                    var shadowModes = new[] { (int)UnityEngine.ShadowQuality.HardOnly, (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All };
                     var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High };
                     var shadowCascades = new[] { 1, 2, 2 };
                     var shadowDistances = new[] { 30f, 55f, 85f };

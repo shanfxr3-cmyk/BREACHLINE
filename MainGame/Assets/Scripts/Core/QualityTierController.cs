@@ -64,11 +64,42 @@ namespace GTA.Mobile
             Instance = this;
             DontDestroyOnLoad(gameObject);
 
-            int defaultTier = Application.isMobilePlatform ? (int)GraphicsTier.Low : (int)GraphicsTier.High;
+            int defaultTier = (int)DetectRecommendedTier();
             int saved = PlayerPrefs.GetInt(PrefKeyTier, defaultTier);
             GraphicsTier initial = (GraphicsTier)Mathf.Clamp(saved, 0, 2);
 
             ApplyTier(initial, save: false);
+        }
+
+        /// <summary>
+        /// P8 Device Auto-Tier: classifies Android GPUs & memory (A71 4G -> LOW, mid-tier -> MED, flagship -> HIGH).
+        /// </summary>
+        public static GraphicsTier DetectRecommendedTier()
+        {
+            if (!Application.isMobilePlatform)
+                return GraphicsTier.High;
+
+            string gpu = (SystemInfo.graphicsDeviceName ?? string.Empty).ToLowerInvariant();
+            int ramMb = SystemInfo.systemMemorySize;
+
+            // Adreno 610-618 (e.g. Galaxy A71 4G SD730) or low RAM -> LOW
+            if (gpu.Contains("adreno (tm) 61") && !gpu.Contains("619") ||
+                gpu.Contains("adreno (tm) 5") ||
+                gpu.Contains("mali-g5") ||
+                ramMb <= 5600)
+            {
+                return GraphicsTier.Low;
+            }
+
+            // Mid-range Adreno 619/620/64x or Mali-G6x/G76/G77 (e.g. Poco M6 Pro 5G) -> MEDIUM
+            if (gpu.Contains("619") || gpu.Contains("620") || gpu.Contains("640") || gpu.Contains("642") ||
+                gpu.Contains("mali-g6") || gpu.Contains("mali-g76") || gpu.Contains("mali-g77") ||
+                ramMb <= 8200)
+            {
+                return GraphicsTier.Medium;
+            }
+
+            return GraphicsTier.High;
         }
 
         private void OnEnable()

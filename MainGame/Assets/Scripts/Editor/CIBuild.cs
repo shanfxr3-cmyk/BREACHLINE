@@ -9,15 +9,29 @@ using UnityEngine;
 namespace GTA.Editor
 {
     /// <summary>
-    /// Headless CI / Unity DevOps Android build entry points and pre-build validation hook.
+    /// Headless CI / Unity DevOps Android APK & signed AAB build entry points.
+    /// Generates P1-P7 assets/level, runs P0 stabilization & reference audit, and exports Android builds.
     /// </summary>
     public static class CIBuild
     {
-        private const string DefaultOutputPath = "Builds/Android/StreetSlice.apk";
+        private const string DefaultApkPath = "Builds/Android/Breachline.apk";
+        private const string DefaultAabPath = "Builds/Android/Breachline.aab";
         private const string FallbackScenePath = "Assets/Scenes/GTA_StreetSlice.unity";
 
         [MenuItem("Tools/CI/Build Android APK")]
         public static void BuildAndroid()
+        {
+            RunAndroidBuild(buildAppBundle: HasArg("-buildAppBundle"));
+        }
+
+        [MenuItem("Tools/CI/Build Signed Android AAB")]
+        public static void BuildAndroidAAB()
+        {
+            ConfigureAndroidKeystore();
+            RunAndroidBuild(buildAppBundle: true);
+        }
+
+        private static void RunAndroidBuild(bool buildAppBundle)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
             {
@@ -27,10 +41,13 @@ namespace GTA.Editor
                 }
             }
 
-            EditorUserBuildSettings.buildAppBundle = HasArg("-buildAppBundle");
+            EditorUserBuildSettings.buildAppBundle = buildAppBundle;
+            TacticalAssetGenerator.GenerateAll();
+            TacticalLevelGenerator.GenerateLevel();
             GTAProjectSetup.ConfigureAndAuditAll();
 
-            string outputPath = GetArgValue("-buildOutput", DefaultOutputPath);
+            string defaultOut = buildAppBundle ? DefaultAabPath : DefaultApkPath;
+            string outputPath = GetArgValue("-buildOutput", defaultOut);
             string outputDir = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrEmpty(outputDir) && !Directory.Exists(outputDir))
                 Directory.CreateDirectory(outputDir);
@@ -44,7 +61,7 @@ namespace GTA.Editor
                 scenes = scenes,
                 locationPathName = outputPath,
                 target = BuildTarget.Android,
-                targetGroup = BuildTargetGroup.Android,
+                targetGroup = BuildTarget.Android,
                 options = BuildOptions.None
             };
 
@@ -65,12 +82,37 @@ namespace GTA.Editor
             Debug.Log($"[CIBuild] Android build succeeded: {outputPath} ({sizeMb:F2} MB) in {summary.totalTime.TotalSeconds:F1}s");
         }
 
+        private static void ConfigureAndroidKeystore()
+        {
+            string ksPath = GetArgValue("-keystorePath", Environment.GetEnvironmentVariable("ANDROID_KEYSTORE_PATH") ?? string.Empty);
+            string ksPass = GetArgValue("-keystorePass", Environment.GetEnvironmentVariable("ANDROID_KEYSTORE_PASS") ?? string.Empty);
+            string alias = GetArgValue("-keyaliasName", Environment.GetEnvironmentVariable("ANDROID_KEYALIAS_NAME") ?? string.Empty);
+            string aliasPass = GetArgValue("-keyaliasPass", Environment.GetEnvironmentVariable("ANDROID_KEYALIAS_PASS") ?? string.Empty);
+
+            if (!string.IsNullOrEmpty(ksPath) && File.Exists(ksPath))
+            {
+                PlayerSettings.Android.useCustomKeystore = true;
+                PlayerSettings.Android.keystoreName = ksPath;
+                PlayerSettings.Android.keystorePass = ksPass;
+                PlayerSettings.Android.keyaliasName = alias;
+                PlayerSettings.Android.keyaliasPass = aliasPass;
+                Debug.Log($"[CIBuild] Configured release keystore signing: {ksPath} (alias: {alias})");
+            }
+            else
+            {
+                PlayerSettings.Android.useCustomKeystore = false;
+                Debug.LogWarning("[CIBuild] No custom keystore provided; building debug-signed AAB.");
+            }
+        }
+
         /// <summary>
         /// Pre-export hook compatible with Unity DevOps Build Automation.
         /// </summary>
         public static void PreExport()
         {
-            Debug.Log("[CIBuild] Running PreExport setup and audit...");
+            Debug.Log("[CIBuild] Running PreExport setup, generators, and audit...");
+            TacticalAssetGenerator.GenerateAll();
+            TacticalLevelGenerator.GenerateLevel();
             GTAProjectSetup.ConfigureAndAuditAll();
         }
 
@@ -120,6 +162,7 @@ namespace GTA.Editor
         {
             if (report.summary.platform == BuildTarget.Android)
             {
+                TacticalAssetGenerator.GenerateAll();
                 GTAProjectSetup.ConfigureAndAuditAll();
             }
         }

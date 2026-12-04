@@ -1,0 +1,480 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using GTA.Mobile;
+
+namespace TacticalFPS
+{
+    /// <summary>
+    /// Full-body first-person controller using Chal_Rig humanoid animations:
+    /// - Camera mounted to head bone with small forward offset, near clip ~0.05, head/hair shadow-only
+    /// - Looking down shows torso & legs
+    /// - Body yaw follows camera and foot-plants past ~70 degrees
+    /// - Camera-relative AimRoot (never moves weapon to hand) + two-bone IK onto GripPoint & SupportPoint
+    /// </summary>
+    [DefaultExecutionOrder(10)]
+    [RequireComponent(typeof(CharacterController))]
+    public class FPSController : MonoBehaviour
+    {
+        [Header("Core References")]
+        [SerializeField] private Animator animator;
+        [SerializeField] private Camera fpsCamera;
+        [SerializeField] private Transform cameraMount;
+        [SerializeField] private Transform aimRoot;
+        [SerializeField] private WeaponController weaponController;
+        [SerializeField] private BodycamRigEffect bodycamEffect;
+        [SerializeField] private TacticalAudioManager audioManager;
+
+        [Header("Head Camera & Body Yaw")]
+        [SerializeField] private float eyeForwardOffset = 0.11f;
+        [SerializeField] private float eyeUpOffset = 0.05f;
+        [SerializeField] private float minPitch = -82f;
+        [SerializeField] private float maxPitch = 82f;
+        [SerializeField] private float bodyFollowThresholdDeg = 70f;
+        [SerializeField] private float bodyTurnSpeed = 8f;
+
+        [Header("Movement")]
+        [SerializeField] private float walkSpeed = 3.0f;
+        [SerializeField] private float sprintSpeed = 5.6f;
+        [SerializeField] private float crouchSpeed = 1.9f;
+        [SerializeField] private float adsSpeed = 2.0f;
+        [SerializeField] private float standHeight = 1.78f;
+        [SerializeField] private float crouchHeight = 1.18f;
+        [SerializeField] private float leanOffset = 0.28f;
+        [SerializeField] private float leanRollDeg = 10f;
+        [SerializeField] private float gravity = -22f;
+        [SerializeField] private float jumpHeight = 1.1f;
+
+        [Header("Weapon AimRoot & Wall Lowering")]
+        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.16f, -0.16f, 0.36f);
+        [SerializeField] private float adsEyeDistance = 0.24f;
+        [SerializeField] private float wallCheckDistance = 0.78f;
+        [SerializeField] private LayerMask wallMask = ~0;
+
+        private CharacterController _cc;
+        private Transform _headBone;
+        private Transform _chestBone;
+        private Transform _rUpperArm, _rLowerArm, _rHand;
+        private Transform _lUpperArm, _lLowerArm, _lHand;
+
+        private float _camYaw;
+        private float _camPitch;
+        private float _bodyYaw;
+        private float _verticalVel;
+        private bool _wasGrounded = true;
+        private float _currentHeight;
+        private float _currentLean;
+        private float _adsBlend;
+        private float _wallLowerBlend;
+        private float _stepTimer;
+
+        private float _smoothedForward;
+        private float _smoothedTurn;
+        private float _bobPhase;
+        private Vector2 _lookSway;
+        private Vector3 _recoilPosOffset;
+        private Vector3 _recoilRotOffset;
+        private float _baseFov = 68f;
+
+        private static readonly int HashForward = Animator.StringToHash("Forward");
+        private static readonly int HashTurn = Animator.StringToHash("Turn");
+        private static readonly int HashCrouch = Animator.StringToHash("Crouch");
+        private static readonly int HashOnGround = Animator.StringToHash("OnGround");
+        private static readonly int HashJump = Animator.StringToHash("Jump");
+        private static readonly int HashCarrying = Animator.StringToHash("Carrying");
+
+        public Camera FPSCamera => fpsCamera;
+        public float NormalizedMoveSpeed { get; private set; }
+        public float AdsBlend => _adsBlend;
+        public bool IsWallLowered => _wallLowerBlend > 0.35f;
+
+        private void Awake()
+        {
+            _cc = GetComponent<CharacterController>();
+            _currentHeight = standHeight;
+            _camYaw = transform.eulerAngles.y;
+            _bodyYaw = _camYaw;
+
+            int exclude = LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
+            wallMask &= ~exclude;
+
+            ResolveBonesAndMeshes();
+            EnsureCameraAndAimRoot();
+        }
+
+        private void OnEnable()
+        {
+            if (FPSInputHub.Instance != null)
+                FPSInputHub.Instance.OnJumpPressed += HandleJump;
+        }
+
+        private void Start()
+        {
+            if (FPSInputHub.Instance != null)
+            {
+                FPSInputHub.Instance.OnJumpPressed -= HandleJump;
+                FPSInputHub.Instance.OnJumpPressed += HandleJump;
+            }
+            if (weaponController == null) weaponController = GetComponentInChildren<WeaponController>();
+            if (bodycamEffect == null) bodycamEffect = GetComponentInChildren<BodycamRigEffect>();
+            if (audioManager == null) audioManager = FindFirstObjectByType<TacticalAudioManager>();
+            SyncCameraTierFlags();
+        }
+
+        private void OnDisable()
+        {
+            if (FPSInputHub.Instance != null)
+                FPSInputHub.Instance.OnJumpPressed -= HandleJump;
+        }
+
+        private void ResolveBonesAndMeshes()
+        {
+            if (animator == null) animator = GetComponentInChildren<Animator>();
+            if (animator == null) return;
+
+            animator.applyRootMotion = false;
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+            _headBone = animator.GetBoneTransform(HumanBodyBones.Head);
+            _chestBone = animator.GetBoneTransform(HumanBodyBones.UpperChest) ?? animator.GetBoneTransform(HumanBodyBones.Chest);
+            _rUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            _rLowerArm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            _rHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+            _lUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            _lLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            _lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+
+            // Set head, face, hair, and fantasy sword props shadow-only or hidden for true full-body FPS view
+            var renderers = animator.GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer r in renderers)
+            {
+                string n = r.name.ToLowerInvariant();
+                if (n.Contains("sword"))
+                {
+                    r.enabled = false;
+                }
+                else if (n.Contains("head") || n.Contains("hair") || n.Contains("beard") ||
+                         n.Contains("eye") || n.Contains("teeth") || n.Contains("tongue") ||
+                         n.Contains("helm"))
+                {
+                    r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                }
+                else
+                {
+                    r.shadowCastingMode = ShadowCastingMode.On;
+                }
+            }
+        }
+
+        private void EnsureCameraAndAimRoot()
+        {
+            if (cameraMount == null)
+            {
+                var mountGo = new GameObject("FPS_CameraMount");
+                mountGo.transform.SetParent(transform, false);
+                cameraMount = mountGo.transform;
+            }
+
+            if (fpsCamera == null)
+                fpsCamera = GetComponentInChildren<Camera>(true) ?? Camera.main;
+
+            if (fpsCamera != null)
+            {
+                fpsCamera.transform.SetParent(cameraMount, false);
+                fpsCamera.transform.localPosition = Vector3.zero;
+                fpsCamera.transform.localRotation = Quaternion.identity;
+                fpsCamera.tag = "MainCamera";
+                fpsCamera.nearClipPlane = 0.05f;
+                fpsCamera.farClipPlane = 350f;
+                fpsCamera.fieldOfView = _baseFov;
+            }
+
+            if (aimRoot == null)
+            {
+                var rootGo = new GameObject("CameraAimRoot");
+                rootGo.transform.SetParent(cameraMount, false);
+                aimRoot = rootGo.transform;
+            }
+            else if (aimRoot.parent != cameraMount)
+            {
+                aimRoot.SetParent(cameraMount, false);
+            }
+
+            SyncCameraTierFlags();
+        }
+
+        public void SyncCameraTierFlags()
+        {
+            if (fpsCamera == null) return;
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            fpsCamera.allowHDR = urp != null && urp.supportsHDR;
+            fpsCamera.allowMSAA = urp != null && urp.msaaSampleCount > 1;
+            var camData = fpsCamera.GetUniversalAdditionalCameraData();
+            if (camData != null)
+            {
+                camData.renderPostProcessing = true;
+                camData.antialiasing = AntialiasingMode.None;
+            }
+        }
+
+        private void Update()
+        {
+            var input = FPSInputHub.Instance;
+            if (input == null) return;
+
+            // Look rotation
+            Vector2 look = input.LookDelta;
+            float sensScale = Mathf.Lerp(1f, 0.55f, _adsBlend);
+            _camYaw = Mathf.Repeat(_camYaw + look.x * sensScale, 360f);
+            _camPitch = Mathf.Clamp(_camPitch - look.y * sensScale, minPitch, maxPitch);
+
+            _lookSway = Vector2.Lerp(_lookSway, Vector2.ClampMagnitude(look * 0.008f, 0.025f), 12f * Time.deltaTime);
+
+            UpdateLocomotion(input);
+            UpdateBodyYawAndAnimator(input);
+        }
+
+        private void LateUpdate()
+        {
+            UpdateCameraMountTransform();
+            UpdateAimRootTransform();
+            ApplyArmTwoBoneIK();
+        }
+
+        private void HandleJump()
+        {
+            if (_cc != null && _cc.isGrounded)
+            {
+                _verticalVel = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                audioManager?.PlayFootstep(transform.position, isSprint: true);
+            }
+        }
+
+        private void UpdateLocomotion(FPSInputHub input)
+        {
+            bool grounded = _cc.isGrounded;
+            if (grounded && !_wasGrounded)
+            {
+                audioManager?.PlayFootstep(transform.position, isSprint: true);
+                AddRecoilImpulse(new Vector3(0f, -0.02f, 0f), new Vector3(1.5f, 0f, 0f));
+            }
+            _wasGrounded = grounded;
+
+            if (grounded && _verticalVel < 0f)
+                _verticalVel = -2.5f;
+            else
+                _verticalVel += gravity * Time.deltaTime;
+
+            float targetHeight = input.IsCrouching ? crouchHeight : standHeight;
+            _currentHeight = Mathf.Lerp(_currentHeight, targetHeight, 10f * Time.deltaTime);
+            _cc.height = _currentHeight;
+            _cc.center = new Vector3(0f, _currentHeight * 0.5f, 0f);
+
+            Vector2 move = input.MoveInput;
+            float mag = Mathf.Clamp01(move.magnitude);
+
+            Quaternion yawRot = Quaternion.Euler(0f, _camYaw, 0f);
+            Vector3 moveDir = yawRot * new Vector3(move.x, 0f, move.y);
+            if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
+
+            float speed = 0f;
+            if (mag > 0.05f)
+            {
+                if (input.IsAiming) speed = adsSpeed * mag;
+                else if (input.IsCrouching) speed = crouchSpeed * mag;
+                else if (input.IsSprinting) speed = sprintSpeed;
+                else speed = walkSpeed * mag;
+            }
+
+            Vector3 velocity = moveDir * speed;
+            velocity.y = _verticalVel;
+            _cc.Move(velocity * Time.deltaTime);
+
+            NormalizedMoveSpeed = speed / sprintSpeed;
+
+            // Footsteps + Hearing noise
+            if (grounded && speed > 0.35f)
+            {
+                float interval = input.IsSprinting ? 0.33f : (input.IsCrouching ? 0.62f : 0.46f);
+                _stepTimer -= Time.deltaTime;
+                if (_stepTimer <= 0f)
+                {
+                    _stepTimer = interval;
+                    audioManager?.PlayFootstep(transform.position, input.IsSprinting);
+                    if (!input.IsCrouching)
+                        AINoiseSystem.EmitNoise(transform.position, input.IsSprinting ? 9f : 4.5f, gameObject);
+                }
+            }
+            else
+            {
+                _stepTimer = 0.08f;
+            }
+        }
+
+        private void UpdateBodyYawAndAnimator(FPSInputHub input)
+        {
+            float yawDelta = Mathf.DeltaAngle(_bodyYaw, _camYaw);
+            bool moving = input.MoveInput.sqrMagnitude > 0.03f;
+
+            float targetTurnParam = 0f;
+            if (moving || Mathf.Abs(yawDelta) > bodyFollowThresholdDeg)
+            {
+                float stepRate = moving ? bodyTurnSpeed * 1.4f : bodyTurnSpeed;
+                float prevYaw = _bodyYaw;
+                _bodyYaw = Mathf.MoveTowardsAngle(_bodyYaw, _camYaw, Mathf.Abs(yawDelta) * stepRate * Time.deltaTime + 45f * Time.deltaTime);
+                float turned = Mathf.DeltaAngle(prevYaw, _bodyYaw);
+                targetTurnParam = Mathf.Clamp(turned / (160f * Time.deltaTime + 0.001f), -1f, 1f);
+            }
+
+            transform.rotation = Quaternion.Euler(0f, _bodyYaw, 0f);
+
+            if (animator != null)
+            {
+                Vector2 move = input.MoveInput;
+                float targetForward = 0f;
+                if (move.sqrMagnitude > 0.02f)
+                {
+                    float baseNorm = input.IsSprinting ? 1f : (input.IsCrouching ? 0.45f : 0.72f);
+                    targetForward = move.y >= -0.2f ? baseNorm * move.magnitude : -0.45f * move.magnitude;
+                }
+
+                _smoothedForward = Mathf.Lerp(_smoothedForward, targetForward, 10f * Time.deltaTime);
+                _smoothedTurn = Mathf.Lerp(_smoothedTurn, targetTurnParam, 10f * Time.deltaTime);
+
+                animator.SetFloat(HashForward, Mathf.Clamp(_smoothedForward, 0f, 1f));
+                animator.SetFloat(HashTurn, _smoothedTurn);
+                animator.SetBool(HashCrouch, input.IsCrouching);
+                animator.SetBool(HashOnGround, _cc.isGrounded);
+                animator.SetFloat(HashJump, _cc.isGrounded ? 0f : Mathf.Clamp(_verticalVel * 0.1f, -9f, 5f));
+                animator.SetBool(HashCarrying, true);
+            }
+        }
+
+        private void UpdateCameraMountTransform()
+        {
+            if (cameraMount == null) return;
+
+            var input = FPSInputHub.Instance;
+            float targetLean = input != null ? input.LeanInput : 0f;
+
+            // Prevent leaning directly into a wall
+            if (Mathf.Abs(targetLean) > 0.05f)
+            {
+                Vector3 sideDir = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.right * Mathf.Sign(targetLean);
+                Vector3 origin = transform.position + Vector3.up * (_currentHeight - 0.18f);
+                if (Physics.SphereCast(origin, 0.14f, sideDir, out RaycastHit hit, leanOffset + 0.15f, wallMask, QueryTriggerInteraction.Ignore))
+                    targetLean *= Mathf.Clamp01((hit.distance - 0.1f) / leanOffset);
+            }
+
+            _currentLean = Mathf.Lerp(_currentLean, targetLean, 12f * Time.deltaTime);
+
+            Quaternion camRot = Quaternion.Euler(_camPitch, _camYaw, -_currentLean * leanRollDeg);
+            Vector3 headWorldPos = _headBone != null
+                ? _headBone.position
+                : (transform.position + Vector3.up * (_currentHeight - 0.16f));
+
+            Vector3 flatForward = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.forward;
+            Vector3 flatRight = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.right;
+
+            Vector3 eyePos = headWorldPos
+                + Vector3.up * eyeUpOffset
+                + flatForward * eyeForwardOffset
+                + flatRight * (_currentLean * leanOffset);
+
+            if (bodycamEffect != null)
+            {
+                eyePos += camRot * bodycamEffect.CurrentPositionOffset;
+                camRot *= Quaternion.Euler(bodycamEffect.CurrentRotationOffset);
+            }
+
+            cameraMount.position = eyePos;
+            cameraMount.rotation = camRot;
+
+            if (fpsCamera != null && weaponController != null)
+            {
+                float targetFov = Mathf.Lerp(_baseFov, weaponController.CurrentAdsFov, _adsBlend);
+                fpsCamera.fieldOfView = Mathf.Lerp(fpsCamera.fieldOfView, targetFov, 14f * Time.deltaTime);
+            }
+        }
+
+        private void UpdateAimRootTransform()
+        {
+            if (aimRoot == null || cameraMount == null) return;
+
+            var input = FPSInputHub.Instance;
+            bool wantsAds = input != null && input.IsAiming && !input.IsSprinting && !IsWallLowered;
+            _adsBlend = Mathf.MoveTowards(_adsBlend, wantsAds ? 1f : 0f, 10f * Time.deltaTime);
+
+            // Check wall proximity so weapon lowers instead of clipping into walls
+            bool nearWall = Physics.SphereCast(cameraMount.position, 0.08f, cameraMount.forward, out RaycastHit hit, wallCheckDistance, wallMask, QueryTriggerInteraction.Ignore);
+            float targetWallBlend = nearWall ? Mathf.Clamp01(1f - (hit.distance / wallCheckDistance)) : 0f;
+            _wallLowerBlend = Mathf.Lerp(_wallLowerBlend, targetWallBlend, 14f * Time.deltaTime);
+
+            // Walk / sprint bob
+            float bobAmp = Mathf.Lerp(0.012f, 0.002f, _adsBlend) * NormalizedMoveSpeed;
+            _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(7f, 12f, NormalizedMoveSpeed) : 1.5f);
+            Vector3 bobOffset = new Vector3(
+                Mathf.Cos(_bobPhase * 0.5f) * bobAmp,
+                Mathf.Sin(_bobPhase) * bobAmp * 1.1f,
+                0f);
+
+            // Decay spring recoil
+            _recoilPosOffset = Vector3.Lerp(_recoilPosOffset, Vector3.zero, 16f * Time.deltaTime);
+            _recoilRotOffset = Vector3.Lerp(_recoilRotOffset, Vector3.zero, 16f * Time.deltaTime);
+
+            // Compute ADS target position so weapon's SightPoint aligns to camera center
+            Vector3 adsPos = new Vector3(0f, -0.02f, adsEyeDistance);
+            if (weaponController != null && weaponController.ActiveSightPoint != null && weaponController.ActiveWeaponRoot != null)
+            {
+                Vector3 sightInWeaponLocal = weaponController.ActiveWeaponRoot.InverseTransformPoint(weaponController.ActiveSightPoint.position);
+                adsPos = new Vector3(0f, 0f, adsEyeDistance) - sightInWeaponLocal;
+            }
+
+            Vector3 baseLocalPos = Vector3.Lerp(hipRootOffset, adsPos, _adsBlend);
+            baseLocalPos += bobOffset + new Vector3(-_lookSway.x, -_lookSway.y, 0f) + _recoilPosOffset;
+
+            // Lower/compress when close to wall
+            Vector3 wallPosOffset = new Vector3(-0.04f, -0.14f, -0.18f) * _wallLowerBlend;
+            Quaternion wallRotOffset = Quaternion.Euler(34f * _wallLowerBlend, -26f * _wallLowerBlend, 12f * _wallLowerBlend);
+
+            Quaternion swayRot = Quaternion.Euler(-_lookSway.y * 140f, _lookSway.x * 160f, -_lookSway.x * 120f);
+            Quaternion recoilRot = Quaternion.Euler(_recoilRotOffset);
+
+            aimRoot.localPosition = baseLocalPos + wallPosOffset;
+            aimRoot.localRotation = swayRot * recoilRot * wallRotOffset;
+        }
+
+        private void ApplyArmTwoBoneIK()
+        {
+            if (weaponController == null) return;
+
+            Transform grip = weaponController.ActiveGripPoint;
+            Transform support = weaponController.ActiveSupportPoint;
+            if (grip == null || _rUpperArm == null || _lUpperArm == null) return;
+
+            Vector3 chestCenter = _chestBone != null ? _chestBone.position : (transform.position + Vector3.up * 1.3f);
+            Vector3 rightPole = chestCenter + transform.right * 0.48f - transform.up * 0.35f - transform.forward * 0.15f;
+            Vector3 leftPole = chestCenter - transform.right * 0.48f - transform.up * 0.35f - transform.forward * 0.15f;
+
+            TwoBoneIKSolver.SolveLimb(_rUpperArm, _rLowerArm, _rHand, grip.position, grip.rotation, rightPole, 1f);
+
+            if (support != null)
+                TwoBoneIKSolver.SolveLimb(_lUpperArm, _lLowerArm, _lHand, support.position, support.rotation, leftPole, 1f);
+        }
+
+        public void AddRecoilImpulse(Vector3 posImpulse, Vector3 rotImpulse)
+        {
+            _recoilPosOffset += posImpulse;
+            _recoilRotOffset += rotImpulse;
+        }
+
+        public void AddLookKick(float pitchDeg, float yawDeg)
+        {
+            _camPitch = Mathf.Clamp(_camPitch - pitchDeg, minPitch, maxPitch);
+            _camYaw = Mathf.Repeat(_camYaw + yawDeg, 360f);
+        }
+
+        public Transform AimRoot => aimRoot;
+    }
+}

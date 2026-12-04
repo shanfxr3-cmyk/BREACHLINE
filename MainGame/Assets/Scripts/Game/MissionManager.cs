@@ -1,0 +1,215 @@
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+namespace TacticalFPS
+{
+    /// <summary>
+    /// P7 Mission Game Loop:
+    /// tracks Objectives (Secure Intel + Neutralize Hostiles + Extract),
+    /// renders Mission End summary (time, accuracy, headshots, best time), and persists JSON save.
+    /// </summary>
+    public class MissionManager : MonoBehaviour
+    {
+        public static MissionManager Instance { get; private set; }
+
+        private int _totalHostiles;
+        private int _eliminatedHostiles;
+        private bool _intelSecured;
+        private bool _missionEnded;
+        private float _elapsed;
+
+        private int _shotsFired;
+        private int _shotsHit;
+        private int _headshots;
+
+        private GameObject _endScreenRoot;
+        private Text _endTitleText;
+        private Text _endStatsText;
+        private TacticalSaveData _saveData;
+
+        public bool CanExtract => _intelSecured && _eliminatedHostiles >= _totalHostiles;
+
+        private void Awake()
+        {
+            Instance = this;
+            _saveData = SaveSystem.Load();
+            BuildEndScreenUI();
+        }
+
+        private void Start()
+        {
+            _totalHostiles = Mathf.Max(1, TacticalAI.ActiveHostiles.Count);
+            UpdateObjectiveBanner();
+        }
+
+        private void Update()
+        {
+            if (!_missionEnded)
+                _elapsed += Time.deltaTime;
+        }
+
+        public void RegisterShotFired() => _shotsFired++;
+
+        public void RegisterHit(bool headshot)
+        {
+            _shotsHit++;
+            if (headshot) _headshots++;
+        }
+
+        public void RegisterHostileEliminated()
+        {
+            _eliminatedHostiles++;
+            UpdateObjectiveBanner();
+        }
+
+        public void NotifyIntelSecured()
+        {
+            _intelSecured = true;
+            UpdateObjectiveBanner();
+        }
+
+        private void UpdateObjectiveBanner()
+        {
+            if (_missionEnded) return;
+
+            string intelStatus = _intelSecured ? "[DONE] Secure Intel" : "[ ] Secure Intel Terminal";
+            string threatStatus = _eliminatedHostiles >= _totalHostiles
+                ? $"[DONE] Threats Cleared ({_eliminatedHostiles}/{_totalHostiles})"
+                : $"[ ] Clear Hostiles ({_eliminatedHostiles}/{_totalHostiles})";
+            string exfilStatus = CanExtract ? "  -->  REACH EXFIL ZONE" : "";
+
+            FPSTouchHUD.Instance?.UpdateObjectiveText($"{intelStatus}  |  {threatStatus}{exfilStatus}");
+        }
+
+        public void TriggerMissionSuccess()
+        {
+            if (_missionEnded) return;
+            _missionEnded = true;
+
+            _saveData.missionsCompleted++;
+            _saveData.totalEliminations += _eliminatedHostiles;
+            _saveData.totalHeadshots += _headshots;
+            if (_saveData.bestClearTimeSeconds <= 0f || _elapsed < _saveData.bestClearTimeSeconds)
+                _saveData.bestClearTimeSeconds = _elapsed;
+            SaveSystem.Save(_saveData);
+
+            ShowEndScreen("OPERATION COMPLETE", new Color(0.28f, 0.92f, 0.48f, 1f));
+        }
+
+        public void TriggerMissionFailed()
+        {
+            if (_missionEnded) return;
+            _missionEnded = true;
+            ShowEndScreen("OPERATOR KIA", new Color(0.95f, 0.25f, 0.22f, 1f));
+        }
+
+        private void ShowEndScreen(string title, Color titleColor)
+        {
+            if (_endScreenRoot == null) return;
+            _endScreenRoot.SetActive(true);
+            if (_endTitleText != null)
+            {
+                _endTitleText.text = title;
+                _endTitleText.color = titleColor;
+            }
+
+            float acc = _shotsFired > 0 ? (_shotsHit * 100f / _shotsFired) : 0f;
+            if (_endStatsText != null)
+            {
+                _endStatsText.text =
+                    $"Time: {_elapsed:F1}s  (Best: {_saveData.bestClearTimeSeconds:F1}s)\n" +
+                    $"Eliminations: {_eliminatedHostiles}/{_totalHostiles}   Headshots: {_headshots}\n" +
+                    $"Accuracy: {acc:F0}% ({_shotsHit}/{_shotsFired})\n" +
+                    $"Total Cleared Ops: {_saveData.missionsCompleted}";
+            }
+        }
+
+        private void BuildEndScreenUI()
+        {
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font == null) font = Font.CreateDynamicFontFromOSFont("sans-serif", 22);
+
+            var canvasGo = new GameObject("Canvas_MissionEnd", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasGo.transform.SetParent(transform, false);
+            var canvas = canvasGo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 500;
+
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            _endScreenRoot = new GameObject("EndPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            _endScreenRoot.transform.SetParent(canvasGo.transform, false);
+            var pRt = _endScreenRoot.GetComponent<RectTransform>();
+            pRt.anchorMin = new Vector2(0.5f, 0.5f);
+            pRt.anchorMax = new Vector2(0.5f, 0.5f);
+            pRt.sizeDelta = new Vector2(760f, 440f);
+            _endScreenRoot.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.10f, 0.90f);
+
+            _endTitleText = CreateText(_endScreenRoot.transform, "Title", font, 40, TextAnchor.MiddleCenter, Color.white);
+            var tRt = _endTitleText.rectTransform;
+            tRt.anchorMin = new Vector2(0f, 0.72f);
+            tRt.anchorMax = new Vector2(1f, 0.95f);
+            tRt.offsetMin = Vector2.zero;
+            tRt.offsetMax = Vector2.zero;
+
+            _endStatsText = CreateText(_endScreenRoot.transform, "Stats", font, 24, TextAnchor.MiddleCenter, new Color(0.9f, 0.94f, 0.98f, 1f));
+            var sRt = _endStatsText.rectTransform;
+            sRt.anchorMin = new Vector2(0.06f, 0.28f);
+            sRt.anchorMax = new Vector2(0.94f, 0.72f);
+            sRt.offsetMin = Vector2.zero;
+            sRt.offsetMax = Vector2.zero;
+
+            CreateButton(_endScreenRoot.transform, "Btn_Retry", font, "RETRY OP", new Vector2(-150f, -155f), () =>
+            {
+                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            });
+
+            CreateButton(_endScreenRoot.transform, "Btn_Showcase", font, "STREET SLICE", new Vector2(150f, -155f), () =>
+            {
+                if (SceneManager.sceneCountInBuildSettings > 1)
+                    SceneManager.LoadScene(1);
+                else
+                    SceneManager.LoadScene(0);
+            });
+
+            _endScreenRoot.SetActive(false);
+        }
+
+        private static Text CreateText(Transform parent, string name, Font font, int size, TextAnchor anchor, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            go.transform.SetParent(parent, false);
+            var t = go.GetComponent<Text>();
+            t.font = font;
+            t.fontSize = size;
+            t.fontStyle = FontStyle.Bold;
+            t.alignment = anchor;
+            t.color = color;
+            return t;
+        }
+
+        private static void CreateButton(Transform parent, string name, Font font, string label, Vector2 pos, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(240f, 64f);
+            go.GetComponent<Image>().color = new Color(0.16f, 0.26f, 0.38f, 1f);
+            go.GetComponent<Button>().onClick.AddListener(onClick);
+
+            var txt = CreateText(go.transform, "Label", font, 22, TextAnchor.MiddleCenter, Color.white);
+            txt.text = label;
+            txt.rectTransform.anchorMin = Vector2.zero;
+            txt.rectTransform.anchorMax = Vector2.one;
+            txt.rectTransform.offsetMin = Vector2.zero;
+            txt.rectTransform.offsetMax = Vector2.zero;
+        }
+    }
+}

@@ -1,0 +1,355 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace TacticalFPS
+{
+    /// <summary>
+    /// Tactical enemy AI on NavMesh:
+    /// - Hearing (gunshots & sprint footsteps via AINoiseSystem)
+    /// - Cover seeking & flanking (>45 deg lateral offset around target)
+    /// - Suppression reaction (near-miss rays force crouch/cover & degrade accuracy)
+    /// </summary>
+    [RequireComponent(typeof(NavMeshAgent))]
+    public class TacticalAI : MonoBehaviour, IDamageable, IHearingListener
+    {
+        public static readonly List<TacticalAI> ActiveHostiles = new List<TacticalAI>(32);
+
+        public enum AIState { Patrol, Investigate, CombatCover, Flanking, Suppressed, Dead }
+
+        [Header("Stats")]
+        [SerializeField] private float maxHealth = 100f;
+        [SerializeField] private float sightRange = 30f;
+        [SerializeField] private float fireInterval = 0.28f;
+        [SerializeField] private float bulletDamage = 11f;
+        [SerializeField] private float baseInaccuracyDeg = 3.5f;
+
+        private NavMeshAgent _agent;
+        private Animator _animator;
+        private TacticalAudioManager _audio;
+        private CoverNode _reservedCover;
+        private LayerMask _losMask = ~0;
+
+        private float _health;
+        private AIState _state = AIState.Patrol;
+        private Transform _target;
+        private Vector3 _lastKnownThreatPos;
+        private float _suppression;
+        private float _nextFireTime;
+        private float _repathTimer;
+        private float _patrolTimer;
+        private Vector3 _spawnPos;
+        private bool _flankPreference;
+
+        private static readonly int HashForward = Animator.StringToHash("Forward");
+        private static readonly int HashCrouch = Animator.StringToHash("Crouch");
+        private static readonly int HashOnGround = Animator.StringToHash("OnGround");
+        private static readonly int HashCarrying = Animator.StringToHash("Carrying");
+
+        public bool IsAlive => _state != AIState.Dead;
+        public AIState CurrentState => _state;
+
+        private void Awake()
+        {
+            _agent = GetComponent<NavMeshAgent>();
+            _animator = GetComponentInChildren<Animator>();
+            _health = maxHealth;
+            _spawnPos = transform.position;
+            _flankPreference = (GetInstanceID() & 1) == 0;
+            _losMask &= ~LayerMask.GetMask("Ignore Raycast", "UI", "Weapon");
+            EnsureHitZones();
+        }
+
+        private void OnEnable()
+        {
+            if (!ActiveHostiles.Contains(this)) ActiveHostiles.Add(this);
+            AINoiseSystem.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            ActiveHostiles.Remove(this);
+            AINoiseSystem.Unregister(this);
+            _reservedCover?.Release(gameObject);
+        }
+
+        private void Start()
+        {
+            _audio = FindFirstObjectByType<TacticalAudioManager>();
+            var player = FindFirstObjectByType<FPSController>();
+            if (player != null) _target = player.transform;
+        }
+
+        private void EnsureHitZones()
+        {
+            if (GetComponentInChildren<HitZone>() != null) return;
+
+            var torsoGo = new GameObject("HitZone_Torso");
+            torsoGo.transform.SetParent(transform, false);
+            torsoGo.transform.localPosition = new Vector3(0f, 1.0f, 0f);
+            var torsoCol = torsoGo.AddComponent<CapsuleCollider>();
+            torsoCol.radius = 0.26f;
+            torsoCol.height = 1.0f;
+            torsoGo.AddComponent<HitZone>().Configure(HitZoneType.Torso, 1.0f);
+
+            var headGo = new GameObject("HitZone_Head");
+            headGo.transform.SetParent(transform, false);
+            headGo.transform.localPosition = new Vector3(0f, 1.64f, 0f);
+            var headCol = headGo.AddComponent<SphereCollider>();
+            headCol.radius = 0.16f;
+            headGo.AddComponent<HitZone>().Configure(HitZoneType.Head, 2.5f);
+        }
+
+        private void Update()
+        {
+            if (_state == AIState.Dead) return;
+
+            _suppression = Mathf.Max(0f, _suppression - 0.28f * Time.deltaTime);
+
+            if (_target == null)
+            {
+                var p = FindFirstObjectByType<FPSController>();
+                if (p != null) _target = p.transform;
+            }
+
+            bool seesTarget = _target != null && HasLineOfSight(_target.position + Vector3.up * 1.4f);
+            if (seesTarget)
+            {
+                _lastKnownThreatPos = _target.position;
+                if (_state == AIState.Patrol || _state == AIState.Investigate)
+                    _state = _flankPreference ? AIState.Flanking : AIState.CombatCover;
+            }
+
+            if (_suppression >= 0.55f && _state != AIState.Dead)
+                _state = AIState.Suppressed;
+            else if (_state == AIState.Suppressed && _suppression < 0.25f)
+                _state = _flankPreference ? AIState.Flanking : AIState.CombatCover;
+
+            UpdateBehavior(seesTarget);
+            UpdateAnimator();
+        }
+
+        private void UpdateBehavior(bool seesTarget)
+        {
+            if (!_agent.isOnNavMesh) return;
+
+            _repathTimer -= Time.deltaTime;
+            switch (_state)
+            {
+                case AIState.Patrol:
+                    _patrolTimer -= Time.deltaTime;
+                    if (_patrolTimer <= 0f)
+                    {
+                        _patrolTimer = Random.Range(3.5f, 6f);
+                        Vector3 rand = _spawnPos + new Vector3(Random.Range(-4f, 4f), 0f, Random.Range(-4f, 4f));
+                        if (NavMesh.SamplePosition(rand, out NavMeshHit navHit, 4f, NavMesh.AllAreas))
+                            _agent.SetDestination(navHit.position);
+                    }
+                    break;
+
+                case AIState.Investigate:
+                    if (_repathTimer <= 0f)
+                    {
+                        _repathTimer = 0.8f;
+                        if (NavMesh.SamplePosition(_lastKnownThreatPos, out NavMeshHit invHit, 3f, NavMesh.AllAreas))
+                            _agent.SetDestination(invHit.position);
+                    }
+                    if (!_agent.pathPending && _agent.remainingDistance <= 1.2f)
+                        _state = AIState.Patrol;
+                    break;
+
+                case AIState.CombatCover:
+                case AIState.Flanking:
+                    if (_repathTimer <= 0f)
+                    {
+                        _repathTimer = 1.4f;
+                        AssignTacticalCover(_state == AIState.Flanking);
+                    }
+                    if (seesTarget && Time.time >= _nextFireTime)
+                    {
+                        FacePoint(_lastKnownThreatPos);
+                        FireAtTarget();
+                    }
+                    break;
+
+                case AIState.Suppressed:
+                    if (_repathTimer <= 0f)
+                    {
+                        _repathTimer = 1.0f;
+                        AssignTacticalCover(flank: false);
+                    }
+                    // Rare panic blindfire only if target pushes right up close
+                    if (seesTarget && _target != null && Vector3.Distance(transform.position, _target.position) < 6f && Time.time >= _nextFireTime)
+                    {
+                        FacePoint(_target.position);
+                        FireAtTarget(extraScatterDeg: 8f);
+                    }
+                    break;
+            }
+        }
+
+        private void AssignTacticalCover(bool flank)
+        {
+            CoverNode best = null;
+            float bestScore = float.MinValue;
+            Vector3 threatDir = (_lastKnownThreatPos - transform.position).normalized;
+
+            for (int i = 0; i < CoverNode.All.Count; i++)
+            {
+                CoverNode node = CoverNode.All[i];
+                if (!node.IsAvailableFor(gameObject)) continue;
+
+                float distToThreat = Vector3.Distance(node.transform.position, _lastKnownThreatPos);
+                if (distToThreat < 3.5f || distToThreat > 26f) continue;
+
+                Vector3 nodeToThreat = (_lastKnownThreatPos - node.transform.position).normalized;
+                // Cover normal should point away from threat (or shield behind obstacle)
+                float shieldDot = Vector3.Dot(node.CoverNormal, -nodeToThreat);
+                float score = shieldDot * 4f - Vector3.Distance(transform.position, node.transform.position) * 0.25f;
+
+                if (flank)
+                {
+                    float angle = Vector3.Angle(threatDir, (node.transform.position - _lastKnownThreatPos).normalized);
+                    if (angle > 45f && angle < 135f) score += 6f;
+                }
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = node;
+                }
+            }
+
+            if (best != null)
+            {
+                if (_reservedCover != best)
+                {
+                    _reservedCover?.Release(gameObject);
+                    _reservedCover = best;
+                    _reservedCover.Reserve(gameObject);
+                }
+                _agent.SetDestination(best.transform.position);
+            }
+        }
+
+        private void FireAtTarget(float extraScatterDeg = 0f)
+        {
+            if (_target == null) return;
+            _nextFireTime = Time.time + fireInterval + Random.Range(0.05f, 0.22f);
+
+            Vector3 eye = transform.position + Vector3.up * 1.45f;
+            Vector3 aimPoint = _target.position + Vector3.up * 1.25f;
+            Vector3 dir = (aimPoint - eye).normalized;
+
+            float scatter = baseInaccuracyDeg + extraScatterDeg + _suppression * 6f;
+            dir = Quaternion.Euler(Random.Range(-scatter, scatter), Random.Range(-scatter, scatter), 0f) * dir;
+
+            _audio?.PlayGunshot(eye, WeaponCategory.Carbine, suppressed: false);
+
+            if (Physics.Raycast(eye, dir, out RaycastHit hit, sightRange, _losMask, QueryTriggerInteraction.Ignore))
+            {
+                var playerHealth = hit.collider.GetComponentInParent<PlayerHealth>();
+                if (playerHealth != null)
+                    playerHealth.ApplyDamage(bulletDamage, hit.point, hit.normal, dir, HitZoneType.Torso, gameObject);
+            }
+        }
+
+        private bool HasLineOfSight(Vector3 targetEye)
+        {
+            Vector3 eye = transform.position + Vector3.up * 1.48f;
+            Vector3 toTarget = targetEye - eye;
+            float dist = toTarget.magnitude;
+            if (dist > sightRange) return false;
+
+            if (Physics.Raycast(eye, toTarget / Mathf.Max(0.001f, dist), out RaycastHit hit, dist, _losMask, QueryTriggerInteraction.Ignore))
+                return hit.transform.IsChildOf(_target) || hit.transform == _target;
+
+            return true;
+        }
+
+        private void FacePoint(Vector3 point)
+        {
+            Vector3 flat = point - transform.position;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > 0.01f)
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(flat), 10f * Time.deltaTime);
+        }
+
+        private void UpdateAnimator()
+        {
+            if (_animator == null) return;
+            float speedNorm = _agent.enabled ? Mathf.Clamp01(_agent.velocity.magnitude / Mathf.Max(0.1f, _agent.speed)) : 0f;
+            _animator.SetFloat(HashForward, speedNorm);
+            _animator.SetBool(HashCrouch, _state == AIState.Suppressed);
+            _animator.SetBool(HashOnGround, true);
+            _animator.SetBool(HashCarrying, _state != AIState.Patrol);
+        }
+
+        public void OnNoiseHeard(Vector3 position, float radius, GameObject source)
+        {
+            if (_state == AIState.Dead || source == gameObject) return;
+            if (source != null && source.GetComponent<TacticalAI>() != null) return;
+
+            _lastKnownThreatPos = position;
+            if (_state == AIState.Patrol)
+                _state = AIState.Investigate;
+        }
+
+        public void AddSuppression(float amount)
+        {
+            if (_state == AIState.Dead) return;
+            _suppression = Mathf.Clamp01(_suppression + amount);
+        }
+
+        public void ApplyDamage(float damage, Vector3 hitPoint, Vector3 hitNormal, Vector3 hitDirection, HitZoneType zone, GameObject attacker)
+        {
+            if (_state == AIState.Dead) return;
+
+            _health -= damage;
+            if (attacker != null)
+            {
+                _lastKnownThreatPos = attacker.transform.position;
+                if (_state == AIState.Patrol || _state == AIState.Investigate)
+                    _state = AIState.CombatCover;
+            }
+
+            if (_health <= 0f)
+                Die();
+        }
+
+        private void Die()
+        {
+            _state = AIState.Dead;
+            _reservedCover?.Release(gameObject);
+            if (_agent != null && _agent.isOnNavMesh)
+            {
+                _agent.isStopped = true;
+                _agent.enabled = false;
+            }
+            foreach (var col in GetComponentsInChildren<Collider>())
+                col.enabled = false;
+
+            MissionManager.Instance?.RegisterHostileEliminated();
+            // Tip over cleanly so player has instant visual confirmation without breaking rig
+            transform.rotation *= Quaternion.Euler(82f, 0f, 0f);
+            Destroy(gameObject, 6f);
+        }
+
+        public static void BroadcastNearMiss(Vector3 rayOrigin, Vector3 rayDir, float maxDist, GameObject attacker)
+        {
+            for (int i = 0; i < ActiveHostiles.Count; i++)
+            {
+                TacticalAI ai = ActiveHostiles[i];
+                if (ai == null || !ai.IsAlive || ai.gameObject == attacker) continue;
+
+                Vector3 head = ai.transform.position + Vector3.up * 1.5f;
+                float proj = Vector3.Dot(head - rayOrigin, rayDir);
+                if (proj < 0f || proj > maxDist) continue;
+
+                Vector3 closest = rayOrigin + rayDir * proj;
+                if ((head - closest).sqrMagnitude <= 4.4f) // ~2.1m suppression radius
+                    ai.AddSuppression(0.42f);
+            }
+        }
+    }
+}
