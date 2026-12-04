@@ -99,7 +99,7 @@ namespace GTA.Editor
             CreateBlock("Wall_West", levelRoot.transform, new Vector3(-14f, 2.1f, 0f), new Vector3(0.5f, 4.2f, 34f), matWall, envLayer, SurfaceMaterial.Concrete, 3);
             CreateBlock("Wall_East", levelRoot.transform, new Vector3(14f, 2.1f, 0f), new Vector3(0.5f, 4.2f, 34f), matWall, envLayer, SurfaceMaterial.Concrete, 3);
 
-            // Breach wall separating courtyard from warehouse with 3 doorways for flanking
+            // Breach wall separating courtyard from warehouse with 2 wide doorway breaches for flanking
             CreateBlock("BreachWall_W", levelRoot.transform, new Vector3(-10.5f, 2.1f, -7f), new Vector3(7f, 4.2f, 0.45f), matWall, envLayer, SurfaceMaterial.Concrete, 3);
             CreateBlock("BreachWall_Mid", levelRoot.transform, new Vector3(0f, 2.1f, -7f), new Vector3(7f, 4.2f, 0.45f), matWall, envLayer, SurfaceMaterial.Concrete, 3);
             CreateBlock("BreachWall_E", levelRoot.transform, new Vector3(10.5f, 2.1f, -7f), new Vector3(7f, 4.2f, 0.45f), matWall, envLayer, SurfaceMaterial.Concrete, 3);
@@ -190,24 +190,27 @@ namespace GTA.Editor
             playerGo.AddComponent<PlayerHealth>();
 
             // Full-body humanoid Chal_Rig + Animator
+            Animator playerAnim = null;
             var rigPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx");
             if (rigPrefab != null)
             {
                 var rigInst = (GameObject)PrefabUtility.InstantiatePrefab(rigPrefab);
                 rigInst.transform.SetParent(playerGo.transform, false);
-                var anim = rigInst.GetComponent<Animator>() ?? rigInst.AddComponent<Animator>();
-                anim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/Character/GTA_Character.controller");
-                anim.applyRootMotion = false;
+                playerAnim = rigInst.GetComponent<Animator>() ?? rigInst.AddComponent<Animator>();
+                playerAnim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/Character/GTA_Character.controller");
+                playerAnim.applyRootMotion = false;
             }
 
             // Camera + AudioListener
             var camGo = new GameObject("FPS_Camera", typeof(Camera), typeof(AudioListener));
             camGo.tag = "MainCamera";
             camGo.transform.SetParent(playerGo.transform, false);
+            var fpsCam = camGo.GetComponent<Camera>();
 
             // Bodycam Volume + Effect
             var volGo = new GameObject("BodycamVolume", typeof(Volume));
             volGo.transform.SetParent(playerGo.transform, false);
+            var bodycamVol = volGo.GetComponent<Volume>();
             var bodycam = playerGo.AddComponent<BodycamRigEffect>();
 
             // WeaponController wired with 5 fictional WeaponConfigs + VFX materials
@@ -219,18 +222,37 @@ namespace GTA.Editor
             for (int i = 0; i < weapons.Length; i++)
                 arrProp.GetArrayElementAtIndex(i).objectReferenceValue = weapons[i];
 
+            soWep.FindProperty("fpsController").objectReferenceValue = fpsCtrl;
             soWep.FindProperty("muzzleFlashMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat");
             soWep.FindProperty("tracerMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_Tracer.mat");
             soWep.FindProperty("bulletDecalMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_BulletHoleDecal.mat");
             soWep.ApplyModifiedPropertiesWithoutUndo();
 
-            playerGo.AddComponent<FPSTouchHUD>();
+            var soFps = new SerializedObject(fpsCtrl);
+            if (playerAnim != null) soFps.FindProperty("animator").objectReferenceValue = playerAnim;
+            soFps.FindProperty("fpsCamera").objectReferenceValue = fpsCam;
+            soFps.FindProperty("weaponController").objectReferenceValue = weaponCtrl;
+            soFps.FindProperty("bodycamEffect").objectReferenceValue = bodycam;
+            soFps.ApplyModifiedPropertiesWithoutUndo();
+
+            var soBodycam = new SerializedObject(bodycam);
+            soBodycam.FindProperty("fpsController").objectReferenceValue = fpsCtrl;
+            soBodycam.FindProperty("postProcessVolume").objectReferenceValue = bodycamVol;
+            soBodycam.ApplyModifiedPropertiesWithoutUndo();
+
+            var hud = playerGo.AddComponent<FPSTouchHUD>();
+            var soHud = new SerializedObject(hud);
+            soHud.FindProperty("weaponController").objectReferenceValue = weaponCtrl;
+            soHud.FindProperty("bodycamEffect").objectReferenceValue = bodycam;
+            soHud.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void BuildSquadMates()
         {
-            SpawnHumanoidUnit("SquadMate_Alpha", new Vector3(-2.2f, 0.05f, -15.0f), Quaternion.identity, isSquadMate: true);
-            SpawnHumanoidUnit("SquadMate_Bravo", new Vector3(2.2f, 0.05f, -15.0f), Quaternion.identity, isSquadMate: true);
+            var alpha = SpawnHumanoidUnit("SquadMate_Alpha", new Vector3(-2.2f, 0.05f, -15.0f), Quaternion.identity, isSquadMate: true);
+            alpha.GetComponent<SquadMateAI>()?.Configure(new Vector3(-2.4f, 0f, -2.2f));
+            var bravo = SpawnHumanoidUnit("SquadMate_Bravo", new Vector3(2.2f, 0.05f, -15.0f), Quaternion.identity, isSquadMate: true);
+            bravo.GetComponent<SquadMateAI>()?.Configure(new Vector3(2.4f, 0f, -2.2f));
         }
 
         private static void BuildHostiles()
@@ -249,7 +271,7 @@ namespace GTA.Editor
                 SpawnHumanoidUnit($"Hostile_OPFOR_{i + 1}", spawns[i], Quaternion.Euler(0f, 180f, 0f), isSquadMate: false);
         }
 
-        private static void SpawnHumanoidUnit(string unitName, Vector3 pos, Quaternion rot, bool isSquadMate)
+        private static GameObject SpawnHumanoidUnit(string unitName, Vector3 pos, Quaternion rot, bool isSquadMate)
         {
             var go = new GameObject(unitName);
             go.transform.position = pos;
@@ -277,6 +299,7 @@ namespace GTA.Editor
 
             if (isSquadMate) go.AddComponent<SquadMateAI>();
             else go.AddComponent<TacticalAI>();
+            return go;
         }
 
         private static void BuildEventSystem()
@@ -332,6 +355,8 @@ namespace GTA.Editor
         {
             return AssetDatabase.LoadAssetAtPath<Material>($"{TacticalAssetGenerator.TacticalMatsFolder}/{name}.mat");
         }
+
+        public static void EnsureBuildScenesRegistered() => RegisterBuildScenes();
 
         private static void RegisterBuildScenes()
         {

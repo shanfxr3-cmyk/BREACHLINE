@@ -104,40 +104,40 @@ namespace GTA.Mobile
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
 
-            // Top-left compact readout panel
+            // Top-left compact readout panel (stays left of x=576 in 1920 ref coords so top-center HUD never overlaps)
             var panelGo = new GameObject("PerfPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             panelGo.transform.SetParent(canvasGo.transform, false);
             var panelRt = panelGo.GetComponent<RectTransform>();
             panelRt.anchorMin = new Vector2(0f, 1f);
             panelRt.anchorMax = new Vector2(0f, 1f);
             panelRt.pivot = new Vector2(0f, 1f);
-            panelRt.anchoredPosition = new Vector2(20f, -18f);
-            panelRt.sizeDelta = new Vector2(640f, 145f);
+            panelRt.anchoredPosition = new Vector2(16f, -14f);
+            panelRt.sizeDelta = new Vector2(560f, 118f);
 
             var panelImg = panelGo.GetComponent<Image>();
             panelImg.color = new Color(0.05f, 0.07f, 0.10f, 0.72f);
             panelImg.raycastTarget = false;
 
             // Stats label
-            _statsText = CreateText(panelGo.transform, "StatsText", font, 22, TextAnchor.UpperLeft, Color.white);
+            _statsText = CreateText(panelGo.transform, "StatsText", font, 20, TextAnchor.UpperLeft, Color.white);
             var statsRt = _statsText.rectTransform;
             statsRt.anchorMin = new Vector2(0f, 0.42f);
             statsRt.anchorMax = new Vector2(1f, 1f);
-            statsRt.offsetMin = new Vector2(14f, 4f);
-            statsRt.offsetMax = new Vector2(-14f, -8f);
+            statsRt.offsetMin = new Vector2(12f, 2f);
+            statsRt.offsetMax = new Vector2(-12f, -6f);
 
             // Benchmark status / result label
-            _benchResultText = CreateText(panelGo.transform, "BenchText", font, 19, TextAnchor.UpperLeft, new Color(0.98f, 0.84f, 0.36f, 1f));
+            _benchResultText = CreateText(panelGo.transform, "BenchText", font, 17, TextAnchor.UpperLeft, new Color(0.98f, 0.84f, 0.36f, 1f));
             var benchRt = _benchResultText.rectTransform;
             benchRt.anchorMin = new Vector2(0f, 0f);
-            benchRt.anchorMax = new Vector2(1f, 0.44f);
-            benchRt.offsetMin = new Vector2(14f, 6f);
-            benchRt.offsetMax = new Vector2(-14f, -2f);
+            benchRt.anchorMax = new Vector2(1f, 0.42f);
+            benchRt.offsetMin = new Vector2(12f, 4f);
+            benchRt.offsetMax = new Vector2(-12f, -2f);
             _benchResultText.text = "BENCH: Ready (12s sweep)";
 
             // Buttons row just below the panel
-            _tierBtnText = CreateButton(canvasGo.transform, "Btn_Tier", font, new Vector2(20f, -172f), new Vector2(190f, 52f), new Color(0.14f, 0.20f, 0.28f, 0.85f), OnTierButtonClicked);
-            _benchBtnText = CreateButton(canvasGo.transform, "Btn_Bench", font, new Vector2(222f, -172f), new Vector2(210f, 52f), new Color(0.45f, 0.22f, 0.12f, 0.88f), OnBenchButtonClicked);
+            _tierBtnText = CreateButton(canvasGo.transform, "Btn_Tier", font, new Vector2(16f, -138f), new Vector2(178f, 46f), new Color(0.14f, 0.20f, 0.28f, 0.85f), OnTierButtonClicked);
+            _benchBtnText = CreateButton(canvasGo.transform, "Btn_Bench", font, new Vector2(204f, -138f), new Vector2(198f, 46f), new Color(0.45f, 0.22f, 0.12f, 0.88f), OnBenchButtonClicked);
 
             RefreshOverlayText();
         }

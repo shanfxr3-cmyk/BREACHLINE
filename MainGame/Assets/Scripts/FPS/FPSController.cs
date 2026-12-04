@@ -27,8 +27,8 @@ namespace TacticalFPS
         [SerializeField] private TacticalAudioManager audioManager;
 
         [Header("Head Camera & Body Yaw")]
-        [SerializeField] private float eyeForwardOffset = 0.11f;
-        [SerializeField] private float eyeUpOffset = 0.05f;
+        [SerializeField] private float eyeForwardOffset = 0.13f;
+        [SerializeField] private float eyeUpOffset = 0.06f;
         [SerializeField] private float minPitch = -82f;
         [SerializeField] private float maxPitch = 82f;
         [SerializeField] private float bodyFollowThresholdDeg = 70f;
@@ -49,7 +49,7 @@ namespace TacticalFPS
         [Header("Weapon AimRoot & Wall Lowering")]
         [SerializeField] private Vector3 hipRootOffset = new Vector3(0.16f, -0.16f, 0.36f);
         [SerializeField] private float adsEyeDistance = 0.24f;
-        [SerializeField] private float wallCheckDistance = 0.78f;
+        [SerializeField] private float wallCheckDistance = 0.62f;
         [SerializeField] private LayerMask wallMask = ~0;
 
         private CharacterController _cc;
@@ -96,6 +96,10 @@ namespace TacticalFPS
             _camYaw = transform.eulerAngles.y;
             _bodyYaw = _camYaw;
 
+            int playerLayer = LayerMask.NameToLayer("Player");
+            if (gameObject.layer == 0 && playerLayer >= 0)
+                gameObject.layer = playerLayer;
+
             int exclude = LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
             wallMask &= ~exclude;
 
@@ -137,7 +141,8 @@ namespace TacticalFPS
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
             _headBone = animator.GetBoneTransform(HumanBodyBones.Head);
-            _chestBone = animator.GetBoneTransform(HumanBodyBones.UpperChest) ?? animator.GetBoneTransform(HumanBodyBones.Chest);
+            _chestBone = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            if (_chestBone == null) _chestBone = animator.GetBoneTransform(HumanBodyBones.Chest);
             _rUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
             _rLowerArm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
             _rHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
@@ -176,8 +181,8 @@ namespace TacticalFPS
                 cameraMount = mountGo.transform;
             }
 
-            if (fpsCamera == null)
-                fpsCamera = GetComponentInChildren<Camera>(true) ?? Camera.main;
+            if (fpsCamera == null) fpsCamera = GetComponentInChildren<Camera>(true);
+            if (fpsCamera == null) fpsCamera = Camera.main;
 
             if (fpsCamera != null)
             {
@@ -336,7 +341,7 @@ namespace TacticalFPS
                 if (move.sqrMagnitude > 0.02f)
                 {
                     float baseNorm = input.IsSprinting ? 1f : (input.IsCrouching ? 0.45f : 0.72f);
-                    targetForward = move.y >= -0.2f ? baseNorm * move.magnitude : -0.45f * move.magnitude;
+                    targetForward = baseNorm * Mathf.Clamp01(move.magnitude);
                 }
 
                 _smoothedForward = Mathf.Lerp(_smoothedForward, targetForward, 10f * Time.deltaTime);
@@ -427,8 +432,9 @@ namespace TacticalFPS
             Vector3 adsPos = new Vector3(0f, -0.02f, adsEyeDistance);
             if (weaponController != null && weaponController.ActiveSightPoint != null && weaponController.ActiveWeaponRoot != null)
             {
-                Vector3 sightInWeaponLocal = weaponController.ActiveWeaponRoot.InverseTransformPoint(weaponController.ActiveSightPoint.position);
-                adsPos = new Vector3(0f, 0f, adsEyeDistance) - sightInWeaponLocal;
+                Transform wepRoot = weaponController.ActiveWeaponRoot;
+                Vector3 sightLocal = wepRoot.localPosition + wepRoot.localRotation * Vector3.Scale(wepRoot.localScale, weaponController.ActiveSightPoint.localPosition);
+                adsPos = new Vector3(0f, 0f, adsEyeDistance) - sightLocal;
             }
 
             Vector3 baseLocalPos = Vector3.Lerp(hipRootOffset, adsPos, _adsBlend);

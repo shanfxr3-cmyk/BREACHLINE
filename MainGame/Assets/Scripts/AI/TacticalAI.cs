@@ -38,8 +38,10 @@ namespace TacticalFPS
         private float _nextFireTime;
         private float _repathTimer;
         private float _patrolTimer;
+        private float _lastSightTime = -10f;
         private Vector3 _spawnPos;
         private bool _flankPreference;
+        private readonly RaycastHit[] _losHits = new RaycastHit[8];
 
         private static readonly int HashForward = Animator.StringToHash("Forward");
         private static readonly int HashCrouch = Animator.StringToHash("Crouch");
@@ -57,6 +59,7 @@ namespace TacticalFPS
             _spawnPos = transform.position;
             _flankPreference = (GetInstanceID() & 1) == 0;
             _losMask &= ~LayerMask.GetMask("Ignore Raycast", "UI", "Weapon");
+            HideSwordProps();
             EnsureHitZones();
         }
 
@@ -78,6 +81,34 @@ namespace TacticalFPS
             _audio = FindFirstObjectByType<TacticalAudioManager>();
             var player = FindFirstObjectByType<FPSController>();
             if (player != null) _target = player.transform;
+            AttachAIWeaponProp();
+            EnsureOnNavMesh();
+        }
+
+        private void HideSwordProps()
+        {
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.name.ToLowerInvariant().Contains("sword")) r.enabled = false;
+            }
+        }
+
+        private void AttachAIWeaponProp()
+        {
+            if (_animator == null) return;
+            Transform propAnchor = _animator.transform.Find("challenger_RightHandProp");
+            if (propAnchor == null) propAnchor = _animator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (propAnchor != null && propAnchor.Find("AI_CarbineProp") == null)
+                WeaponViewFactory.BuildAIWeaponProp(propAnchor, isFriendly: false);
+        }
+
+        private void EnsureOnNavMesh()
+        {
+            if (_agent != null && _agent.enabled && !_agent.isOnNavMesh)
+            {
+                if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                    _agent.Warp(hit.position);
+            }
         }
 
         private void EnsureHitZones()
@@ -86,10 +117,10 @@ namespace TacticalFPS
 
             var torsoGo = new GameObject("HitZone_Torso");
             torsoGo.transform.SetParent(transform, false);
-            torsoGo.transform.localPosition = new Vector3(0f, 1.0f, 0f);
+            torsoGo.transform.localPosition = new Vector3(0f, 0.85f, 0f);
             var torsoCol = torsoGo.AddComponent<CapsuleCollider>();
-            torsoCol.radius = 0.26f;
-            torsoCol.height = 1.0f;
+            torsoCol.radius = 0.28f;
+            torsoCol.height = 1.25f;
             torsoGo.AddComponent<HitZone>().Configure(HitZoneType.Torso, 1.0f);
 
             var headGo = new GameObject("HitZone_Head");
@@ -115,6 +146,7 @@ namespace TacticalFPS
             bool seesTarget = _target != null && HasLineOfSight(_target.position + Vector3.up * 1.4f);
             if (seesTarget)
             {
+                _lastSightTime = Time.time;
                 _lastKnownThreatPos = _target.position;
                 if (_state == AIState.Patrol || _state == AIState.Investigate)
                     _state = _flankPreference ? AIState.Flanking : AIState.CombatCover;
@@ -125,6 +157,7 @@ namespace TacticalFPS
             else if (_state == AIState.Suppressed && _suppression < 0.25f)
                 _state = _flankPreference ? AIState.Flanking : AIState.CombatCover;
 
+            EnsureOnNavMesh();
             UpdateBehavior(seesTarget);
             UpdateAnimator();
         }
@@ -197,7 +230,7 @@ namespace TacticalFPS
             for (int i = 0; i < CoverNode.All.Count; i++)
             {
                 CoverNode node = CoverNode.All[i];
-                if (!node.IsAvailableFor(gameObject)) continue;
+                if (node == null || !node.isActiveAndEnabled || !node.IsAvailableFor(gameObject)) continue;
 
                 float distToThreat = Vector3.Distance(node.transform.position, _lastKnownThreatPos);
                 if (distToThreat < 3.5f || distToThreat > 26f) continue;
@@ -246,11 +279,26 @@ namespace TacticalFPS
 
             _audio?.PlayGunshot(eye, WeaponCategory.Carbine, suppressed: false);
 
-            if (Physics.Raycast(eye, dir, out RaycastHit hit, sightRange, _losMask, QueryTriggerInteraction.Ignore))
+            int count = Physics.RaycastNonAlloc(eye, dir, _losHits, sightRange, _losMask, QueryTriggerInteraction.Ignore);
+            float nearestDist = float.MaxValue;
+            RaycastHit nearestHit = default;
+            bool foundHit = false;
+            for (int i = 0; i < count; i++)
             {
-                var playerHealth = hit.collider.GetComponentInParent<PlayerHealth>();
+                if (_losHits[i].transform.IsChildOf(transform)) continue;
+                if (_losHits[i].distance < nearestDist)
+                {
+                    nearestDist = _losHits[i].distance;
+                    nearestHit = _losHits[i];
+                    foundHit = true;
+                }
+            }
+
+            if (foundHit)
+            {
+                var playerHealth = nearestHit.collider.GetComponentInParent<PlayerHealth>();
                 if (playerHealth != null)
-                    playerHealth.ApplyDamage(bulletDamage, hit.point, hit.normal, dir, HitZoneType.Torso, gameObject);
+                    playerHealth.ApplyDamage(bulletDamage, nearestHit.point, nearestHit.normal, dir, HitZoneType.Torso, gameObject);
             }
         }
 
@@ -261,8 +309,23 @@ namespace TacticalFPS
             float dist = toTarget.magnitude;
             if (dist > sightRange) return false;
 
-            if (Physics.Raycast(eye, toTarget / Mathf.Max(0.001f, dist), out RaycastHit hit, dist, _losMask, QueryTriggerInteraction.Ignore))
-                return hit.transform.IsChildOf(_target) || hit.transform == _target;
+            int count = Physics.RaycastNonAlloc(eye, toTarget / Mathf.Max(0.001f, dist), _losHits, dist, _losMask, QueryTriggerInteraction.Ignore);
+            float nearestDist = float.MaxValue;
+            RaycastHit nearestHit = default;
+            bool foundHit = false;
+            for (int i = 0; i < count; i++)
+            {
+                if (_losHits[i].transform.IsChildOf(transform)) continue;
+                if (_losHits[i].distance < nearestDist)
+                {
+                    nearestDist = _losHits[i].distance;
+                    nearestHit = _losHits[i];
+                    foundHit = true;
+                }
+            }
+
+            if (foundHit)
+                return nearestHit.transform.IsChildOf(_target) || nearestHit.transform == _target;
 
             return true;
         }
@@ -290,7 +353,9 @@ namespace TacticalFPS
             if (_state == AIState.Dead || source == gameObject) return;
             if (source != null && source.GetComponent<TacticalAI>() != null) return;
 
-            _lastKnownThreatPos = position;
+            if (Time.time - _lastSightTime > 2.0f)
+                _lastKnownThreatPos = position;
+
             if (_state == AIState.Patrol)
                 _state = AIState.Investigate;
         }
@@ -328,6 +393,8 @@ namespace TacticalFPS
             }
             foreach (var col in GetComponentsInChildren<Collider>())
                 col.enabled = false;
+            if (_animator != null)
+                _animator.enabled = false;
 
             MissionManager.Instance?.RegisterHostileEliminated();
             // Tip over cleanly so player has instant visual confirmation without breaking rig

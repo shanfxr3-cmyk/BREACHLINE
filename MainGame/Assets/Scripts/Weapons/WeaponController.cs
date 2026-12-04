@@ -46,11 +46,12 @@ namespace TacticalFPS
         private readonly Queue<GameObject> _decalPool = new Queue<GameObject>();
         private const int MaxDecals = 36;
 
-        public WeaponConfig CurrentConfig => (arsenal != null && arsenal.Length > 0) ? arsenal[_equippedIndex] : null;
-        public Transform ActiveWeaponRoot => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.Root.transform : null;
-        public Transform ActiveGripPoint => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.GripPoint : null;
-        public Transform ActiveSupportPoint => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.SupportPoint : null;
-        public Transform ActiveSightPoint => (_states != null && _states.Length > 0) ? _states[_equippedIndex].View.SightPoint : null;
+        public WeaponConfig CurrentConfig => (arsenal != null && arsenal.Length > 0 && _equippedIndex >= 0 && _equippedIndex < arsenal.Length) ? arsenal[_equippedIndex] : null;
+        private WeaponViewInstance ActiveView => (_states != null && _equippedIndex >= 0 && _equippedIndex < _states.Length) ? _states[_equippedIndex].View : null;
+        public Transform ActiveWeaponRoot => ActiveView?.Root != null ? ActiveView.Root.transform : null;
+        public Transform ActiveGripPoint => ActiveView?.GripPoint;
+        public Transform ActiveSupportPoint => ActiveView?.SupportPoint;
+        public Transform ActiveSightPoint => ActiveView?.SightPoint;
         public float CurrentAdsFov => CurrentConfig != null ? CurrentConfig.adsFov : 52f;
 
         private void Awake()
@@ -61,7 +62,8 @@ namespace TacticalFPS
 
         private void Start()
         {
-            if (fpsController == null) fpsController = GetComponentInParent<FPSController>() ?? FindFirstObjectByType<FPSController>();
+            if (fpsController == null) fpsController = GetComponentInParent<FPSController>();
+            if (fpsController == null) fpsController = FindFirstObjectByType<FPSController>();
             if (audioManager == null) audioManager = FindFirstObjectByType<TacticalAudioManager>();
 
             EnsureArsenalLoaded();
@@ -75,6 +77,12 @@ namespace TacticalFPS
                 FPSInputHub.Instance.OnSwapWeaponPressed += CycleWeapon;
                 FPSInputHub.Instance.OnToggleSuppressorPressed += ToggleSuppressor;
             }
+        }
+
+        private void OnDisable()
+        {
+            StopAllCoroutines();
+            _isReloading = false;
         }
 
         private void OnDestroy()
@@ -320,8 +328,6 @@ namespace TacticalFPS
             int remainingPen = cfg.penetrationPower;
             GameObject attacker = fpsController != null ? fpsController.gameObject : gameObject;
 
-            TacticalAI.BroadcastNearMiss(ray.origin, dir, _rayBuffer[hitCount - 1].distance, attacker);
-
             for (int i = 0; i < hitCount; i++)
             {
                 RaycastHit hit = _rayBuffer[i];
@@ -361,6 +367,8 @@ namespace TacticalFPS
                 break;
             }
 
+            float effectiveDist = Vector3.Distance(ray.origin, tracerEnd);
+            TacticalAI.BroadcastNearMiss(ray.origin, dir, effectiveDist, attacker);
             SpawnTracer(GetMuzzlePos(), tracerEnd);
         }
 

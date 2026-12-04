@@ -18,6 +18,34 @@ namespace GTA.Editor
         private const string DefaultAabPath = "Builds/Android/Breachline.aab";
         private const string FallbackScenePath = "Assets/Scenes/GTA_StreetSlice.unity";
 
+        [InitializeOnLoadMethod]
+        private static void AutoPrepareCloudBuildProject()
+        {
+            if (BuildPipeline.isBuildingPlayer || EditorApplication.isCompiling || EditorApplication.isPlayingOrWillChangePlaymode)
+                return;
+
+            bool missingGeneratedAssets =
+                !File.Exists(TacticalLevelGenerator.ScenePath) ||
+                !File.Exists("Assets/Settings/GTA_URP_Low.asset") ||
+                !File.Exists("Assets/Resources/Weapons/Kestrel-9.asset");
+
+            if (!Application.isBatchMode && !missingGeneratedAssets)
+                return;
+
+            if (SessionState.GetBool("Breachline_AutoPrepared", false))
+                return;
+
+            SessionState.SetBool("Breachline_AutoPrepared", true);
+
+            if (AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx") == null)
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            TacticalAssetGenerator.GenerateAll();
+            TacticalLevelGenerator.GenerateLevel();
+            GTAProjectSetup.ConfigureAndAuditAll();
+            TacticalLevelGenerator.EnsureBuildScenesRegistered();
+        }
+
         [MenuItem("Tools/CI/Build Android APK")]
         public static void BuildAndroid()
         {
@@ -45,6 +73,7 @@ namespace GTA.Editor
             TacticalAssetGenerator.GenerateAll();
             TacticalLevelGenerator.GenerateLevel();
             GTAProjectSetup.ConfigureAndAuditAll();
+            TacticalLevelGenerator.EnsureBuildScenesRegistered();
 
             string defaultOut = buildAppBundle ? DefaultAabPath : DefaultApkPath;
             string outputPath = GetArgValue("-buildOutput", defaultOut);
@@ -114,6 +143,7 @@ namespace GTA.Editor
             TacticalAssetGenerator.GenerateAll();
             TacticalLevelGenerator.GenerateLevel();
             GTAProjectSetup.ConfigureAndAuditAll();
+            TacticalLevelGenerator.EnsureBuildScenesRegistered();
         }
 
         private static string[] CollectBuildScenes()

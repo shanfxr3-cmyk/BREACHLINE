@@ -16,6 +16,7 @@ namespace TacticalFPS
         private Transform _player;
         private float _progress;
         private bool _completed;
+        private bool _showingExfilHint;
 
         public ObjectiveKind Kind => kind;
         public bool IsCompleted => _completed;
@@ -83,10 +84,24 @@ namespace TacticalFPS
             }
             else if (kind == ObjectiveKind.ExtractionZone)
             {
-                if (MissionManager.Instance != null && MissionManager.Instance.CanExtract && inRange)
+                if (MissionManager.Instance != null && MissionManager.Instance.CanExtract)
                 {
-                    _completed = true;
-                    MissionManager.Instance.TriggerMissionSuccess();
+                    if (inRange)
+                    {
+                        _completed = true;
+                        FPSTouchHUD.Instance?.SetInteractPrompt(string.Empty);
+                        MissionManager.Instance.TriggerMissionSuccess();
+                    }
+                }
+                else if (inRange)
+                {
+                    _showingExfilHint = true;
+                    FPSTouchHUD.Instance?.SetInteractPrompt("EXFIL ZONE — SECURE INTEL & CLEAR HOSTILES FIRST");
+                }
+                else if (_showingExfilHint)
+                {
+                    _showingExfilHint = false;
+                    FPSTouchHUD.Instance?.SetInteractPrompt(string.Empty);
                 }
             }
         }

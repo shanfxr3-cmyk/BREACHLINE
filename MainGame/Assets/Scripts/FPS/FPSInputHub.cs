@@ -67,8 +67,28 @@ namespace TacticalFPS
 
         private void OnDisable()
         {
+            ResetTransientTouch();
             if (GyroSensor.current != null && GyroSensor.current.enabled)
                 InputSystem.DisableDevice(GyroSensor.current);
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) ResetTransientTouch();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) ResetTransientTouch();
+        }
+
+        private void ResetTransientTouch()
+        {
+            _touchMove = Vector2.zero;
+            _touchLookBuffer = Vector2.zero;
+            _touchFire = false;
+            _touchLean = 0f;
+            _touchSprint = false;
         }
 
         private void EnsureUIInputModuleReady()
@@ -122,18 +142,15 @@ namespace TacticalFPS
 
             bool allowMouse = !Application.isMobilePlatform || Cursor.lockState == CursorLockMode.Locked;
             var mouse = Mouse.current;
-            if (allowMouse && mouse != null)
+            if (allowMouse && mouse != null && Cursor.lockState == CursorLockMode.Locked)
             {
                 keyAim = mouse.rightButton.isPressed;
                 keyFireHeld = mouse.leftButton.isPressed;
-                if (mouse.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked)
+                if (mouse.leftButton.wasPressedThisFrame)
                     OnFirePressed?.Invoke();
 
-                if (Cursor.lockState == CursorLockMode.Locked || mouse.rightButton.isPressed)
-                {
-                    Vector2 d = mouse.delta.ReadValue();
-                    mouseLook = new Vector2(d.x * mouseLookSensitivity, d.y * mouseLookSensitivity);
-                }
+                Vector2 d = mouse.delta.ReadValue();
+                mouseLook = new Vector2(d.x * mouseLookSensitivity, d.y * mouseLookSensitivity);
             }
 
             var gp = Gamepad.current;

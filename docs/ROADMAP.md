@@ -37,7 +37,7 @@
   - `M47-CARBINE` (5.56 Auto Carbine)
   - `SABLE-12` (12-Ga Shotgun)
   - `VALKYRIE-762` (7.62 Marksman Rifle, 2.4x optic)
-- `WeaponController` & `HitZone`: deterministic recoil patterns, head/torso/limb hit zones, simple `RaycastAll` penetration through drywall/wood partitions, toggleable suppressors, optic ADS FOV.
+- `WeaponController` & `HitZone`: deterministic recoil patterns, head/torso/limb hit zones, simple `RaycastNonAlloc` penetration through drywall/wood partitions, toggleable suppressors, optic ADS FOV.
 
 ### P4 — AI *(Implemented)*
 - `TacticalAI`, `CoverNode`, `AINoiseSystem`: hearing for unsuppressed/suppressed gunshots & footsteps, cover selection, `>45°` lateral flanking on NavMesh, and near-miss suppression crouching/accuracy penalty.
@@ -54,3 +54,13 @@
 ### P8 — OPTIMIZE & RELEASE *(Implemented — Awaiting DevOps AAB + Phone Tests)*
 - `QualityTierController.DetectRecommendedTier()` device auto-classification (Galaxy A71 4G -> LOW, Poco M6 Pro 5G -> MEDIUM, flagship -> HIGH).
 - `CIBuild.BuildAndroidAAB()` supporting keystore signing via CLI args or `ANDROID_KEYSTORE_*` env vars.
+
+---
+
+## Latest DevOps & Code Audit Fixes
+- Resolved `CS0104` `GraphicsTier` ambiguity in `BodycamRigEffect.cs` and `UnityEngine.ShadowQuality` ambiguity in `GTAProjectSetup.cs`.
+- Added `[InitializeOnLoadMethod]` `CIBuild.AutoPrepareCloudBuildProject()` so Unity DevOps `default-android` (`UnityEditor.CloudBuild.Builder.Build`) generates `WeaponConfig` assets, kit materials, `GTA_URP_Low`/`Medium` tiers, and `TacticalCQB.unity` (scene index 0) **before** player build scene collection begins.
+- Fixed open hollow optic sight windows (`OpticBaseMount`, `OpticPost_L/R`, `OpticHood_Top`) and twin iron rear sights in `WeaponViewFactory.cs` so ADS sights are never occluded.
+- Removed forced wrist Euler override in `TwoBoneIKSolver.cs` and backwards-walk `Forward` clamp bug in `FPSController.cs`.
+- Eliminated top-HUD overlap across `PerformanceOverlay`, `FPSTouchHUD`, and `BodycamRigEffect`, fixed `Slider` `HandleSlideArea`, and added focus/disable touch-release guards across touch controls.
+- Fixed AI self-raycast collision, post-bake `NavMeshAgent` snapping/warping (`RuntimeNavMeshBuilder`, `TacticalAI`, `SquadMateAI`), SquadMate left/right formation separation, AI weapon/IFF props, and 0-hostile mission completion guard.

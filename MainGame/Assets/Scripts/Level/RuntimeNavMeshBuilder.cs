@@ -10,7 +10,7 @@ namespace TacticalFPS
     [DefaultExecutionOrder(-60)]
     public class RuntimeNavMeshBuilder : MonoBehaviour
     {
-        [SerializeField] private Vector3 boundsSize = new Vector3(64f, 16f, 64f);
+        [SerializeField] private Vector3 boundsSize = new Vector3(96f, 20f, 96f);
         [SerializeField] private LayerMask includedLayers = ~0;
 
         private NavMeshData _navMeshData;
@@ -53,7 +53,24 @@ namespace TacticalFPS
             var bounds = new Bounds(Vector3.zero, boundsSize);
             _navMeshData = NavMeshBuilder.BuildNavMeshData(settings, _sources, bounds, transform.position, transform.rotation);
             if (_navMeshData != null)
+            {
                 _instance = NavMesh.AddNavMeshData(_navMeshData);
+                SnapUnboundAgents();
+            }
+        }
+
+        private static void SnapUnboundAgents()
+        {
+            var agents = FindObjectsByType<NavMeshAgent>(FindObjectsSortMode.None);
+            for (int i = 0; i < agents.Length; i++)
+            {
+                NavMeshAgent agent = agents[i];
+                if (agent == null || !agent.enabled || agent.isOnNavMesh) continue;
+                if (NavMesh.SamplePosition(agent.transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                {
+                    agent.Warp(hit.position);
+                }
+            }
         }
     }
 }

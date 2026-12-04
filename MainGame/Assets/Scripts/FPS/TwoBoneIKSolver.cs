@@ -58,21 +58,34 @@ namespace TacticalFPS
             Vector3 desiredUpperDir = Quaternion.AngleAxis(angleA, Vector3.Cross(dir, bendAxis).normalized) * dir;
             Vector3 newElbowPos = aPos + desiredUpperDir * abLen;
 
-            // Rotate upper arm so (bPos - aPos) aligns with (newElbowPos - aPos)
+            // Rotate upper arm so (bPos - aPos) aligns with desiredUpperDir
             Vector3 currentUpperDir = (bPos - aPos).normalized;
-            Quaternion upperDelta = Quaternion.FromToRotation(currentUpperDir, desiredUpperDir);
-            upper.rotation = upperDelta * upper.rotation;
+            if (Vector3.Dot(currentUpperDir, desiredUpperDir) < -0.999f)
+            {
+                upper.rotation = Quaternion.AngleAxis(180f, bendNormal) * upper.rotation;
+            }
+            else
+            {
+                Quaternion upperDelta = Quaternion.FromToRotation(currentUpperDir, desiredUpperDir);
+                upper.rotation = upperDelta * upper.rotation;
+            }
 
-            // Recompute lower dir after upper rotation and align to (target - lower.position)
+            // Recompute lower dir after upper rotation and align forearm to (target - lower.position)
+            // Keep animated carrying hand orientation relative to forearm instead of snapping to arbitrary Euler guesses.
             Vector3 currentLowerDir = (tip.position - lower.position).normalized;
             Vector3 desiredLowerDir = (target - lower.position).normalized;
             if (currentLowerDir.sqrMagnitude > 1e-6f && desiredLowerDir.sqrMagnitude > 1e-6f)
             {
-                Quaternion lowerDelta = Quaternion.FromToRotation(currentLowerDir, desiredLowerDir);
-                lower.rotation = lowerDelta * lower.rotation;
+                if (Vector3.Dot(currentLowerDir, desiredLowerDir) < -0.999f)
+                {
+                    lower.rotation = Quaternion.AngleAxis(180f, bendNormal) * lower.rotation;
+                }
+                else
+                {
+                    Quaternion lowerDelta = Quaternion.FromToRotation(currentLowerDir, desiredLowerDir);
+                    lower.rotation = lowerDelta * lower.rotation;
+                }
             }
-
-            tip.rotation = Quaternion.Slerp(tip.rotation, targetRot, weight);
         }
     }
 }

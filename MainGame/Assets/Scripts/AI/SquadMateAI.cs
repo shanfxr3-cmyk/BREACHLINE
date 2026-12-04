@@ -21,16 +21,23 @@ namespace TacticalFPS
         private float _nextFireTime;
         private float _repathTimer;
         private LayerMask _losMask = ~0;
+        private readonly RaycastHit[] _losHits = new RaycastHit[8];
 
         private static readonly int HashForward = Animator.StringToHash("Forward");
         private static readonly int HashOnGround = Animator.StringToHash("OnGround");
         private static readonly int HashCarrying = Animator.StringToHash("Carrying");
+
+        public void Configure(Vector3 offset) => formationOffset = offset;
 
         private void Awake()
         {
             _agent = GetComponent<NavMeshAgent>();
             _animator = GetComponentInChildren<Animator>();
             _losMask &= ~LayerMask.GetMask("Ignore Raycast", "UI", "Player", "Weapon");
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.name.ToLowerInvariant().Contains("sword")) r.enabled = false;
+            }
         }
 
         private void Start()
@@ -41,10 +48,31 @@ namespace TacticalFPS
                 var fps = FindFirstObjectByType<FPSController>();
                 if (fps != null) followLeader = fps.transform;
             }
+            AttachAIWeaponProp();
+            EnsureOnNavMesh();
+        }
+
+        private void AttachAIWeaponProp()
+        {
+            if (_animator == null) return;
+            Transform propAnchor = _animator.transform.Find("challenger_RightHandProp");
+            if (propAnchor == null) propAnchor = _animator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (propAnchor != null && propAnchor.Find("AI_CarbineProp") == null)
+                WeaponViewFactory.BuildAIWeaponProp(propAnchor, isFriendly: true);
+        }
+
+        private void EnsureOnNavMesh()
+        {
+            if (_agent != null && _agent.enabled && !_agent.isOnNavMesh)
+            {
+                if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                    _agent.Warp(hit.position);
+            }
         }
 
         private void Update()
         {
+            EnsureOnNavMesh();
             if (!_agent.isOnNavMesh) return;
 
             TacticalAI target = FindVisibleHostile();
@@ -64,11 +92,26 @@ namespace TacticalFPS
                     dir = Quaternion.Euler(Random.Range(-2.5f, 2.5f), Random.Range(-2.5f, 2.5f), 0f) * dir;
 
                     _audio?.PlayGunshot(eye, WeaponCategory.Carbine, suppressed: true);
-                    if (Physics.Raycast(eye, dir, out RaycastHit hit, 32f, _losMask, QueryTriggerInteraction.Ignore))
+                    int hitCount = Physics.RaycastNonAlloc(eye, dir, _losHits, 32f, _losMask, QueryTriggerInteraction.Ignore);
+                    float bestD = float.MaxValue;
+                    RaycastHit bestHit = default;
+                    bool hasHit = false;
+                    for (int i = 0; i < hitCount; i++)
                     {
-                        var hz = hit.collider.GetComponent<HitZone>();
-                        if (hz != null) hz.ForwardDamage(damagePerShot, hit.point, hit.normal, dir, gameObject);
-                        else hit.collider.GetComponentInParent<IDamageable>()?.ApplyDamage(damagePerShot, hit.point, hit.normal, dir, HitZoneType.Torso, gameObject);
+                        if (_losHits[i].transform.IsChildOf(transform)) continue;
+                        if (_losHits[i].distance < bestD)
+                        {
+                            bestD = _losHits[i].distance;
+                            bestHit = _losHits[i];
+                            hasHit = true;
+                        }
+                    }
+
+                    if (hasHit)
+                    {
+                        var hz = bestHit.collider.GetComponent<HitZone>();
+                        if (hz != null) hz.ForwardDamage(damagePerShot, bestHit.point, bestHit.normal, dir, gameObject);
+                        else bestHit.collider.GetComponentInParent<IDamageable>()?.ApplyDamage(damagePerShot, bestHit.point, bestHit.normal, dir, HitZoneType.Torso, gameObject);
                     }
                 }
             }

@@ -78,13 +78,27 @@ namespace TacticalFPS
                 new Vector3(0.022f, cfg.category == WeaponCategory.Shotgun ? 0.03f : 0.11f, 0.042f),
                 accentMat, weaponLayer, Quaternion.Euler(8f, 0f, 0f));
 
-            // Optic housing
+            // Optic housing (open sight window around sightLocalPos so ADS view is unobstructed)
             if (cfg.opticType != OpticType.Iron)
             {
-                float opticLen = cfg.opticType == OpticType.Magnified2x ? 0.14f : 0.065f;
-                CreatePart("OpticHousing", PrimitiveType.Cube, root.transform,
-                    cfg.sightLocalPos + new Vector3(0f, -0.012f, 0f),
-                    new Vector3(0.032f, 0.028f, opticLen),
+                float opticLen = cfg.opticType == OpticType.Magnified2x ? 0.13f : 0.055f;
+                // Low rail mount base well below SightPoint Y
+                CreatePart("OpticBaseMount", PrimitiveType.Cube, root.transform,
+                    cfg.sightLocalPos + new Vector3(0f, -0.017f, 0f),
+                    new Vector3(0.032f, 0.008f, opticLen),
+                    bodyMat, weaponLayer);
+                // Open hood side posts + top bridge framing the clear sight window
+                CreatePart("OpticPost_L", PrimitiveType.Cube, root.transform,
+                    cfg.sightLocalPos + new Vector3(-0.014f, 0f, 0f),
+                    new Vector3(0.004f, 0.026f, opticLen * 0.72f),
+                    bodyMat, weaponLayer);
+                CreatePart("OpticPost_R", PrimitiveType.Cube, root.transform,
+                    cfg.sightLocalPos + new Vector3(0.014f, 0f, 0f),
+                    new Vector3(0.004f, 0.026f, opticLen * 0.72f),
+                    bodyMat, weaponLayer);
+                CreatePart("OpticHood_Top", PrimitiveType.Cube, root.transform,
+                    cfg.sightLocalPos + new Vector3(0f, 0.014f, 0f),
+                    new Vector3(0.032f, 0.004f, opticLen * 0.72f),
                     bodyMat, weaponLayer);
 
                 Material reticleMat = CreateWeaponMaterial(new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f);
@@ -92,14 +106,22 @@ namespace TacticalFPS
                 reticleMat.SetColor("_EmissionColor", new Color(1.8f, 0.28f, 0.18f, 1f));
                 CreatePart("OpticReticleDot", PrimitiveType.Sphere, root.transform,
                     cfg.sightLocalPos,
-                    new Vector3(0.003f, 0.003f, 0.003f),
+                    new Vector3(0.0024f, 0.0024f, 0.0024f),
                     reticleMat, weaponLayer);
             }
             else
             {
                 CreatePart("FrontSightPost", PrimitiveType.Cube, root.transform,
-                    new Vector3(0f, 0.042f, cfg.receiverLength * 0.48f),
-                    new Vector3(0.005f, 0.012f, 0.008f),
+                    new Vector3(0f, cfg.sightLocalPos.y - 0.002f, cfg.receiverLength * 0.45f),
+                    new Vector3(0.004f, 0.012f, 0.007f),
+                    accentMat, weaponLayer);
+                CreatePart("RearSight_L", PrimitiveType.Cube, root.transform,
+                    new Vector3(-0.008f, cfg.sightLocalPos.y, -cfg.receiverLength * 0.42f),
+                    new Vector3(0.004f, 0.011f, 0.006f),
+                    accentMat, weaponLayer);
+                CreatePart("RearSight_R", PrimitiveType.Cube, root.transform,
+                    new Vector3(0.008f, cfg.sightLocalPos.y, -cfg.receiverLength * 0.42f),
+                    new Vector3(0.004f, 0.011f, 0.006f),
                     accentMat, weaponLayer);
             }
 
@@ -147,6 +169,29 @@ namespace TacticalFPS
                 MuzzleFlashRenderer = flashRend,
                 MuzzleLight = light
             };
+        }
+
+        public static GameObject BuildAIWeaponProp(Transform handBone, bool isFriendly)
+        {
+            if (handBone == null) return null;
+            if (_urpLit == null)
+                _urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+
+            var propRoot = new GameObject("AI_CarbineProp");
+            propRoot.transform.SetParent(handBone, false);
+            propRoot.transform.localPosition = new Vector3(0f, 0.03f, 0.04f);
+            propRoot.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+
+            Material bodyMat = CreateWeaponMaterial(new Color(0.14f, 0.15f, 0.16f, 1f), 0.45f, 0.4f);
+            CreatePart("AI_Receiver", PrimitiveType.Cube, propRoot.transform, Vector3.zero, new Vector3(0.04f, 0.06f, 0.36f), bodyMat, 0);
+            CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.28f), new Vector3(0.018f, 0.15f, 0.018f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
+
+            Material iffMat = CreateWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
+            iffMat.EnableKeyword("_EMISSION");
+            iffMat.SetColor("_EmissionColor", isFriendly ? new Color(0.2f, 1.1f, 1.5f, 1f) : new Color(1.4f, 0.25f, 0.15f, 1f));
+            CreatePart("AI_IFFMarker", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, 0.04f, 0.02f), new Vector3(0.018f, 0.014f, 0.04f), iffMat, 0);
+
+            return propRoot;
         }
 
         private static Material CreateWeaponMaterial(Color color, float metallic, float smoothness)

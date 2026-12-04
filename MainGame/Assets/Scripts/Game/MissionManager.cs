@@ -39,7 +39,7 @@ namespace TacticalFPS
 
         private void Start()
         {
-            _totalHostiles = Mathf.Max(1, TacticalAI.ActiveHostiles.Count);
+            _totalHostiles = TacticalAI.ActiveHostiles.Count;
             UpdateObjectiveBanner();
         }
 

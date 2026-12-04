@@ -118,14 +118,14 @@ namespace TacticalFPS
             // Left virtual stick
             CreateVirtualStick(canvasGo.transform, new Vector2(180f, 185f));
 
-            // Top-center objective banner
-            _objectiveText = CreateLabel(canvasGo.transform, "ObjectiveText", font, 22, TextAnchor.UpperCenter, new Color(0.92f, 0.96f, 1f, 0.95f));
+            // Top-center objective banner (kept strictly between x=595..1325 to clear PerfOverlay and WeaponReadout)
+            _objectiveText = CreateLabel(canvasGo.transform, "ObjectiveText", font, 20, TextAnchor.UpperCenter, new Color(0.92f, 0.96f, 1f, 0.95f));
             var objRt = _objectiveText.rectTransform;
-            objRt.anchorMin = new Vector2(0.32f, 1f);
-            objRt.anchorMax = new Vector2(0.74f, 1f);
+            objRt.anchorMin = new Vector2(0.31f, 1f);
+            objRt.anchorMax = new Vector2(0.69f, 1f);
             objRt.pivot = new Vector2(0.5f, 1f);
-            objRt.anchoredPosition = new Vector2(0f, -18f);
-            objRt.sizeDelta = new Vector2(0f, 68f);
+            objRt.anchoredPosition = new Vector2(0f, -14f);
+            objRt.sizeDelta = new Vector2(0f, 40f);
 
             // Center-lower interact prompt
             _promptText = CreateLabel(canvasGo.transform, "InteractPrompt", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.85f, 0.3f, 1f));
@@ -242,10 +242,18 @@ namespace TacticalFPS
             bgRt.offsetMax = Vector2.zero;
             bgGo.GetComponent<Image>().color = new Color(0.15f, 0.18f, 0.24f, 0.85f);
 
+            var slideArea = new GameObject("HandleSlideArea", typeof(RectTransform));
+            slideArea.transform.SetParent(sliderGo.transform, false);
+            var saRt = slideArea.GetComponent<RectTransform>();
+            saRt.anchorMin = Vector2.zero;
+            saRt.anchorMax = Vector2.one;
+            saRt.offsetMin = new Vector2(10f, 0f);
+            saRt.offsetMax = new Vector2(-10f, 0f);
+
             var handleGo = new GameObject("Handle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            handleGo.transform.SetParent(sliderGo.transform, false);
+            handleGo.transform.SetParent(slideArea.transform, false);
             var hRt = handleGo.GetComponent<RectTransform>();
-            hRt.sizeDelta = new Vector2(22f, 22f);
+            hRt.sizeDelta = new Vector2(20f, 22f);
             var hImg = handleGo.GetComponent<Image>();
             hImg.color = new Color(0.95f, 0.7f, 0.2f, 1f);
 
@@ -357,6 +365,8 @@ namespace TacticalFPS
         {
             if (eventData.pointerId == _pointerId) _pointerId = -1;
         }
+
+        private void OnDisable() => _pointerId = -1;
     }
 
     public class FPSVirtualStick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
@@ -388,6 +398,14 @@ namespace TacticalFPS
         public void OnPointerUp(PointerEventData eventData)
         {
             if (eventData.pointerId != _pointerId) return;
+            ResetStick();
+        }
+
+        private void OnDisable() => ResetStick();
+        private void OnApplicationFocus(bool hasFocus) { if (!hasFocus) ResetStick(); }
+
+        private void ResetStick()
+        {
             _pointerId = -1;
             if (_knob != null) _knob.anchoredPosition = Vector2.zero;
             FPSInputHub.Instance?.SetJoystickMove(Vector2.zero);
@@ -452,6 +470,20 @@ namespace TacticalFPS
                 _callback?.Invoke(false);
             }
             Refresh();
+        }
+
+        private void OnDisable() => ReleaseIfHeld();
+        private void OnApplicationFocus(bool hasFocus) { if (!hasFocus) ReleaseIfHeld(); }
+
+        private void ReleaseIfHeld()
+        {
+            _pointerId = -1;
+            if (!_toggle && _state)
+            {
+                _state = false;
+                _callback?.Invoke(false);
+                Refresh();
+            }
         }
 
         private void Refresh()

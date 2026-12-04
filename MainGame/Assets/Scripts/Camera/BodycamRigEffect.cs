@@ -55,7 +55,8 @@ namespace TacticalFPS
 
         private void Start()
         {
-            if (fpsController == null) fpsController = GetComponentInParent<FPSController>() ?? FindFirstObjectByType<FPSController>();
+            if (fpsController == null) fpsController = GetComponentInParent<FPSController>();
+            if (fpsController == null) fpsController = FindFirstObjectByType<FPSController>();
             EnsureVolumeOverrides();
 
             if (QualityTierController.Instance != null)
@@ -70,7 +71,7 @@ namespace TacticalFPS
                 QualityTierController.Instance.OnTierChanged -= HandleTierChanged;
         }
 
-        private void HandleTierChanged(GraphicsTier _) => ApplyPostSettings();
+        private void HandleTierChanged(GTA.Mobile.GraphicsTier _) => ApplyPostSettings();
 
         public void SetIntensity(float value)
         {
@@ -198,11 +199,11 @@ namespace TacticalFPS
         {
             if (_lens == null || _vignette == null || _grain == null || _colorAdj == null) return;
 
-            GraphicsTier tier = QualityTierController.Instance != null
+            GTA.Mobile.GraphicsTier tier = QualityTierController.Instance != null
                 ? QualityTierController.Instance.CurrentTier
-                : (Application.isMobilePlatform ? GraphicsTier.Low : GraphicsTier.High);
+                : (Application.isMobilePlatform ? GTA.Mobile.GraphicsTier.Low : GTA.Mobile.GraphicsTier.High);
 
-            bool allowExtraPost = tier != GraphicsTier.Low;
+            bool allowExtraPost = tier != GTA.Mobile.GraphicsTier.Low;
 
             _lens.active = allowExtraPost && intensity > 0.02f;
             _lens.intensity.Override(-0.24f * intensity);
@@ -210,7 +211,7 @@ namespace TacticalFPS
 
             _vignette.active = intensity > 0.02f;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));
-            _vignette.intensity.Override((tier == GraphicsTier.Low ? 0.22f : 0.30f) * intensity);
+            _vignette.intensity.Override((tier == GTA.Mobile.GraphicsTier.Low ? 0.22f : 0.30f) * intensity);
             _vignette.smoothness.Override(0.42f);
             _vignette.rounded.Override(true);
 
@@ -246,8 +247,8 @@ namespace TacticalFPS
             barRt.anchorMin = new Vector2(0.5f, 1f);
             barRt.anchorMax = new Vector2(0.5f, 1f);
             barRt.pivot = new Vector2(0.5f, 1f);
-            barRt.anchoredPosition = new Vector2(0f, -68f);
-            barRt.sizeDelta = new Vector2(540f, 34f);
+            barRt.anchoredPosition = new Vector2(0f, -58f);
+            barRt.sizeDelta = new Vector2(420f, 32f);
 
             var dotGo = new GameObject("RecDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             dotGo.transform.SetParent(barGo.transform, false);
