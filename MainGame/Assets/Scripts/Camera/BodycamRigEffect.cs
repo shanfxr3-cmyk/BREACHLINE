@@ -241,14 +241,19 @@ namespace TacticalFPS
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
 
-            var barGo = new GameObject("TimestampBar", typeof(RectTransform));
+            var barGo = new GameObject("TimestampBar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             barGo.transform.SetParent(canvasGo.transform, false);
             var barRt = barGo.GetComponent<RectTransform>();
             barRt.anchorMin = new Vector2(0.5f, 1f);
             barRt.anchorMax = new Vector2(0.5f, 1f);
             barRt.pivot = new Vector2(0.5f, 1f);
             barRt.anchoredPosition = new Vector2(0f, -58f);
-            barRt.sizeDelta = new Vector2(420f, 32f);
+            barRt.sizeDelta = new Vector2(400f, 30f);
+            var barImg = barGo.GetComponent<Image>();
+            barImg.sprite = ProceduralUISprites.RoundedPill;
+            barImg.type = Image.Type.Sliced;
+            barImg.color = new Color(0.05f, 0.08f, 0.12f, 0.34f);
+            barImg.raycastTarget = false;
 
             var dotGo = new GameObject("RecDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             dotGo.transform.SetParent(barGo.transform, false);
@@ -256,9 +261,10 @@ namespace TacticalFPS
             dotRt.anchorMin = new Vector2(0f, 0.5f);
             dotRt.anchorMax = new Vector2(0f, 0.5f);
             dotRt.anchoredPosition = new Vector2(18f, 0f);
-            dotRt.sizeDelta = new Vector2(14f, 14f);
+            dotRt.sizeDelta = new Vector2(13f, 13f);
             _recDotImage = dotGo.GetComponent<Image>();
-            _recDotImage.color = new Color(0.95f, 0.16f, 0.14f, 1f);
+            _recDotImage.sprite = ProceduralUISprites.Circle;
+            _recDotImage.color = new Color(0.98f, 0.20f, 0.16f, 1f);
             _recDotImage.raycastTarget = false;
 
             var txtGo = new GameObject("TimestampText", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
@@ -266,11 +272,11 @@ namespace TacticalFPS
             var txtRt = txtGo.GetComponent<RectTransform>();
             txtRt.anchorMin = Vector2.zero;
             txtRt.anchorMax = Vector2.one;
-            txtRt.offsetMin = new Vector2(38f, 0f);
-            txtRt.offsetMax = Vector2.zero;
+            txtRt.offsetMin = new Vector2(36f, 0f);
+            txtRt.offsetMax = new Vector2(-12f, 0f);
             _timestampText = txtGo.GetComponent<Text>();
             _timestampText.font = font;
-            _timestampText.fontSize = 18;
+            _timestampText.fontSize = 15;
             _timestampText.fontStyle = FontStyle.Bold;
             _timestampText.alignment = TextAnchor.MiddleLeft;
             _timestampText.color = new Color(0.95f, 0.97f, 1f, 0.88f);

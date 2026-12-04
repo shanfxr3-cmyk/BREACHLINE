@@ -32,107 +32,33 @@ namespace TacticalFPS
             int weaponLayer = LayerMask.NameToLayer("Weapon");
             if (weaponLayer >= 0) root.layer = weaponLayer;
 
-            Material bodyMat = CreateWeaponMaterial(cfg.primaryColor, 0.45f, 0.45f);
-            Material accentMat = CreateWeaponMaterial(cfg.accentColor, 0.65f, 0.55f);
+            Material bodyMat = CreateWeaponMaterial(cfg.primaryColor, 0.50f, 0.48f);
+            Material accentMat = CreateWeaponMaterial(cfg.accentColor, 0.72f, 0.58f);
+            Material darkSteelMat = CreateWeaponMaterial(new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f);
 
-            // Receiver
-            CreatePart("Receiver", PrimitiveType.Cube, root.transform,
-                new Vector3(0f, 0.01f, 0f),
-                new Vector3(0.036f, 0.048f, cfg.receiverLength),
-                bodyMat, weaponLayer);
-
-            // Barrel / Handguard
-            float barrelZ = cfg.receiverLength * 0.5f + cfg.barrelLength * 0.5f;
-            CreatePart("Barrel", PrimitiveType.Cylinder, root.transform,
-                new Vector3(0f, 0.02f, barrelZ),
-                new Vector3(0.016f, cfg.barrelLength * 0.5f, 0.016f),
-                accentMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
-
-            if (cfg.category != WeaponCategory.Sidearm)
+            GameObject externalPrefab = Resources.Load<GameObject>($"Models/External/Weapon_{cfg.weaponId}");
+            if (externalPrefab != null)
             {
-                // Handguard shroud
-                CreatePart("Handguard", PrimitiveType.Cube, root.transform,
-                    new Vector3(0f, 0.014f, cfg.receiverLength * 0.45f + cfg.barrelLength * 0.3f),
-                    new Vector3(0.040f, 0.042f, cfg.barrelLength * 0.68f),
-                    accentMat, weaponLayer);
-
-                // Stock
-                CreatePart("Stock", PrimitiveType.Cube, root.transform,
-                    new Vector3(0f, 0.002f, -cfg.receiverLength * 0.5f - 0.11f),
-                    new Vector3(0.028f, 0.065f, 0.22f),
-                    bodyMat, weaponLayer);
-            }
-
-            // Pistol grip mesh
-            CreatePart("PistolGripMesh", PrimitiveType.Cube, root.transform,
-                cfg.gripLocalPos + new Vector3(0f, 0.015f, 0f),
-                new Vector3(0.028f, 0.085f, 0.038f),
-                bodyMat, weaponLayer, Quaternion.Euler(14f, 0f, 0f));
-
-            // Magazine mesh
-            Vector3 magPos = cfg.category == WeaponCategory.Sidearm
-                ? cfg.gripLocalPos + new Vector3(0f, -0.01f, 0f)
-                : new Vector3(0f, -0.06f, 0.03f);
-            CreatePart("Magazine", PrimitiveType.Cube, root.transform,
-                magPos,
-                new Vector3(0.022f, cfg.category == WeaponCategory.Shotgun ? 0.03f : 0.11f, 0.042f),
-                accentMat, weaponLayer, Quaternion.Euler(8f, 0f, 0f));
-
-            // Optic housing (open sight window around sightLocalPos so ADS view is unobstructed)
-            if (cfg.opticType != OpticType.Iron)
-            {
-                float opticLen = cfg.opticType == OpticType.Magnified2x ? 0.13f : 0.055f;
-                // Low rail mount base well below SightPoint Y
-                CreatePart("OpticBaseMount", PrimitiveType.Cube, root.transform,
-                    cfg.sightLocalPos + new Vector3(0f, -0.017f, 0f),
-                    new Vector3(0.032f, 0.008f, opticLen),
-                    bodyMat, weaponLayer);
-                // Open hood side posts + top bridge framing the clear sight window
-                CreatePart("OpticPost_L", PrimitiveType.Cube, root.transform,
-                    cfg.sightLocalPos + new Vector3(-0.014f, 0f, 0f),
-                    new Vector3(0.004f, 0.026f, opticLen * 0.72f),
-                    bodyMat, weaponLayer);
-                CreatePart("OpticPost_R", PrimitiveType.Cube, root.transform,
-                    cfg.sightLocalPos + new Vector3(0.014f, 0f, 0f),
-                    new Vector3(0.004f, 0.026f, opticLen * 0.72f),
-                    bodyMat, weaponLayer);
-                CreatePart("OpticHood_Top", PrimitiveType.Cube, root.transform,
-                    cfg.sightLocalPos + new Vector3(0f, 0.014f, 0f),
-                    new Vector3(0.032f, 0.004f, opticLen * 0.72f),
-                    bodyMat, weaponLayer);
-
-                Material reticleMat = CreateWeaponMaterial(new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f);
-                if (reticleMat != null)
-                {
-                    reticleMat.EnableKeyword("_EMISSION");
-                    reticleMat.SetColor("_EmissionColor", new Color(1.8f, 0.28f, 0.18f, 1f));
-                }
-                CreatePart("OpticReticleDot", PrimitiveType.Sphere, root.transform,
-                    cfg.sightLocalPos,
-                    new Vector3(0.0024f, 0.0024f, 0.0024f),
-                    reticleMat, weaponLayer);
+                var inst = Object.Instantiate(externalPrefab, root.transform, false);
+                inst.name = "ExternalWeaponMesh";
+                SetLayerRecursive(inst, weaponLayer);
             }
             else
             {
-                CreatePart("FrontSightPost", PrimitiveType.Cube, root.transform,
-                    new Vector3(0f, cfg.sightLocalPos.y - 0.002f, cfg.receiverLength * 0.45f),
-                    new Vector3(0.004f, 0.012f, 0.007f),
-                    accentMat, weaponLayer);
-                CreatePart("RearSight_L", PrimitiveType.Cube, root.transform,
-                    new Vector3(-0.008f, cfg.sightLocalPos.y, -cfg.receiverLength * 0.42f),
-                    new Vector3(0.004f, 0.011f, 0.006f),
-                    accentMat, weaponLayer);
-                CreatePart("RearSight_R", PrimitiveType.Cube, root.transform,
-                    new Vector3(0.008f, cfg.sightLocalPos.y, -cfg.receiverLength * 0.42f),
-                    new Vector3(0.004f, 0.011f, 0.006f),
-                    accentMat, weaponLayer);
+                BuildDetailedWeaponMeshes(cfg, root.transform, bodyMat, accentMat, darkSteelMat, weaponLayer);
             }
 
-            // Suppressor mesh (attached at muzzle)
-            GameObject suppGo = CreatePart("Suppressor", PrimitiveType.Cylinder, root.transform,
-                cfg.muzzleLocalPos + new Vector3(0f, 0f, 0.07f),
-                new Vector3(0.028f, 0.07f, 0.028f),
-                bodyMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+            // Suppressor mesh (fluted cylinder + collar attached at muzzle)
+            GameObject suppGo = new GameObject("Suppressor");
+            suppGo.transform.SetParent(root.transform, false);
+            suppGo.transform.localPosition = cfg.muzzleLocalPos + new Vector3(0f, 0f, 0.075f);
+            if (weaponLayer >= 0) suppGo.layer = weaponLayer;
+            CreatePart("SuppressorBody", PrimitiveType.Cylinder, suppGo.transform,
+                Vector3.zero, new Vector3(0.028f, 0.072f, 0.028f), bodyMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+            CreatePart("SuppressorCollar", PrimitiveType.Cylinder, suppGo.transform,
+                new Vector3(0f, 0f, -0.055f), new Vector3(0.032f, 0.014f, 0.032f), darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+            CreatePart("SuppressorBore", PrimitiveType.Cylinder, suppGo.transform,
+                new Vector3(0f, 0f, 0.070f), new Vector3(0.012f, 0.004f, 0.012f), darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
             suppGo.SetActive(cfg.supportsSuppressor && cfg.startSuppressed);
 
             // IK & Aim sockets (zero-scale / empty transforms)
@@ -172,6 +98,204 @@ namespace TacticalFPS
                 MuzzleFlashRenderer = flashRend,
                 MuzzleLight = light
             };
+        }
+
+        private static void SetLayerRecursive(GameObject go, int layer)
+        {
+            if (go == null || layer < 0) return;
+            go.layer = layer;
+            foreach (Transform t in go.transform)
+                SetLayerRecursive(t.gameObject, layer);
+        }
+
+        private static void BuildDetailedWeaponMeshes(
+            WeaponConfig cfg,
+            Transform root,
+            Material bodyMat,
+            Material accentMat,
+            Material darkSteelMat,
+            int weaponLayer)
+        {
+            // Lower + upper receiver split + Picatinny rail notches
+            CreatePart("LowerReceiver", PrimitiveType.Cube, root,
+                new Vector3(0f, 0.002f, 0f),
+                new Vector3(0.033f, 0.026f, cfg.receiverLength * 0.94f),
+                darkSteelMat, weaponLayer);
+            CreatePart("UpperReceiver", PrimitiveType.Cube, root,
+                new Vector3(0f, 0.021f, 0f),
+                new Vector3(0.036f, 0.024f, cfg.receiverLength),
+                bodyMat, weaponLayer);
+            CreatePart("TopRailSpine", PrimitiveType.Cube, root,
+                new Vector3(0f, 0.035f, cfg.receiverLength * 0.06f),
+                new Vector3(0.020f, 0.006f, cfg.receiverLength * 0.85f),
+                darkSteelMat, weaponLayer);
+
+            // Picatinny rail notches
+            int railCount = cfg.category == WeaponCategory.Sidearm ? 4 : 7;
+            for (int r = 0; r < railCount; r++)
+            {
+                float rz = Mathf.Lerp(-cfg.receiverLength * 0.34f, cfg.receiverLength * 0.42f, (float)r / Mathf.Max(1, railCount - 1));
+                CreatePart($"RailSlot_{r}", PrimitiveType.Cube, root,
+                    new Vector3(0f, 0.0385f, rz),
+                    new Vector3(0.022f, 0.003f, 0.011f),
+                    accentMat, weaponLayer);
+            }
+
+            // Ejection port recess + charging handle spur
+            CreatePart("EjectionPort", PrimitiveType.Cube, root,
+                new Vector3(0.017f, 0.022f, cfg.receiverLength * 0.08f),
+                new Vector3(0.005f, 0.012f, 0.044f),
+                darkSteelMat, weaponLayer);
+            CreatePart("ChargingHandle", PrimitiveType.Cube, root,
+                new Vector3(-0.020f, 0.026f, -cfg.receiverLength * 0.40f),
+                new Vector3(0.018f, 0.006f, 0.012f),
+                accentMat, weaponLayer);
+
+            // Trigger guard + trigger
+            CreatePart("TriggerGuard", PrimitiveType.Cube, root,
+                new Vector3(0f, -0.022f, cfg.gripLocalPos.z + 0.045f),
+                new Vector3(0.010f, 0.004f, 0.040f),
+                darkSteelMat, weaponLayer);
+            CreatePart("Trigger", PrimitiveType.Cube, root,
+                new Vector3(0f, -0.014f, cfg.gripLocalPos.z + 0.048f),
+                new Vector3(0.004f, 0.016f, 0.006f),
+                accentMat, weaponLayer, Quaternion.Euler(-16f, 0f, 0f));
+
+            // Heavy barrel + muzzle brake/flash hider
+            float barrelZ = cfg.receiverLength * 0.5f + cfg.barrelLength * 0.5f;
+            CreatePart("Barrel", PrimitiveType.Cylinder, root,
+                new Vector3(0f, 0.020f, barrelZ),
+                new Vector3(0.015f, cfg.barrelLength * 0.5f, 0.015f),
+                darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+            CreatePart("MuzzleBrake", PrimitiveType.Cylinder, root,
+                new Vector3(0f, 0.020f, cfg.muzzleLocalPos.z - 0.016f),
+                new Vector3(0.022f, 0.018f, 0.022f),
+                accentMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+
+            if (cfg.category != WeaponCategory.Sidearm)
+            {
+                // Ventilated quad-rail handguard + PEQ laser box
+                float hgLen = cfg.barrelLength * 0.70f;
+                float hgZ = cfg.receiverLength * 0.45f + cfg.barrelLength * 0.30f;
+                CreatePart("HandguardMain", PrimitiveType.Cylinder, root,
+                    new Vector3(0f, 0.016f, hgZ),
+                    new Vector3(0.042f, hgLen * 0.5f, 0.042f),
+                    accentMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+                CreatePart("HandguardRailL", PrimitiveType.Cube, root,
+                    new Vector3(-0.022f, 0.016f, hgZ),
+                    new Vector3(0.006f, 0.012f, hgLen * 0.92f),
+                    darkSteelMat, weaponLayer);
+                CreatePart("HandguardRailR", PrimitiveType.Cube, root,
+                    new Vector3(0.022f, 0.016f, hgZ),
+                    new Vector3(0.006f, 0.012f, hgLen * 0.92f),
+                    darkSteelMat, weaponLayer);
+
+                // Tactical PEQ laser box on right handguard
+                CreatePart("PEQLaserBody", PrimitiveType.Cube, root,
+                    new Vector3(0.028f, 0.022f, hgZ + hgLen * 0.25f),
+                    new Vector3(0.018f, 0.018f, 0.056f),
+                    darkSteelMat, weaponLayer);
+
+                // Skeletal collapsible buttstock: buffer tube + cheekpiece + rubber buttpad
+                float stockZ = -cfg.receiverLength * 0.5f - 0.11f;
+                CreatePart("BufferTube", PrimitiveType.Cylinder, root,
+                    new Vector3(0f, 0.016f, stockZ + 0.02f),
+                    new Vector3(0.024f, 0.10f, 0.024f),
+                    darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+                CreatePart("StockCheekRest", PrimitiveType.Cube, root,
+                    new Vector3(0f, 0.014f, stockZ - 0.03f),
+                    new Vector3(0.030f, 0.038f, 0.13f),
+                    bodyMat, weaponLayer);
+                CreatePart("StockButtpad", PrimitiveType.Cube, root,
+                    new Vector3(0f, -0.006f, stockZ - 0.10f),
+                    new Vector3(0.032f, 0.088f, 0.018f),
+                    darkSteelMat, weaponLayer);
+            }
+
+            // Contoured pistol grip + backstrap
+            CreatePart("PistolGripMesh", PrimitiveType.Cube, root,
+                cfg.gripLocalPos + new Vector3(0f, 0.015f, 0f),
+                new Vector3(0.028f, 0.086f, 0.036f),
+                bodyMat, weaponLayer, Quaternion.Euler(16f, 0f, 0f));
+            CreatePart("GripBackstrap", PrimitiveType.Cylinder, root,
+                cfg.gripLocalPos + new Vector3(0f, 0.014f, -0.014f),
+                new Vector3(0.022f, 0.042f, 0.022f),
+                darkSteelMat, weaponLayer, Quaternion.Euler(16f, 0f, 0f));
+
+            // Curved two-piece magazine / shotgun tube
+            if (cfg.category == WeaponCategory.Shotgun)
+            {
+                CreatePart("UnderTubeMag", PrimitiveType.Cylinder, root,
+                    new Vector3(0f, -0.004f, barrelZ * 0.88f),
+                    new Vector3(0.020f, cfg.barrelLength * 0.42f, 0.020f),
+                    darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+            }
+            else if (cfg.category == WeaponCategory.Sidearm)
+            {
+                CreatePart("Magazine", PrimitiveType.Cube, root,
+                    cfg.gripLocalPos + new Vector3(0f, -0.008f, 0f),
+                    new Vector3(0.022f, 0.095f, 0.034f),
+                    accentMat, weaponLayer, Quaternion.Euler(16f, 0f, 0f));
+            }
+            else
+            {
+                CreatePart("MagUpper", PrimitiveType.Cube, root,
+                    new Vector3(0f, -0.042f, 0.038f),
+                    new Vector3(0.022f, 0.065f, 0.046f),
+                    accentMat, weaponLayer, Quaternion.Euler(4f, 0f, 0f));
+                CreatePart("MagLower", PrimitiveType.Cube, root,
+                    new Vector3(0f, -0.096f, 0.048f),
+                    new Vector3(0.022f, 0.065f, 0.044f),
+                    accentMat, weaponLayer, Quaternion.Euler(16f, 0f, 0f));
+            }
+
+            // Open-aperture optic with rounded shroud or iron posts
+            if (cfg.opticType != OpticType.Iron)
+            {
+                float opticLen = cfg.opticType == OpticType.Magnified2x ? 0.13f : 0.056f;
+                CreatePart("OpticBaseMount", PrimitiveType.Cube, root,
+                    cfg.sightLocalPos + new Vector3(0f, -0.017f, 0f),
+                    new Vector3(0.032f, 0.008f, opticLen),
+                    darkSteelMat, weaponLayer);
+                CreatePart("OpticPost_L", PrimitiveType.Cylinder, root,
+                    cfg.sightLocalPos + new Vector3(-0.0145f, 0f, 0f),
+                    new Vector3(0.005f, 0.013f, opticLen * 0.45f),
+                    bodyMat, weaponLayer);
+                CreatePart("OpticPost_R", PrimitiveType.Cylinder, root,
+                    cfg.sightLocalPos + new Vector3(0.0145f, 0f, 0f),
+                    new Vector3(0.005f, 0.013f, opticLen * 0.45f),
+                    bodyMat, weaponLayer);
+                CreatePart("OpticHood_Top", PrimitiveType.Cube, root,
+                    cfg.sightLocalPos + new Vector3(0f, 0.014f, 0f),
+                    new Vector3(0.032f, 0.004f, opticLen * 0.72f),
+                    bodyMat, weaponLayer);
+
+                Material reticleMat = CreateWeaponMaterial(new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f);
+                if (reticleMat != null)
+                {
+                    reticleMat.EnableKeyword("_EMISSION");
+                    reticleMat.SetColor("_EmissionColor", new Color(1.8f, 0.28f, 0.18f, 1f));
+                }
+                CreatePart("OpticReticleDot", PrimitiveType.Sphere, root,
+                    cfg.sightLocalPos,
+                    new Vector3(0.0024f, 0.0024f, 0.0024f),
+                    reticleMat, weaponLayer);
+            }
+            else
+            {
+                CreatePart("FrontSightPost", PrimitiveType.Cube, root,
+                    new Vector3(0f, cfg.sightLocalPos.y - 0.002f, cfg.receiverLength * 0.45f),
+                    new Vector3(0.004f, 0.012f, 0.007f),
+                    accentMat, weaponLayer);
+                CreatePart("RearSight_L", PrimitiveType.Cube, root,
+                    new Vector3(-0.008f, cfg.sightLocalPos.y, -cfg.receiverLength * 0.42f),
+                    new Vector3(0.004f, 0.011f, 0.006f),
+                    accentMat, weaponLayer);
+                CreatePart("RearSight_R", PrimitiveType.Cube, root,
+                    new Vector3(0.008f, cfg.sightLocalPos.y, -cfg.receiverLength * 0.42f),
+                    new Vector3(0.004f, 0.011f, 0.006f),
+                    accentMat, weaponLayer);
+            }
         }
 
         public static GameObject BuildAIWeaponProp(Transform handBone, bool isFriendly)

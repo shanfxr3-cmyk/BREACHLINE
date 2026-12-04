@@ -2,6 +2,7 @@ using System;
 using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
+using TacticalFPS;
 
 namespace GTA.Mobile
 {
@@ -104,40 +105,42 @@ namespace GTA.Mobile
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
 
-            // Top-left compact readout panel (stays left of x=576 in 1920 ref coords so top-center HUD never overlaps)
+            // Top-left compact translucent glass pill (stays clear of top-center HUD)
             var panelGo = new GameObject("PerfPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             panelGo.transform.SetParent(canvasGo.transform, false);
             var panelRt = panelGo.GetComponent<RectTransform>();
             panelRt.anchorMin = new Vector2(0f, 1f);
             panelRt.anchorMax = new Vector2(0f, 1f);
             panelRt.pivot = new Vector2(0f, 1f);
-            panelRt.anchoredPosition = new Vector2(16f, -14f);
-            panelRt.sizeDelta = new Vector2(560f, 118f);
+            panelRt.anchoredPosition = new Vector2(16f, -12f);
+            panelRt.sizeDelta = new Vector2(450f, 92f);
 
             var panelImg = panelGo.GetComponent<Image>();
-            panelImg.color = new Color(0.05f, 0.07f, 0.10f, 0.72f);
+            panelImg.sprite = ProceduralUISprites.RoundedPanel;
+            panelImg.type = Image.Type.Sliced;
+            panelImg.color = new Color(0.05f, 0.08f, 0.12f, 0.36f);
             panelImg.raycastTarget = false;
 
             // Stats label
-            _statsText = CreateText(panelGo.transform, "StatsText", font, 20, TextAnchor.UpperLeft, Color.white);
+            _statsText = CreateText(panelGo.transform, "StatsText", font, 17, TextAnchor.UpperLeft, Color.white);
             var statsRt = _statsText.rectTransform;
             statsRt.anchorMin = new Vector2(0f, 0.42f);
             statsRt.anchorMax = new Vector2(1f, 1f);
-            statsRt.offsetMin = new Vector2(12f, 2f);
-            statsRt.offsetMax = new Vector2(-12f, -6f);
+            statsRt.offsetMin = new Vector2(14f, 2f);
+            statsRt.offsetMax = new Vector2(-14f, -8f);
 
             // Benchmark status / result label
-            _benchResultText = CreateText(panelGo.transform, "BenchText", font, 17, TextAnchor.UpperLeft, new Color(0.98f, 0.84f, 0.36f, 1f));
+            _benchResultText = CreateText(panelGo.transform, "BenchText", font, 15, TextAnchor.UpperLeft, new Color(0.98f, 0.84f, 0.36f, 0.95f));
             var benchRt = _benchResultText.rectTransform;
             benchRt.anchorMin = new Vector2(0f, 0f);
             benchRt.anchorMax = new Vector2(1f, 0.42f);
-            benchRt.offsetMin = new Vector2(12f, 4f);
-            benchRt.offsetMax = new Vector2(-12f, -2f);
+            benchRt.offsetMin = new Vector2(14f, 4f);
+            benchRt.offsetMax = new Vector2(-14f, -2f);
             _benchResultText.text = "BENCH: Ready (12s sweep)";
 
-            // Buttons row just below the panel
-            _tierBtnText = CreateButton(canvasGo.transform, "Btn_Tier", font, new Vector2(16f, -138f), new Vector2(178f, 46f), new Color(0.14f, 0.20f, 0.28f, 0.85f), OnTierButtonClicked);
-            _benchBtnText = CreateButton(canvasGo.transform, "Btn_Bench", font, new Vector2(204f, -138f), new Vector2(198f, 46f), new Color(0.45f, 0.22f, 0.12f, 0.88f), OnBenchButtonClicked);
+            // Sleek glass pill buttons row just below the panel
+            _tierBtnText = CreateButton(canvasGo.transform, "Btn_Tier", font, new Vector2(16f, -110f), new Vector2(164f, 38f), new Color(0.07f, 0.11f, 0.16f, 0.38f), OnTierButtonClicked);
+            _benchBtnText = CreateButton(canvasGo.transform, "Btn_Bench", font, new Vector2(188f, -110f), new Vector2(184f, 38f), new Color(0.45f, 0.22f, 0.12f, 0.44f), OnBenchButtonClicked);
 
             RefreshOverlayText();
         }
@@ -177,12 +180,14 @@ namespace GTA.Mobile
             rt.sizeDelta = size;
 
             var img = go.GetComponent<Image>();
+            img.sprite = ProceduralUISprites.RoundedPill;
+            img.type = Image.Type.Sliced;
             img.color = bgColor;
 
             var btn = go.GetComponent<Button>();
             btn.onClick.AddListener(onClick);
 
-            var label = CreateText(go.transform, "Label", font, 20, TextAnchor.MiddleCenter, Color.white);
+            var label = CreateText(go.transform, "Label", font, 16, TextAnchor.MiddleCenter, Color.white);
             label.rectTransform.anchorMin = Vector2.zero;
             label.rectTransform.anchorMax = Vector2.one;
             label.rectTransform.offsetMin = Vector2.zero;

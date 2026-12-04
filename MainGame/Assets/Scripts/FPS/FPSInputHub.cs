@@ -101,10 +101,16 @@ namespace TacticalFPS
             {
                 asset = ScriptableObject.CreateInstance<InputActionAsset>();
                 var map = asset.AddActionMap("UI");
-                var pt = map.AddAction("Point", InputActionType.PassThrough, "<Pointer>/position");
+                var pt = map.AddAction("Point", InputActionType.PassThrough);
                 pt.expectedControlType = "Vector2";
-                var clk = map.AddAction("Click", InputActionType.PassThrough, "<Pointer>/press");
+                pt.AddBinding("<Pointer>/position");
+                pt.AddBinding("<Touchscreen>/touch*/position");
+
+                var clk = map.AddAction("Click", InputActionType.PassThrough);
                 clk.expectedControlType = "Button";
+                clk.AddBinding("<Pointer>/press");
+                clk.AddBinding("<Touchscreen>/touch*/press");
+
                 var scr = map.AddAction("ScrollWheel", InputActionType.PassThrough, "<Mouse>/scroll");
                 scr.expectedControlType = "Vector2";
                 map.AddAction("MiddleClick", InputActionType.PassThrough, "<Mouse>/middleButton").expectedControlType = "Button";

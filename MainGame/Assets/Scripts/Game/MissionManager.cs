@@ -147,7 +147,10 @@ namespace TacticalFPS
             pRt.anchorMin = new Vector2(0.5f, 0.5f);
             pRt.anchorMax = new Vector2(0.5f, 0.5f);
             pRt.sizeDelta = new Vector2(760f, 440f);
-            _endScreenRoot.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.10f, 0.90f);
+            var panelImg = _endScreenRoot.GetComponent<Image>();
+            panelImg.sprite = ProceduralUISprites.RoundedPanel;
+            panelImg.type = Image.Type.Sliced;
+            panelImg.color = new Color(0.05f, 0.08f, 0.12f, 0.84f);
 
             _endTitleText = CreateText(_endScreenRoot.transform, "Title", font, 40, TextAnchor.MiddleCenter, Color.white);
             var tRt = _endTitleText.rectTransform;
@@ -201,7 +204,10 @@ namespace TacticalFPS
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = pos;
             rt.sizeDelta = new Vector2(240f, 64f);
-            go.GetComponent<Image>().color = new Color(0.16f, 0.26f, 0.38f, 1f);
+            var btnImg = go.GetComponent<Image>();
+            btnImg.sprite = ProceduralUISprites.RoundedPill;
+            btnImg.type = Image.Type.Sliced;
+            btnImg.color = new Color(0.14f, 0.24f, 0.36f, 0.85f);
             go.GetComponent<Button>().onClick.AddListener(onClick);
 
             var txt = CreateText(go.transform, "Label", font, 22, TextAnchor.MiddleCenter, Color.white);

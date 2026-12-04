@@ -81,19 +81,33 @@ namespace TacticalFPS
             _damageFlash.color = new Color(0.75f, 0.05f, 0.05f, 0f);
             _damageFlash.raycastTarget = false;
 
-            var hpGo = new GameObject("HealthLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
-            hpGo.transform.SetParent(canvasGo.transform, false);
-            var hRt = hpGo.GetComponent<RectTransform>();
+            var hpCard = new GameObject("HealthCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            hpCard.transform.SetParent(canvasGo.transform, false);
+            var hRt = hpCard.GetComponent<RectTransform>();
             hRt.anchorMin = new Vector2(0f, 0f);
             hRt.anchorMax = new Vector2(0f, 0f);
-            hRt.anchoredPosition = new Vector2(110f, 34f);
-            hRt.sizeDelta = new Vector2(180f, 40f);
+            hRt.pivot = new Vector2(0f, 0f);
+            hRt.anchoredPosition = new Vector2(20f, 18f);
+            hRt.sizeDelta = new Vector2(170f, 40f);
+            var cardImg = hpCard.GetComponent<Image>();
+            cardImg.sprite = ProceduralUISprites.RoundedPill;
+            cardImg.type = Image.Type.Sliced;
+            cardImg.color = new Color(0.05f, 0.08f, 0.12f, 0.38f);
+            cardImg.raycastTarget = false;
+
+            var hpGo = new GameObject("HealthLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            hpGo.transform.SetParent(hpCard.transform, false);
+            var tRt = hpGo.GetComponent<RectTransform>();
+            tRt.anchorMin = Vector2.zero;
+            tRt.anchorMax = Vector2.one;
+            tRt.offsetMin = new Vector2(14f, 0f);
+            tRt.offsetMax = new Vector2(-14f, 0f);
             _hpText = hpGo.GetComponent<Text>();
             _hpText.font = font;
-            _hpText.fontSize = 24;
+            _hpText.fontSize = 21;
             _hpText.fontStyle = FontStyle.Bold;
-            _hpText.alignment = TextAnchor.MiddleLeft;
-            _hpText.color = new Color(0.88f, 0.96f, 0.90f, 0.95f);
+            _hpText.alignment = TextAnchor.MiddleCenter;
+            _hpText.color = new Color(0.84f, 0.98f, 0.88f, 0.96f);
             _hpText.raycastTarget = false;
             RefreshLabel();
         }

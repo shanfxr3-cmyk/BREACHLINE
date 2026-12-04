@@ -15,6 +15,7 @@ namespace GTA.Editor
     {
         public const string WeaponsFolder = "Assets/Resources/Weapons";
         public const string TacticalMatsFolder = "Assets/Materials/Tactical";
+        public const string TacticalTexFolder = "Assets/Textures/Tactical";
 
         [MenuItem("Tools/TacticalFPS/Generate Weapons & Materials")]
         public static void GenerateAll()
@@ -23,15 +24,20 @@ namespace GTA.Editor
             EnsureFolder("Assets/Resources", "Weapons");
             EnsureFolder("Assets", "Materials");
             EnsureFolder("Assets/Materials", "Tactical");
+            EnsureFolder("Assets", "Textures");
+            EnsureFolder("Assets/Textures", "Tactical");
+            EnsureFolder("Assets", "Models");
+            EnsureFolder("Assets/Models", "External");
 
             GenerateWeapons();
+            GenerateKitTextures();
             GenerateKitMaterials();
             GenerateDefaultUIInputActions();
 
             AssetDatabase.SaveAssets();
             if (!BuildPipeline.isBuildingPlayer)
                 AssetDatabase.Refresh();
-            Debug.Log("[TacticalAssetGenerator] Generated 5 WeaponConfig assets and modular kit materials.");
+            Debug.Log("[TacticalAssetGenerator] Generated WeaponConfig assets, PBR textures, and modular kit materials.");
         }
 
         public static WeaponConfig[] LoadAllWeapons()
@@ -238,19 +244,144 @@ namespace GTA.Editor
             EditorUtility.SetDirty(cfg);
         }
 
+        private static void GenerateKitTextures()
+        {
+            CreateProceduralPBRTexturePair("Concrete", 256, (u, v) =>
+            {
+                float seam = (Mathf.Abs(u % 0.5f) < 0.015f || Mathf.Abs(v % 0.5f) < 0.015f) ? -0.18f : 0f;
+                float n = Mathf.PerlinNoise(u * 16f + 1.3f, v * 16f + 2.7f) * 0.14f
+                        + Mathf.PerlinNoise(u * 48f + 5.1f, v * 48f + 3.4f) * 0.08f;
+                return Mathf.Clamp01(0.76f + n + seam);
+            }, 2.0f);
+
+            CreateProceduralPBRTexturePair("Wall", 256, (u, v) =>
+            {
+                float row = Mathf.Floor(v * 6f);
+                float staggeredU = (u * 3f + (row % 2f) * 0.5f) % 1f;
+                float blockV = (v * 6f) % 1f;
+                bool mortar = staggeredU < 0.04f || blockV < 0.06f;
+                float n = Mathf.PerlinNoise(u * 24f + 7.2f, v * 24f + 1.9f) * 0.14f;
+                return Mathf.Clamp01(mortar ? 0.54f : (0.78f + n));
+            }, 2.6f);
+
+            CreateProceduralPBRTexturePair("Wood", 256, (u, v) =>
+            {
+                float plank = (v * 5f) % 1f;
+                bool seam = plank < 0.035f;
+                float grain = Mathf.PerlinNoise(u * 4f, v * 42f) * 0.18f + Mathf.PerlinNoise(u * 18f, v * 8f) * 0.08f;
+                return Mathf.Clamp01(seam ? 0.42f : (0.72f + grain));
+            }, 2.2f);
+
+            CreateProceduralPBRTexturePair("Metal", 256, (u, v) =>
+            {
+                float rib = Mathf.Sin(u * Mathf.PI * 16f) * 0.12f;
+                float brush = Mathf.PerlinNoise(u * 6f, v * 52f) * 0.10f;
+                return Mathf.Clamp01(0.76f + rib + brush);
+            }, 3.0f);
+
+            CreateProceduralPBRTexturePair("Gravel", 256, (u, v) =>
+            {
+                float n1 = Mathf.PerlinNoise(u * 26f + 3.1f, v * 26f + 8.4f) * 0.20f;
+                float n2 = Mathf.PerlinNoise(u * 64f + 1.7f, v * 64f + 4.9f) * 0.14f;
+                return Mathf.Clamp01(0.66f + n1 + n2);
+            }, 2.8f);
+        }
+
+        private static void CreateProceduralPBRTexturePair(string key, int size, System.Func<float, float, float> heightFn, float normalStrength)
+        {
+            string albedoPath = $"{TacticalTexFolder}/Tex_{key}_Albedo.png";
+            string normalPath = $"{TacticalTexFolder}/Tex_{key}_Normal.png";
+
+            float[] heights = new float[size * size];
+            Color32[] albedoPx = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float v = (float)y / size;
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (float)x / size;
+                    float h = heightFn(u, v);
+                    heights[y * size + x] = h;
+                    byte c = (byte)Mathf.RoundToInt(h * 255f);
+                    albedoPx[y * size + x] = new Color32(c, c, c, 255);
+                }
+            }
+
+            WritePngAsset(albedoPath, size, albedoPx, isNormal: false);
+
+            Color32[] normPx = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                int yUp = (y + 1) % size;
+                int yDn = (y - 1 + size) % size;
+                for (int x = 0; x < size; x++)
+                {
+                    int xR = (x + 1) % size;
+                    int xL = (x - 1 + size) % size;
+                    float dX = (heights[y * size + xR] - heights[y * size + xL]) * normalStrength;
+                    float dY = (heights[yUp * size + x] - heights[yDn * size + x]) * normalStrength;
+                    Vector3 n = new Vector3(-dX, -dY, 1f).normalized;
+                    byte r = (byte)Mathf.RoundToInt((n.x * 0.5f + 0.5f) * 255f);
+                    byte g = (byte)Mathf.RoundToInt((n.y * 0.5f + 0.5f) * 255f);
+                    byte b = (byte)Mathf.RoundToInt((n.z * 0.5f + 0.5f) * 255f);
+                    normPx[y * size + x] = new Color32(r, g, b, 255);
+                }
+            }
+
+            WritePngAsset(normalPath, size, normPx, isNormal: true);
+        }
+
+        private static void WritePngAsset(string path, int size, Color32[] pixels, bool isNormal)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: true);
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer != null)
+            {
+                bool dirty = false;
+                if (isNormal && importer.textureType != TextureImporterType.NormalMap)
+                {
+                    importer.textureType = TextureImporterType.NormalMap;
+                    dirty = true;
+                }
+                if (importer.wrapMode != TextureWrapMode.Repeat)
+                {
+                    importer.wrapMode = TextureWrapMode.Repeat;
+                    dirty = true;
+                }
+                if (dirty) importer.SaveAndReimport();
+            }
+        }
+
         private static void GenerateKitMaterials()
         {
-            CreateOrUpdateLitMat("Tac_ConcreteFloor", new Color(0.32f, 0.33f, 0.34f, 1f), 0.0f, 0.25f);
-            CreateOrUpdateLitMat("Tac_WallExterior", new Color(0.42f, 0.43f, 0.41f, 1f), 0.0f, 0.20f);
-            CreateOrUpdateLitMat("Tac_DrywallPartition", new Color(0.62f, 0.60f, 0.54f, 1f), 0.0f, 0.15f);
-            CreateOrUpdateLitMat("Tac_MetalCrate", new Color(0.22f, 0.27f, 0.29f, 1f), 0.72f, 0.48f);
-            CreateOrUpdateLitMat("Tac_WoodCover", new Color(0.45f, 0.31f, 0.19f, 1f), 0.0f, 0.22f);
-            CreateOrUpdateLitMat("Tac_GravelFloor", new Color(0.27f, 0.25f, 0.22f, 1f), 0.0f, 0.12f);
+            CreateOrUpdateLitMat("Tac_ConcreteFloor", new Color(0.46f, 0.47f, 0.48f, 1f), 0.05f, 0.30f, texKey: "Concrete", tiling: new Vector2(6f, 6f), bumpScale: 0.7f);
+            CreateOrUpdateLitMat("Tac_WallExterior", new Color(0.56f, 0.57f, 0.54f, 1f), 0.04f, 0.24f, texKey: "Wall", tiling: new Vector2(4f, 1.5f), bumpScale: 0.85f);
+            CreateOrUpdateLitMat("Tac_DrywallPartition", new Color(0.72f, 0.70f, 0.64f, 1f), 0.0f, 0.18f, texKey: "Concrete", tiling: new Vector2(2f, 1.5f), bumpScale: 0.35f);
+            CreateOrUpdateLitMat("Tac_MetalCrate", new Color(0.24f, 0.33f, 0.39f, 1f), 0.76f, 0.52f, texKey: "Metal", tiling: new Vector2(2f, 1f), bumpScale: 0.9f);
+            CreateOrUpdateLitMat("Tac_ContainerRust", new Color(0.48f, 0.24f, 0.18f, 1f), 0.55f, 0.42f, texKey: "Metal", tiling: new Vector2(3f, 1f), bumpScale: 1.0f);
+            CreateOrUpdateLitMat("Tac_WoodCover", new Color(0.58f, 0.42f, 0.26f, 1f), 0.0f, 0.26f, texKey: "Wood", tiling: new Vector2(2f, 2f), bumpScale: 0.8f);
+            CreateOrUpdateLitMat("Tac_GravelFloor", new Color(0.40f, 0.38f, 0.34f, 1f), 0.0f, 0.16f, texKey: "Gravel", tiling: new Vector2(8f, 4f), bumpScale: 0.9f);
+            CreateOrUpdateLitMat("Tac_SteelDark", new Color(0.18f, 0.19f, 0.21f, 1f), 0.85f, 0.58f, texKey: "Metal", tiling: new Vector2(1f, 1f), bumpScale: 0.5f);
+            CreateOrUpdateLitMat("Tac_ConcreteBarrier", new Color(0.60f, 0.60f, 0.58f, 1f), 0.0f, 0.22f, texKey: "Concrete", tiling: new Vector2(2f, 1f), bumpScale: 0.75f);
             CreateOrUpdateLitMat("Tac_ObjectiveGlow", new Color(0.15f, 0.78f, 0.95f, 1f), 0.2f, 0.6f, new Color(0.2f, 0.9f, 1.1f, 1f));
             CreateOrUpdateLitMat("Tac_ExfilZone", new Color(0.18f, 0.85f, 0.38f, 1f), 0.1f, 0.4f, new Color(0.15f, 0.8f, 0.3f, 1f));
         }
 
-        private static void CreateOrUpdateLitMat(string name, Color baseColor, float metallic, float smoothness, Color? emission = null)
+        private static void CreateOrUpdateLitMat(
+            string name,
+            Color baseColor,
+            float metallic,
+            float smoothness,
+            Color? emission = null,
+            string texKey = null,
+            Vector2? tiling = null,
+            float bumpScale = 0.75f)
         {
             string path = $"{TacticalMatsFolder}/{name}.mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -270,6 +401,25 @@ namespace GTA.Editor
             mat.SetFloat("_Smoothness", smoothness);
             mat.enableInstancing = true;
 
+            if (!string.IsNullOrEmpty(texKey))
+            {
+                var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TacticalTexFolder}/Tex_{texKey}_Albedo.png");
+                var normal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TacticalTexFolder}/Tex_{texKey}_Normal.png");
+                Vector2 tile = tiling ?? Vector2.one;
+                if (albedo != null)
+                {
+                    mat.SetTexture("_BaseMap", albedo);
+                    mat.SetTextureScale("_BaseMap", tile);
+                }
+                if (normal != null)
+                {
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.SetTexture("_BumpMap", normal);
+                    mat.SetTextureScale("_BumpMap", tile);
+                    mat.SetFloat("_BumpScale", bumpScale);
+                }
+            }
+
             if (emission.HasValue)
             {
                 mat.EnableKeyword("_EMISSION");
@@ -282,15 +432,22 @@ namespace GTA.Editor
         private static void GenerateDefaultUIInputActions()
         {
             const string assetPath = "Assets/Resources/TacticalUI.inputactions";
-            if (!File.Exists(assetPath))
+            bool needsWrite = !File.Exists(assetPath) || !File.ReadAllText(assetPath).Contains("<Touchscreen>/touch*/position");
+            if (needsWrite)
             {
                 var temp = ScriptableObject.CreateInstance<InputActionAsset>();
                 temp.name = "TacticalUI";
                 var map = temp.AddActionMap("UI");
-                var pt = map.AddAction("Point", InputActionType.PassThrough, "<Pointer>/position");
+                var pt = map.AddAction("Point", InputActionType.PassThrough);
                 pt.expectedControlType = "Vector2";
-                var clk = map.AddAction("Click", InputActionType.PassThrough, "<Pointer>/press");
+                pt.AddBinding("<Pointer>/position");
+                pt.AddBinding("<Touchscreen>/touch*/position");
+
+                var clk = map.AddAction("Click", InputActionType.PassThrough);
                 clk.expectedControlType = "Button";
+                clk.AddBinding("<Pointer>/press");
+                clk.AddBinding("<Touchscreen>/touch*/press");
+
                 var scr = map.AddAction("ScrollWheel", InputActionType.PassThrough, "<Mouse>/scroll");
                 scr.expectedControlType = "Vector2";
                 map.AddAction("MiddleClick", InputActionType.PassThrough, "<Mouse>/middleButton").expectedControlType = "Button";
