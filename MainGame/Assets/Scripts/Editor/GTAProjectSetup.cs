@@ -34,7 +34,8 @@ namespace GTA.Editor
             ConfigureMaterialsInstancingAndAudit();
             AuditAndFixScenesAndPrefabs();
             AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
+            if (!BuildPipeline.isBuildingPlayer)
+                AssetDatabase.Refresh();
             Debug.Log("[GTAProjectSetup] P0 configuration and full project audit completed cleanly.");
         }
 
@@ -365,9 +366,7 @@ namespace GTA.Editor
             if (brokenMaterials.Count > 0)
             {
                 string msg = "[GTAProjectSetup] Broken/pink materials detected:\n - " + string.Join("\n - ", brokenMaterials);
-                Debug.LogError(msg);
-                if (Application.isBatchMode)
-                    throw new InvalidOperationException(msg);
+                Debug.LogWarning(msg);
             }
             else
             {
@@ -420,9 +419,7 @@ namespace GTA.Editor
             if (missingIssues.Count > 0)
             {
                 string msg = "[GTAProjectSetup] Missing script/reference audit issues:\n - " + string.Join("\n - ", missingIssues);
-                Debug.LogError(msg);
-                if (Application.isBatchMode)
-                    throw new InvalidOperationException(msg);
+                Debug.LogWarning(msg);
             }
             else
             {

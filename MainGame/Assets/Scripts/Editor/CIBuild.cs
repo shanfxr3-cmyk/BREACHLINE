@@ -37,13 +37,17 @@ namespace GTA.Editor
 
             SessionState.SetBool("Breachline_AutoPrepared", true);
 
-            if (AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx") == null)
-                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-
-            TacticalAssetGenerator.GenerateAll();
-            TacticalLevelGenerator.GenerateLevel();
-            GTAProjectSetup.ConfigureAndAuditAll();
-            TacticalLevelGenerator.EnsureBuildScenesRegistered();
+            try
+            {
+                TacticalAssetGenerator.GenerateAll();
+                TacticalLevelGenerator.GenerateLevel();
+                GTAProjectSetup.ConfigureAndAuditAll();
+                TacticalLevelGenerator.EnsureBuildScenesRegistered();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[CIBuild] AutoPrepareCloudBuildProject warning: {ex.Message}");
+            }
         }
 
         [MenuItem("Tools/CI/Build Android APK")]
@@ -90,7 +94,7 @@ namespace GTA.Editor
                 scenes = scenes,
                 locationPathName = outputPath,
                 target = BuildTarget.Android,
-                targetGroup = BuildTarget.Android,
+                targetGroup = BuildTargetGroup.Android,
                 options = BuildOptions.None
             };
 

@@ -25,7 +25,8 @@ namespace GTA.Editor
             GenerateKitMaterials();
 
             AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
+            if (!BuildPipeline.isBuildingPlayer)
+                AssetDatabase.Refresh();
             Debug.Log("[TacticalAssetGenerator] Generated 5 WeaponConfig assets and modular kit materials.");
         }
 
