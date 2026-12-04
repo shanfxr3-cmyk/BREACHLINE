@@ -449,16 +449,18 @@ namespace TacticalFPS
             _isReloading = true;
             PushHUD();
             WeaponConfig cfg = CurrentConfig;
+            int reloadingIndex = _equippedIndex;
             audioManager?.PlayReload(transform.position);
             yield return new WaitForSeconds(cfg != null ? cfg.reloadDuration : 1.3f);
 
-            ref var state = ref _states[_equippedIndex];
-            if (cfg != null)
+            if (_states != null && reloadingIndex >= 0 && reloadingIndex < _states.Length && cfg != null)
             {
+                var state = _states[reloadingIndex];
                 int needed = cfg.magazineSize - state.Mag;
                 int take = Mathf.Min(needed, state.Reserve);
                 state.Mag += take;
                 state.Reserve -= take;
+                _states[reloadingIndex] = state;
             }
 
             _isReloading = false;
