@@ -1,20 +1,11 @@
-name: Build BREACHLINE Android APK / AAB
+name: Build BREACHLINE Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: Output package format
-        required: true
-        default: apk
-        type: choice
-        options:
-          - apk
-          - aab
 
 jobs:
   build-android:
-    name: Build Android APK / AAB
+    name: Build Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -42,16 +33,14 @@ jobs:
           targetPlatform: Android
           buildName: Breachline
           buildsPath: build
-          androidExportType: ${{ inputs.build_type == 'aab' && 'androidAppBundle' || 'androidPackage' }}
+          androidExportType: androidPackage
           buildMethod: GTA.Editor.CIBuild.BuildAndroid
 
       - name: Upload Android Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Breachline-${{ inputs.build_type || 'apk' }}
+          name: Breachline-apk
           path: |
             build/Android/**/*.apk
-            build/Android/**/*.aab
             MainGame/Builds/Android/**/*.apk
-            MainGame/Builds/Android/**/*.aab
           if-no-files-found: error
