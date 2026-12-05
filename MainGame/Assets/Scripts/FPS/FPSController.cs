@@ -57,6 +57,9 @@ namespace TacticalFPS
         private Transform _chestBone;
         private Transform _rUpperArm, _rLowerArm, _rHand;
         private Transform _lUpperArm, _lLowerArm, _lHand;
+        private bool _postPoseSanitized;
+        private readonly HashSet<Transform> _allowedHandBones = new HashSet<Transform>();
+        private bool _builtFpsArms;
 
         private float _camYaw;
         private float _camPitch;
@@ -151,60 +154,148 @@ namespace TacticalFPS
             _lLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             _lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
 
-            // Clean FPS camera view: disable any junk/oversized meshes, shadow-only any head/helmet/NVG/vest/torso meshes
+            // Clean FPS camera view: ONLY forearm/hand-weighted meshes stay visible; all head/NVG/vest/torso/upper meshes become ShadowsOnly
+            _allowedHandBones.Clear();
+            CollectHierarchyTransforms(_rLowerArm, _allowedHandBones);
+            CollectHierarchyTransforms(_lLowerArm, _allowedHandBones);
+            CollectHierarchyTransforms(_rHand, _allowedHandBones);
+            CollectHierarchyTransforms(_lHand, _allowedHandBones);
+
             var renderers = animator.GetComponentsInChildren<Renderer>(true);
-            int hiddenForCamera = 0;
-            int totalActiveMeshes = 0;
+            int visibleArmMeshes = 0;
+            bool hasForearmMesh = false;
             foreach (Renderer r in renderers)
             {
-                string n = r.name.ToLowerInvariant();
-                Vector3 sz = r.bounds.size;
-                bool oversized = sz.x > 2.4f || sz.y > 2.6f || sz.z > 2.4f;
-                bool junkMesh = n.Contains("sword") || n.Contains("cube") || n.Contains("plane") ||
-                                n.Contains("backdrop") || n.Contains("background") || n.Contains("stage") ||
-                                n.Contains("camera") || n.Contains("lamp") || n.Contains("light") || oversized;
-                if (junkMesh)
+                if (IsJunkCharacterRenderer(r))
                 {
                     r.enabled = false;
                     continue;
                 }
 
-                totalActiveMeshes++;
-                bool nearHead = _headBone != null && Vector3.Distance(r.bounds.center, _headBone.position) < 0.45f;
-                bool upperBlockingPart = n.Contains("head") || n.Contains("hair") || n.Contains("beard") ||
-                                         n.Contains("eye") || n.Contains("teeth") || n.Contains("tongue") ||
-                                         n.Contains("helm") || n.Contains("nvg") || n.Contains("goggle") ||
-                                         n.Contains("visor") || n.Contains("mask") || n.Contains("hood") ||
-                                         n.Contains("cap") || n.Contains("hat") || n.Contains("neck") ||
-                                         n.Contains("collar") || n.Contains("vest") || n.Contains("chest") ||
-                                         n.Contains("torso") || n.Contains("pack") || n.Contains("rig") ||
-                                         n.Contains("pouch") || n.Contains("shoulder") || n.Contains("strap") ||
-                                         n.Contains("body") || nearHead;
+                string n = r.name.ToLowerInvariant();
+                bool isExplicitHandOrForearmName =
+                    (n.Contains("glove") || n.Contains("hand") || n.Contains("finger") ||
+                     n.Contains("forearm") || n.Contains("wrist")) && r.bounds.size.y < 0.95f;
 
-                // If character is a single combined SkinnedMeshRenderer, force ShadowsOnly so helmet/NVG never enters the eye
-                if (upperBlockingPart || renderers.Length <= 2)
+                bool keepVisible = false;
+                if (r is SkinnedMeshRenderer smr)
+                {
+                    keepVisible = IsHandOnlySkinnedMesh(smr, _allowedHandBones, out bool includesForearm);
+                    if (keepVisible && (includesForearm || n.Contains("forearm") || n.Contains("sleeve")))
+                        hasForearmMesh = true;
+                }
+                else
+                {
+                    keepVisible = _allowedHandBones.Contains(r.transform) || isExplicitHandOrForearmName;
+                }
+
+                // If single combined SkinnedMeshRenderer, force ShadowsOnly so head/NVG/torso never clip camera
+                if (renderers.Length <= 2 || !keepVisible)
                 {
                     r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
-                    hiddenForCamera++;
                 }
                 else
                 {
                     r.shadowCastingMode = ShadowCastingMode.On;
+                    visibleArmMeshes++;
                 }
             }
 
-            if (totalActiveMeshes > 0 && hiddenForCamera >= totalActiveMeshes)
-                BuildTacticalFPSArms();
+            if (visibleArmMeshes == 0)
+                BuildTacticalFPSArms(forearmsOnly: false);
+            else if (!hasForearmMesh)
+                BuildTacticalFPSArms(forearmsOnly: true);
         }
 
-        private void BuildTacticalFPSArms()
+        private static void CollectHierarchyTransforms(Transform root, HashSet<Transform> set)
         {
+            if (root == null) return;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                set.Add(t);
+        }
+
+        public static bool IsJunkCharacterRenderer(Renderer r)
+        {
+            if (r == null) return true;
+            string n = r.name.ToLowerInvariant();
+            Mesh mesh = null;
+            if (r is SkinnedMeshRenderer smr) mesh = smr.sharedMesh;
+            else if (r.TryGetComponent(out MeshFilter mf)) mesh = mf.sharedMesh;
+            string mn = mesh != null ? mesh.name.ToLowerInvariant() : string.Empty;
+            string combo = n + " " + mn;
+
+            if (combo.Contains("sword") || combo.Contains("cube") || combo.Contains("box") ||
+                combo.Contains("plane") || combo.Contains("backdrop") || combo.Contains("background") ||
+                combo.Contains("stage") || combo.Contains("studio") || combo.Contains("ground") ||
+                combo.Contains("floor") || combo.Contains("camera") || combo.Contains("lamp") ||
+                combo.Contains("light") || combo.Contains("cage") || combo.Contains("helper") ||
+                combo.Contains("dummy") || combo.Contains("widget") || combo.Contains("wgt") ||
+                combo.Contains("ctrl") || combo.Contains("gizmo") || combo.Contains("icosphere"))
+            {
+                return true;
+            }
+
+            Vector3 sz = r.bounds.size;
+            if (mesh != null && mesh.vertexCount <= 96 && Mathf.Max(sz.x, Mathf.Max(sz.y, sz.z)) > 0.28f)
+                return true;
+
+            return sz.x > 2.15f || sz.y > 2.40f || sz.z > 1.95f;
+        }
+
+        private bool IsHandOnlySkinnedMesh(SkinnedMeshRenderer smr, HashSet<Transform> handBones, out bool includesForearm)
+        {
+            includesForearm = false;
+            Mesh mesh = smr.sharedMesh;
+            Transform[] bones = smr.bones;
+            if (mesh == null || bones == null || bones.Length == 0) return false;
+
+            var allowedFlags = new bool[bones.Length];
+            for (int i = 0; i < bones.Length; i++)
+                allowedFlags[i] = bones[i] != null && handBones.Contains(bones[i]);
+
+            var boneWeights = mesh.boneWeights;
+            if (boneWeights == null || boneWeights.Length == 0)
+                return smr.rootBone != null && handBones.Contains(smr.rootBone);
+
+            int nonHandVerts = 0;
+            int totalChecked = 0;
+            int step = Mathf.Max(1, boneWeights.Length / 400);
+            for (int i = 0; i < boneWeights.Length; i += step)
+            {
+                totalChecked++;
+                BoneWeight bw = boneWeights[i];
+                bool anyDisallowed =
+                    (bw.weight0 > 0.10f && (bw.boneIndex0 >= bones.Length || !allowedFlags[bw.boneIndex0])) ||
+                    (bw.weight1 > 0.10f && (bw.boneIndex1 >= bones.Length || !allowedFlags[bw.boneIndex1])) ||
+                    (bw.weight2 > 0.10f && (bw.boneIndex2 >= bones.Length || !allowedFlags[bw.boneIndex2])) ||
+                    (bw.weight3 > 0.10f && (bw.boneIndex3 >= bones.Length || !allowedFlags[bw.boneIndex3]));
+                if (anyDisallowed) nonHandVerts++;
+            }
+
+            if (nonHandVerts > Mathf.Max(2, totalChecked / 50))
+                return false;
+
+            for (int i = 0; i < bones.Length; i++)
+            {
+                if (bones[i] == _rLowerArm || bones[i] == _lLowerArm)
+                    includesForearm = true;
+            }
+            return true;
+        }
+
+        private void BuildTacticalFPSArms(bool forearmsOnly)
+        {
+            if (_builtFpsArms) return;
+            _builtFpsArms = true;
             Material sleeveMat = Resources.Load<Material>("Materials/Tac_WeaponBase");
             int playerLayer = LayerMask.NameToLayer("Player");
-            AttachSleeveSegment(_rUpperArm, _rLowerArm, "FPS_Sleeve_R_Upper", 0.055f, sleeveMat, playerLayer);
-            AttachSleeveSegment(_rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.048f, sleeveMat, playerLayer);
-            AttachSleeveSegment(_lUpperArm, _lLowerArm, "FPS_Sleeve_L_Upper", 0.055f, sleeveMat, playerLayer);
-            AttachSleeveSegment(_lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.048f, sleeveMat, playerLayer);
+            if (!forearmsOnly)
+            {
+                AttachSleeveSegment(_rUpperArm, _rLowerArm, "FPS_Sleeve_R_Upper", 0.052f, sleeveMat, playerLayer);
+                AttachSleeveSegment(_lUpperArm, _lLowerArm, "FPS_Sleeve_L_Upper", 0.052f, sleeveMat, playerLayer);
+            }
+            AttachSleeveSegment(_rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.044f, sleeveMat, playerLayer);
+            AttachSleeveSegment(_lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.044f, sleeveMat, playerLayer);
         }
 
         private static void AttachSleeveSegment(Transform fromBone, Transform toBone, string name, float radius, Material mat, int layer)
@@ -302,6 +393,31 @@ namespace TacticalFPS
             UpdateCameraMountTransform();
             UpdateAimRootTransform();
             ApplyArmTwoBoneIK();
+
+            if (!_postPoseSanitized && animator != null && cameraMount != null)
+            {
+                _postPoseSanitized = true;
+                Vector3 camPos = cameraMount.position;
+                int keptVisible = 0;
+                foreach (Renderer r in animator.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!r.enabled || r.shadowCastingMode == ShadowCastingMode.ShadowsOnly) continue;
+                    if (IsJunkCharacterRenderer(r))
+                    {
+                        r.enabled = false;
+                        continue;
+                    }
+                    // Anything non-hand still within 0.36m of camera lens goes ShadowsOnly after pose evaluation
+                    if (r.bounds.SqrDistance(camPos) < 0.13f && !r.name.ToLowerInvariant().Contains("glove") && !r.name.ToLowerInvariant().Contains("hand") && !r.name.StartsWith("FPS_Sleeve"))
+                    {
+                        r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                        continue;
+                    }
+                    keptVisible++;
+                }
+                if (keptVisible == 0)
+                    BuildTacticalFPSArms(forearmsOnly: false);
+            }
         }
 
         private void HandleJump()

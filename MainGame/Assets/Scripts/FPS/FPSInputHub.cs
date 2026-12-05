@@ -152,22 +152,30 @@ namespace TacticalFPS
                 InputDevice d = devs[i];
                 if (d == null || !d.enabled) continue;
 
-                string desc = ((d.layout ?? "") + " " + (d.description.interfaceName ?? "") + " " + (d.description.product ?? "") + " " + (d.description.manufacturer ?? "")).ToLowerInvariant();
-                if (desc.Contains("bluetooth") || desc.Contains("wireless")) likelyBt = true;
-                if (desc.Contains("usb") || desc.Contains("hid") || desc.Contains("rawinput")) likelyUsb = true;
+                string prodDesc = ((d.description.interfaceName ?? "") + " " + (d.description.product ?? "") + " " + (d.description.manufacturer ?? "")).ToLowerInvariant();
+                string fullDesc = ((d.layout ?? "") + " " + prodDesc).ToLowerInvariant();
+                if (fullDesc.Contains("bluetooth") || fullDesc.Contains("wireless")) likelyBt = true;
+                if (fullDesc.Contains("usb") || fullDesc.Contains("rawinput")) likelyUsb = true;
+
+                bool blockedMobileKernelDev = Application.isMobilePlatform &&
+                    (prodDesc.Contains("gpio") || prodDesc.Contains("sec_") || prodDesc.Contains("pmic") ||
+                     prodDesc.Contains("qpnp") || prodDesc.Contains("virtual") || prodDesc.Contains("pwrkey") ||
+                     prodDesc.Contains("touch") || prodDesc.Contains("stylus") || prodDesc.Contains("e-pen") ||
+                     prodDesc.Contains("haptic") || prodDesc.Contains("sensor") || prodDesc.Contains("uinput") ||
+                     prodDesc.Contains("android"));
+                bool explicitExternalTransport = prodDesc.Contains("usb") || prodDesc.Contains("bluetooth") ||
+                    prodDesc.Contains("logitech") || prodDesc.Contains("razer") || prodDesc.Contains("corsair") ||
+                    prodDesc.Contains("keychron") || prodDesc.Contains("steelseries");
 
                 if (d is Keyboard)
                 {
-                    // On Android, phone power/volume buttons show up as internal "gpio-keys" / "sec_touchkey" keyboards
-                    bool internalAndroidKey = Application.isMobilePlatform &&
-                        (desc.Contains("gpio") || desc.Contains("sec_") || desc.Contains("pmic") ||
-                         desc.Contains("qpnp") || desc.Contains("virtual") || desc.Contains("pwrkey") ||
-                         (!desc.Contains("usb") && !desc.Contains("bluetooth") && !desc.Contains("hid") && !desc.Contains("otg")));
-                    if (!internalAndroidKey) kb = true;
+                    if (!Application.isMobilePlatform || (!blockedMobileKernelDev && explicitExternalTransport))
+                        kb = true;
                 }
                 else if (d is Mouse)
                 {
-                    if (!Application.isMobilePlatform || desc.Contains("usb") || desc.Contains("bluetooth") || desc.Contains("hid") || desc.Contains("mouse"))
+                    // Never check d.layout ("Mouse") on mobile; Android exposes virtual pointer devices
+                    if (!Application.isMobilePlatform || (!blockedMobileKernelDev && explicitExternalTransport))
                         mouse = true;
                 }
                 else if (d is Gamepad gp)
@@ -354,7 +362,9 @@ namespace TacticalFPS
             var kb = Keyboard.current;
             if (kb != null)
             {
-                if (kb.anyKey.wasPressedThisFrame) kbmEventThisFrame = true;
+                // Do not treat kb.anyKey on Android as KBM (volume/power/back keys trigger anyKey)
+                if (!Application.isMobilePlatform && kb.anyKey.wasPressedThisFrame)
+                    kbmEventThisFrame = true;
 
                 if (kb.wKey.isPressed || kb.upArrowKey.isPressed) kbMove.y += 1f;
                 if (kb.sKey.isPressed || kb.downArrowKey.isPressed) kbMove.y -= 1f;
@@ -367,25 +377,30 @@ namespace TacticalFPS
                 }
 
                 keySprint = kb.leftShiftKey.isPressed;
-                if (kb.cKey.wasPressedThisFrame || kb.leftCtrlKey.wasPressedThisFrame) ToggleCrouch();
-                if (kb.qKey.isPressed) keyLean -= 1f;
-                if (kb.eKey.isPressed) keyLean += 1f;
-                if (kb.rKey.wasPressedThisFrame) OnReloadPressed?.Invoke();
-                if (kb.tabKey.wasPressedThisFrame) OnSwapWeaponPressed?.Invoke();
-                if (kb.digit1Key.wasPressedThisFrame) OnSelectWeaponIndex?.Invoke(0);
-                if (kb.digit2Key.wasPressedThisFrame) OnSelectWeaponIndex?.Invoke(1);
-                if (kb.digit3Key.wasPressedThisFrame) OnSelectWeaponIndex?.Invoke(2);
-                if (kb.digit4Key.wasPressedThisFrame) OnSelectWeaponIndex?.Invoke(3);
-                if (kb.digit5Key.wasPressedThisFrame) OnSelectWeaponIndex?.Invoke(4);
-                if (kb.tKey.wasPressedThisFrame) OnToggleSuppressorPressed?.Invoke();
-                if (kb.fKey.wasPressedThisFrame) OnInteractPressed?.Invoke();
-                if (kb.spaceKey.wasPressedThisFrame) OnJumpPressed?.Invoke();
-                if (kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame)
+                if (keySprint) kbmEventThisFrame = true;
+                if (kb.cKey.wasPressedThisFrame || kb.leftCtrlKey.wasPressedThisFrame) { ToggleCrouch(); kbmEventThisFrame = true; }
+                if (kb.qKey.isPressed) { keyLean -= 1f; kbmEventThisFrame = true; }
+                if (kb.eKey.isPressed) { keyLean += 1f; kbmEventThisFrame = true; }
+                if (kb.rKey.wasPressedThisFrame) { OnReloadPressed?.Invoke(); kbmEventThisFrame = true; }
+                if (kb.tabKey.wasPressedThisFrame) { OnSwapWeaponPressed?.Invoke(); kbmEventThisFrame = true; }
+                if (kb.digit1Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(0); kbmEventThisFrame = true; }
+                if (kb.digit2Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(1); kbmEventThisFrame = true; }
+                if (kb.digit3Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(2); kbmEventThisFrame = true; }
+                if (kb.digit4Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(3); kbmEventThisFrame = true; }
+                if (kb.digit5Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(4); kbmEventThisFrame = true; }
+                if (kb.tKey.wasPressedThisFrame) { OnToggleSuppressorPressed?.Invoke(); kbmEventThisFrame = true; }
+                if (kb.fKey.wasPressedThisFrame) { OnInteractPressed?.Invoke(); kbmEventThisFrame = true; }
+                if (kb.spaceKey.wasPressedThisFrame) { OnJumpPressed?.Invoke(); kbmEventThisFrame = true; }
+                if ((!Application.isMobilePlatform && kb.escapeKey.wasPressedThisFrame) || kb.pKey.wasPressedThisFrame)
+                {
                     SetCursorUnlockedForUI(!_cursorUnlockedForUI);
+                    kbmEventThisFrame = true;
+                }
             }
 
+            bool touchActiveRecently = HasActiveTouchNow() || (Time.unscaledTime - _lastTouchEventTime) < 0.35f;
             var mouse = Mouse.current;
-            if (mouse != null)
+            if (mouse != null && (!Application.isMobilePlatform || !touchActiveRecently))
             {
                 Vector2 md = mouse.delta.ReadValue();
                 float scrollY = mouse.scroll.ReadValue().y;
@@ -466,6 +481,12 @@ namespace TacticalFPS
             if (kbmEventThisFrame)
             {
                 _lastPhysicalInputTime = Time.unscaledTime;
+                if (!HasKeyboardMouseConnected)
+                {
+                    HasKeyboardMouseConnected = true;
+                    ActiveTransportBadge = HasControllerConnected ? "USB-C OTG / HUB" : "USB OTG KBM";
+                    OnHardwareTopologyChanged?.Invoke();
+                }
                 SetActiveMode(ActiveInputMode.KeyboardMouse);
             }
             else if (padEventThisFrame)

@@ -25,6 +25,7 @@ namespace GTA.Editor
             EnsureFolder("Assets/Resources", "Materials");
             EnsureFolder("Assets/Resources", "Characters");
             EnsureFolder("Assets/Resources/Characters", "Materials");
+            EnsureFolder("Assets/Resources/Characters", "Meshes");
             EnsureFolder("Assets", "Materials");
             EnsureFolder("Assets/Materials", "Tactical");
             EnsureFolder("Assets", "Textures");
@@ -460,27 +461,7 @@ namespace GTA.Editor
                 return bakedRig;
             }
 
-            if (Directory.Exists("Assets/Models/External"))
-            {
-                string[] modelGuids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
-                for (int i = 0; i < modelGuids.Length; i++)
-                {
-                    string path = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
-                    if (!IsCharacterModelName(path))
-                        continue;
-
-                    var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                    if (go == null) continue;
-                    foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(path))
-                    {
-                        if (sub is Avatar av && av.isValid && av.isHuman)
-                        {
-                            humanoidAvatar = av;
-                            return go;
-                        }
-                    }
-                }
-            }
+            // Never fall back directly to raw unsanitized external FBX; use verified Chal_Rig if bake was skipped
             return AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx");
         }
 
@@ -842,6 +823,10 @@ namespace GTA.Editor
             System.Collections.Generic.Dictionary<string, Material> slotMap,
             Shader urpLit)
         {
+            const string outPrefab = "Assets/Resources/Characters/Operator_Rig.prefab";
+            const string meshesFolder = "Assets/Resources/Characters/Meshes";
+            EnsureFolder("Assets/Resources/Characters", "Meshes");
+
             var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(mPath);
             if (modelObj == null) return;
 
@@ -865,51 +850,114 @@ namespace GTA.Editor
             foreach (var c in inst.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(c);
             foreach (var c in inst.GetComponentsInChildren<AudioListener>(true)) Object.DestroyImmediate(c);
 
-            int strippedCount = 0;
-            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            var anim = inst.GetComponent<Animator>() ?? inst.AddComponent<Animator>();
+            if (sourceAvatar != null) anim.avatar = sourceAvatar;
+            var ctrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/Character/GTA_Character.controller");
+            if (ctrl != null) anim.runtimeAnimatorController = ctrl;
+            anim.applyRootMotion = false;
+
+            // Step A: Scale from actual Humanoid skeleton bones (Head to Foot = 1.50m) so external studio cubes never bias human scale
+            Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+            Transform hipsBone = anim.GetBoneTransform(HumanBodyBones.Hips);
+            Transform lFoot = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+            Transform rFoot = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+            if (headBone != null && (lFoot != null || rFoot != null))
             {
-                if (r == null) continue;
-                string nl = r.name.ToLowerInvariant();
-                bool isJunkName = nl.Contains("cube") || nl.Contains("plane") || nl.Contains("backdrop") ||
-                    nl.Contains("studio") || nl.Contains("ground") || nl.Contains("floor") ||
-                    nl.Contains("sword") || nl.Contains("camera") || nl.Contains("lamp") ||
-                    nl.Contains("light") || nl.Contains("cage") || nl.Contains("helper") || nl.Contains("dummy");
-                Bounds rb = r.bounds;
-                bool isFlatBackdrop = rb.size.y < 0.05f * Mathf.Max(rb.size.x, rb.size.z) && Mathf.Max(rb.size.x, rb.size.z) > 0.5f;
-                if (isJunkName || isFlatBackdrop)
+                Vector3 footPos = (lFoot != null && rFoot != null)
+                    ? (lFoot.position + rFoot.position) * 0.5f
+                    : (lFoot != null ? lFoot.position : rFoot.position);
+                float skelSpan = Mathf.Abs(headBone.position.y - footPos.y);
+                if (skelSpan < 0.01f) skelSpan = Vector3.Distance(headBone.position, footPos);
+                if (skelSpan > 0.001f)
                 {
-                    strippedCount++;
-                    if (r.gameObject != inst) Object.DestroyImmediate(r.gameObject);
-                    else Object.DestroyImmediate(r);
+                    float scale = Mathf.Clamp(1.50f / skelSpan, 0.0005f, 500f);
+                    inst.transform.localScale *= scale;
                 }
             }
-
-            // Pass A: Scale uniformly to ~1.78m height using SkinnedMeshRenderers (or remaining renderers)
-            if (TryComputeCharacterBounds(inst, preferSkinned: true, out Bounds preBounds) && preBounds.size.y > 0.005f)
+            else if (TryComputeCharacterBounds(inst, preferSkinned: true, out Bounds preBounds) && preBounds.size.y > 0.005f)
             {
-                float scale = Mathf.Clamp(1.78f / preBounds.size.y, 0.001f, 200f);
+                float scale = Mathf.Clamp(1.78f / preBounds.size.y, 0.0005f, 500f);
                 inst.transform.localScale *= scale;
             }
 
-            // Pass B: Strip any post-scale oversized non-human outlier mesh (>2.4m width/depth or >2.6m height)
+            float anchorX = hipsBone != null ? hipsBone.position.x : inst.transform.position.x;
+            float anchorZ = hipsBone != null ? hipsBone.position.z : inst.transform.position.z;
+            float footY = (lFoot != null && rFoot != null)
+                ? Mathf.Min(lFoot.position.y, rFoot.position.y) - 0.08f
+                : ((lFoot != null ? lFoot.position.y : (rFoot != null ? rFoot.position.y : inst.transform.position.y)) - 0.08f);
+
+            // Step B1: Destroy junk-named, flat backdrop, and low-poly primitive box renderers before cleaning high-poly meshes
+            int strippedRenderers = 0;
+            int strippedTris = 0;
             foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
-                Vector3 sz = r.bounds.size;
-                if (sz.x > 2.4f || sz.y > 2.6f || sz.z > 2.4f || sz.sqrMagnitude < 1e-8f)
+                Mesh m = GetRendererMesh(r);
+                string combo = (r.name + " " + (m != null ? m.name : string.Empty)).ToLowerInvariant();
+                if (r.sharedMaterials != null)
                 {
-                    strippedCount++;
+                    for (int i = 0; i < r.sharedMaterials.Length; i++)
+                    {
+                        if (r.sharedMaterials[i] != null)
+                            combo += " " + r.sharedMaterials[i].name.ToLowerInvariant();
+                    }
+                }
+
+                Bounds rb = ComputeWorldMeshBounds(r);
+                float maxDim = Mathf.Max(rb.size.x, Mathf.Max(rb.size.y, rb.size.z));
+                bool junkName = IsJunkMeshName(combo);
+                bool isFlatBackdrop = rb.size.y < 0.05f * Mathf.Max(rb.size.x, rb.size.z) && Mathf.Max(rb.size.x, rb.size.z) > 0.45f;
+                bool isLowPolyBox = m != null && m.vertexCount <= 96 && maxDim > 0.28f;
+
+                if (junkName || isFlatBackdrop || isLowPolyBox || rb.size.sqrMagnitude < 1e-8f)
+                {
+                    strippedRenderers++;
+                    Debug.Log($"[TacticalAssetGenerator] Stripped pre-clean renderer '{r.name}' (verts={(m != null ? m.vertexCount : 0)}, size={rb.size}, junk={junkName}, lowPolyBox={isLowPolyBox})");
                     if (r.gameObject != inst) Object.DestroyImmediate(r.gameObject);
                     else Object.DestroyImmediate(r);
                 }
             }
 
-            // Pass C: Fine-tune final height & place feet on y=0 inside local space
+            // Step B2: Clean welded cube submeshes & giant outlier triangles inside surviving high-poly meshes
+            int cleanMeshIdx = 0;
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                int removed = CleanOutlierGeometryOnRenderer(r, anchorX, anchorZ, footY, meshesFolder, ref cleanMeshIdx, out bool emptied);
+                strippedTris += removed;
+                if (emptied)
+                {
+                    strippedRenderers++;
+                    if (r.gameObject != inst) Object.DestroyImmediate(r.gameObject);
+                    else Object.DestroyImmediate(r);
+                }
+            }
+
+            // Step B3: Destroy any remaining renderer that is still oversized or detached outside human bounds
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                Bounds rb = ComputeWorldMeshBounds(r);
+                bool isOversized = rb.size.x > 2.15f || rb.size.y > 2.45f || rb.size.z > 1.90f || rb.size.sqrMagnitude < 1e-8f;
+                bool isOutlierPos = hipsBone != null && (Mathf.Abs(rb.center.x - anchorX) > 1.20f || Mathf.Abs(rb.center.z - anchorZ) > 1.20f || rb.min.y < footY - 0.35f || rb.max.y > footY + 2.40f);
+                if (isOversized || isOutlierPos)
+                {
+                    strippedRenderers++;
+                    Debug.Log($"[TacticalAssetGenerator] Stripped post-clean outlier '{r.name}' (size={rb.size}, oversized={isOversized}, outlierPos={isOutlierPos})");
+                    if (r.gameObject != inst) Object.DestroyImmediate(r.gameObject);
+                    else Object.DestroyImmediate(r);
+                }
+            }
+
+            // Step D: Ground feet to y=0 inside local space and assign verified URP materials
             if (TryComputeCharacterBounds(inst, preferSkinned: false, out Bounds finalBounds) && finalBounds.size.y > 0.35f)
             {
-                float refine = Mathf.Clamp(1.78f / finalBounds.size.y, 0.5f, 2.0f);
-                inst.transform.localScale *= refine;
-                TryComputeCharacterBounds(inst, preferSkinned: false, out finalBounds);
+                if (headBone == null)
+                {
+                    float refine = Mathf.Clamp(1.78f / finalBounds.size.y, 0.5f, 2.0f);
+                    inst.transform.localScale *= refine;
+                    TryComputeCharacterBounds(inst, preferSkinned: false, out finalBounds);
+                }
 
                 float invScaleY = inst.transform.localScale.y > 1e-5f ? 1f / inst.transform.localScale.y : 1f;
                 float yShift = -finalBounds.min.y * invScaleY;
@@ -923,43 +971,243 @@ namespace GTA.Editor
                 }
             }
 
-            // Ensure Animator & Avatar + URP materials
-            var anim = inst.GetComponent<Animator>() ?? inst.AddComponent<Animator>();
-            if (sourceAvatar != null) anim.avatar = sourceAvatar;
-            var ctrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/Character/GTA_Character.controller");
-            if (ctrl != null) anim.runtimeAnimatorController = ctrl;
-            anim.applyRootMotion = false;
-
             Material fallbackCharMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponBase.mat");
             int keptRenderers = 0;
             foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
+                Mesh m = GetRendererMesh(r);
+                if (m == null || m.vertexCount == 0)
+                {
+                    if (r.gameObject != inst) Object.DestroyImmediate(r.gameObject);
+                    else Object.DestroyImmediate(r);
+                    continue;
+                }
+                if (r is SkinnedMeshRenderer smr)
+                    smr.updateWhenOffscreen = false;
+
                 keptRenderers++;
                 var mats = r.sharedMaterials;
-                for (int m = 0; m < mats.Length; m++)
+                for (int i = 0; i < mats.Length; i++)
                 {
-                    if (mats[m] != null && slotMap.TryGetValue(mats[m].name, out Material mapped))
-                        mats[m] = mapped;
-                    else if (mats[m] == null || mats[m].shader == null || mats[m].shader != urpLit)
-                        mats[m] = fallbackCharMat;
+                    if (mats[i] != null && slotMap.TryGetValue(mats[i].name, out Material mapped))
+                        mats[i] = mapped;
+                    else if (mats[i] == null || mats[i].shader == null || mats[i].shader != urpLit)
+                        mats[i] = fallbackCharMat;
                 }
                 r.sharedMaterials = mats;
             }
 
-            const string outPrefab = "Assets/Resources/Characters/Operator_Rig.prefab";
             bool validBounds = TryComputeCharacterBounds(inst, preferSkinned: false, out Bounds verifyB) &&
-                               verifyB.size.x < 2.2f && verifyB.size.z < 2.2f && verifyB.size.y >= 0.9f && verifyB.size.y <= 2.3f;
+                               verifyB.size.x <= 2.15f && verifyB.size.z <= 1.95f && verifyB.size.y >= 0.9f && verifyB.size.y <= 2.40f;
             if (keptRenderers > 0 && validBounds)
             {
                 PrefabUtility.SaveAsPrefabAsset(inst, outPrefab);
-                Debug.Log($"[TacticalAssetGenerator] Baked {outPrefab} from {mPath}: kept={keptRenderers}, stripped={strippedCount}, size={verifyB.size}");
+                Debug.Log($"[TacticalAssetGenerator] Baked {outPrefab} from {mPath}: kept={keptRenderers}, strippedRenderers={strippedRenderers}, strippedTris={strippedTris}, size={verifyB.size}");
             }
             else
             {
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(outPrefab) != null)
+                    AssetDatabase.DeleteAsset(outPrefab);
                 Debug.LogWarning($"[TacticalAssetGenerator] Skipped baking {mPath}: kept={keptRenderers}, validBounds={validBounds}, size={verifyB.size}");
             }
             Object.DestroyImmediate(inst);
+        }
+
+        private static bool IsJunkMeshName(string comboLower)
+        {
+            return comboLower.Contains("cube") || comboLower.Contains("box") || comboLower.Contains("plane") ||
+                   comboLower.Contains("backdrop") || comboLower.Contains("background") || comboLower.Contains("studio") ||
+                   comboLower.Contains("ground") || comboLower.Contains("floor") || comboLower.Contains("sword") ||
+                   comboLower.Contains("camera") || comboLower.Contains("lamp") || comboLower.Contains("light") ||
+                   comboLower.Contains("cage") || comboLower.Contains("helper") || comboLower.Contains("dummy") ||
+                   comboLower.Contains("widget") || comboLower.Contains("wgt") || comboLower.Contains("ctrl") ||
+                   comboLower.Contains("gizmo") || comboLower.Contains("collider") || comboLower.Contains("bound") ||
+                   comboLower.Contains("icosphere") || comboLower.Contains("pedestal") || comboLower.Contains("platform");
+        }
+
+        private static Mesh GetRendererMesh(Renderer r)
+        {
+            if (r is SkinnedMeshRenderer smr) return smr.sharedMesh;
+            if (r is MeshRenderer && r.TryGetComponent(out MeshFilter mf)) return mf.sharedMesh;
+            return null;
+        }
+
+        private static Bounds ComputeWorldMeshBounds(Renderer r)
+        {
+            if (r is SkinnedMeshRenderer smr)
+            {
+                bool prev = smr.updateWhenOffscreen;
+                smr.updateWhenOffscreen = true;
+                Bounds b = smr.bounds;
+                smr.updateWhenOffscreen = prev;
+                return b;
+            }
+            return r.bounds;
+        }
+
+        private static int CleanOutlierGeometryOnRenderer(
+            Renderer r,
+            float anchorX,
+            float anchorZ,
+            float footY,
+            string meshesFolder,
+            ref int cleanMeshIdx,
+            out bool emptied)
+        {
+            emptied = false;
+            Mesh src = GetRendererMesh(r);
+            if (src == null || src.vertexCount == 0 || src.subMeshCount == 0) return 0;
+
+            Vector3[] worldVerts;
+            if (r is SkinnedMeshRenderer smr)
+            {
+                bool prev = smr.updateWhenOffscreen;
+                smr.updateWhenOffscreen = true;
+                Bounds liveB = smr.bounds;
+                var baked = new Mesh();
+                smr.BakeMesh(baked, false);
+                smr.updateWhenOffscreen = prev;
+
+                Vector3[] lv = baked.vertices;
+                Vector3 bakedSz = baked.bounds.size;
+                Vector3 scaledSz = Vector3.Scale(bakedSz, smr.transform.lossyScale);
+                bool applyLossyScale = liveB.size.magnitude > 0.005f &&
+                    Mathf.Abs(scaledSz.magnitude - liveB.size.magnitude) < Mathf.Abs(bakedSz.magnitude - liveB.size.magnitude);
+                Matrix4x4 mtx = Matrix4x4.TRS(
+                    smr.transform.position,
+                    smr.transform.rotation,
+                    applyLossyScale ? smr.transform.lossyScale : Vector3.one);
+
+                worldVerts = new Vector3[lv.Length];
+                for (int i = 0; i < lv.Length; i++)
+                    worldVerts[i] = mtx.MultiplyPoint3x4(lv[i]);
+                Object.DestroyImmediate(baked);
+            }
+            else
+            {
+                Vector3[] lv = src.vertices;
+                Matrix4x4 mtx = r.transform.localToWorldMatrix;
+                worldVerts = new Vector3[lv.Length];
+                for (int i = 0; i < lv.Length; i++)
+                    worldVerts[i] = mtx.MultiplyPoint3x4(lv[i]);
+            }
+
+            if (worldVerts.Length != src.vertexCount) return 0;
+
+            var outlierVert = new bool[worldVerts.Length];
+            for (int i = 0; i < worldVerts.Length; i++)
+            {
+                Vector3 p = worldVerts[i];
+                outlierVert[i] =
+                    Mathf.Abs(p.x - anchorX) > 1.25f ||
+                    Mathf.Abs(p.z - anchorZ) > 1.15f ||
+                    p.y < footY - 0.30f ||
+                    p.y > footY + 2.28f;
+            }
+
+            int totalRemovedTris = 0;
+            bool anyModified = false;
+            var newSubTris = new System.Collections.Generic.List<int[]>();
+            var sharedMats = r.sharedMaterials;
+
+            for (int s = 0; s < src.subMeshCount; s++)
+            {
+                int[] tris = src.GetTriangles(s);
+                string matName = (sharedMats != null && s < sharedMats.Length && sharedMats[s] != null)
+                    ? sharedMats[s].name.ToLowerInvariant()
+                    : string.Empty;
+
+                if (tris.Length == 0)
+                {
+                    newSubTris.Add(tris);
+                    continue;
+                }
+
+                if (IsJunkMeshName(matName))
+                {
+                    totalRemovedTris += tris.Length / 3;
+                    anyModified = true;
+                    newSubTris.Add(System.Array.Empty<int>());
+                    continue;
+                }
+
+                var uniqueVerts = new System.Collections.Generic.HashSet<int>();
+                Bounds subB = new Bounds(worldVerts[tris[0]], Vector3.zero);
+                for (int k = 0; k < tris.Length; k++)
+                {
+                    int vi = tris[k];
+                    uniqueVerts.Add(vi);
+                    subB.Encapsulate(worldVerts[vi]);
+                }
+
+                float subMax = Mathf.Max(subB.size.x, Mathf.Max(subB.size.y, subB.size.z));
+                bool isBoxSubmesh = uniqueVerts.Count <= 96 && subMax > 0.28f;
+                bool isFlatSubmesh = subB.size.y < 0.05f * Mathf.Max(subB.size.x, subB.size.z) && subMax > 0.45f;
+                if (isBoxSubmesh || isFlatSubmesh)
+                {
+                    totalRemovedTris += tris.Length / 3;
+                    anyModified = true;
+                    newSubTris.Add(System.Array.Empty<int>());
+                    continue;
+                }
+
+                var kept = new System.Collections.Generic.List<int>(tris.Length);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                    if (outlierVert[i0] || outlierVert[i1] || outlierVert[i2])
+                    {
+                        totalRemovedTris++;
+                        anyModified = true;
+                        continue;
+                    }
+                    Vector3 p0 = worldVerts[i0], p1 = worldVerts[i1], p2 = worldVerts[i2];
+                    if (Vector3.Distance(p0, p1) > 0.85f || Vector3.Distance(p1, p2) > 0.85f || Vector3.Distance(p2, p0) > 0.85f)
+                    {
+                        totalRemovedTris++;
+                        anyModified = true;
+                        continue;
+                    }
+                    kept.Add(i0);
+                    kept.Add(i1);
+                    kept.Add(i2);
+                }
+                newSubTris.Add(kept.ToArray());
+            }
+
+            if (!anyModified) return 0;
+
+            int remainingIndices = 0;
+            for (int s = 0; s < newSubTris.Count; s++)
+                remainingIndices += newSubTris[s].Length;
+            if (remainingIndices == 0)
+            {
+                emptied = true;
+                return totalRemovedTris;
+            }
+
+            Mesh clean = Object.Instantiate(src);
+            clean.name = $"Clean_{SanitizeAssetName(r.name)}_{cleanMeshIdx++}";
+            for (int s = 0; s < newSubTris.Count; s++)
+                clean.SetTriangles(newSubTris[s], s, calculateBounds: s == newSubTris.Count - 1);
+            clean.RecalculateBounds();
+
+            string assetPath = $"{meshesFolder}/{clean.name}.asset";
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(assetPath) != null)
+                AssetDatabase.DeleteAsset(assetPath);
+            AssetDatabase.CreateAsset(clean, assetPath);
+
+            if (r is SkinnedMeshRenderer smrOut)
+            {
+                smrOut.sharedMesh = clean;
+                smrOut.localBounds = clean.bounds;
+            }
+            else if (r.TryGetComponent(out MeshFilter mfOut))
+            {
+                mfOut.sharedMesh = clean;
+            }
+            return totalRemovedTris;
         }
 
         private static bool TryComputeCharacterBounds(GameObject root, bool preferSkinned, out Bounds bounds)
@@ -974,8 +1222,9 @@ namespace GTA.Editor
                     var r = renderers[i];
                     if (r == null) continue;
                     if (pass == 0 && !(r is SkinnedMeshRenderer)) continue;
-                    if (!hasAny) { bounds = r.bounds; hasAny = true; }
-                    else bounds.Encapsulate(r.bounds);
+                    Bounds rb = ComputeWorldMeshBounds(r);
+                    if (!hasAny) { bounds = rb; hasAny = true; }
+                    else bounds.Encapsulate(rb);
                 }
                 if (hasAny) return true;
             }

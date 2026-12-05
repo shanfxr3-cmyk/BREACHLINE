@@ -84,21 +84,17 @@ namespace TacticalFPS
             if (player != null) _target = player.transform;
             AttachAIWeaponProp();
             EnsureOnNavMesh();
+            HideSwordProps();
         }
 
         private void HideSwordProps()
         {
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
-                string n = r.name.ToLowerInvariant();
-                Vector3 sz = r.bounds.size;
-                if (n.Contains("sword") || n.Contains("cube") || n.Contains("plane") ||
-                    n.Contains("backdrop") || n.Contains("background") || n.Contains("stage") ||
-                    n.Contains("camera") || n.Contains("lamp") || n.Contains("light") ||
-                    sz.x > 2.4f || sz.y > 2.6f || sz.z > 2.4f)
-                {
+                if (r.name == "AI_CarbineProp" || (r.transform.parent != null && r.transform.parent.name == "AI_CarbineProp"))
+                    continue;
+                if (FPSController.IsJunkCharacterRenderer(r))
                     r.enabled = false;
-                }
             }
         }
 

@@ -34,18 +34,7 @@ namespace TacticalFPS
             _agent = GetComponent<NavMeshAgent>();
             _animator = GetComponentInChildren<Animator>();
             _losMask &= ~LayerMask.GetMask("Ignore Raycast", "UI", "Player", "Weapon");
-            foreach (var r in GetComponentsInChildren<Renderer>(true))
-            {
-                string n = r.name.ToLowerInvariant();
-                Vector3 sz = r.bounds.size;
-                if (n.Contains("sword") || n.Contains("cube") || n.Contains("plane") ||
-                    n.Contains("backdrop") || n.Contains("background") || n.Contains("stage") ||
-                    n.Contains("camera") || n.Contains("lamp") || n.Contains("light") ||
-                    sz.x > 2.4f || sz.y > 2.6f || sz.z > 2.4f)
-                {
-                    r.enabled = false;
-                }
-            }
+            SanitizeRenderers();
         }
 
         private void Start()
@@ -59,6 +48,18 @@ namespace TacticalFPS
             }
             AttachAIWeaponProp();
             EnsureOnNavMesh();
+            SanitizeRenderers();
+        }
+
+        private void SanitizeRenderers()
+        {
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.name == "AI_CarbineProp" || (r.transform.parent != null && r.transform.parent.name == "AI_CarbineProp"))
+                    continue;
+                if (FPSController.IsJunkCharacterRenderer(r))
+                    r.enabled = false;
+            }
         }
 
         private void AttachAIWeaponProp()
