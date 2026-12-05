@@ -14,7 +14,7 @@ on:
 
 jobs:
   build-android:
-    name: Build Android (${{ inputs.build_type || 'apk' }})
+    name: Build Android APK / AAB
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
