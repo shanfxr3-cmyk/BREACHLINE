@@ -41,6 +41,7 @@ namespace TacticalFPS
             {
                 var inst = Object.Instantiate(externalPrefab, root.transform, false);
                 inst.name = "ExternalWeaponMesh";
+                FitExternalWeaponMesh(inst, cfg);
                 SetLayerRecursive(inst, weaponLayer);
             }
             else
@@ -98,6 +99,31 @@ namespace TacticalFPS
                 MuzzleFlashRenderer = flashRend,
                 MuzzleLight = light
             };
+        }
+
+        private static void FitExternalWeaponMesh(GameObject inst, WeaponConfig cfg)
+        {
+            if (inst == null || cfg == null) return;
+            var renderers = inst.GetComponentsInChildren<Renderer>(true);
+            if (renderers == null || renderers.Length == 0) return;
+
+            Bounds b = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+                b.Encapsulate(renderers[i].bounds);
+
+            Vector3 size = b.size;
+            if (size.sqrMagnitude < 1e-6f) return;
+
+            // Orient longest horizontal axis along +Z
+            if (size.x > size.z * 1.15f)
+            {
+                inst.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                size = new Vector3(size.z, size.y, size.x);
+            }
+
+            float targetLen = Mathf.Max(0.22f, cfg.receiverLength + cfg.barrelLength * 0.9f);
+            float scale = Mathf.Clamp(targetLen / Mathf.Max(0.05f, size.z), 0.01f, 50f);
+            inst.transform.localScale *= scale;
         }
 
         private static void SetLayerRecursive(GameObject go, int layer)

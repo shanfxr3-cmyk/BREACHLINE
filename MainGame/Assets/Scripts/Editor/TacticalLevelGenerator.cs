@@ -374,6 +374,9 @@ namespace GTA.Editor
         private static bool TryInstantiateExternalModel(string[] keywords, Transform parent, Vector3 worldPos, Vector3 targetSize, int layer)
         {
             string[] guids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            Material fallbackMat = LoadMat("Tac_SteelDark");
+
             for (int i = 0; i < guids.Length; i++)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guids[i]);
@@ -387,6 +390,43 @@ namespace GTA.Editor
                     inst.transform.position = new Vector3(worldPos.x, 0f, worldPos.z);
                     foreach (var c in inst.GetComponentsInChildren<Collider>(true))
                         Object.DestroyImmediate(c);
+
+                    Bounds b = new Bounds(inst.transform.position, Vector3.zero);
+                    bool hasBounds = false;
+                    foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var mats = r.sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            if (mats[m] == null || mats[m].shader == null || mats[m].shader.name == "Hidden/InternalErrorShader" || (urpLit != null && mats[m].shader.name == "Standard"))
+                            {
+                                if (mats[m] != null && urpLit != null && mats[m].shader != null && mats[m].shader.name == "Standard")
+                                {
+                                    Texture mainTex = mats[m].HasProperty("_MainTex") ? mats[m].GetTexture("_MainTex") : null;
+                                    mats[m].shader = urpLit;
+                                    if (mainTex != null) mats[m].SetTexture("_BaseMap", mainTex);
+                                }
+                                else if (fallbackMat != null)
+                                {
+                                    mats[m] = fallbackMat;
+                                }
+                            }
+                        }
+                        r.sharedMaterials = mats;
+                        if (!hasBounds) { b = r.bounds; hasBounds = true; }
+                        else b.Encapsulate(r.bounds);
+                    }
+
+                    if (hasBounds && b.size.sqrMagnitude > 0.0001f)
+                    {
+                        float sx = targetSize.x / Mathf.Max(0.05f, b.size.x);
+                        float sy = targetSize.y / Mathf.Max(0.05f, b.size.y);
+                        float sz = targetSize.z / Mathf.Max(0.05f, b.size.z);
+                        float uni = Mathf.Clamp(Mathf.Min(sy, Mathf.Max(sx, sz)), 0.01f, 100f);
+                        inst.transform.localScale *= uni;
+                        inst.transform.position = new Vector3(worldPos.x, (inst.transform.position.y - b.min.y) * uni, worldPos.z);
+                    }
+
                     foreach (Transform t in inst.GetComponentsInChildren<Transform>(true))
                         t.gameObject.layer = layer;
                     return true;

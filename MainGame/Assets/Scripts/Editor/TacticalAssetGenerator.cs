@@ -28,10 +28,13 @@ namespace GTA.Editor
             EnsureFolder("Assets/Textures", "Tactical");
             EnsureFolder("Assets", "Models");
             EnsureFolder("Assets/Models", "External");
+            EnsureFolder("Assets/Resources", "Models");
+            EnsureFolder("Assets/Resources/Models", "External");
 
             GenerateWeapons();
             GenerateKitTextures();
             GenerateKitMaterials();
+            SyncExternalModelsAndMaterials();
             GenerateDefaultUIInputActions();
 
             AssetDatabase.SaveAssets();
@@ -427,6 +430,88 @@ namespace GTA.Editor
             }
 
             EditorUtility.SetDirty(mat);
+        }
+
+        private static void SyncExternalModelsAndMaterials()
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            if (urpLit == null) return;
+
+            // 1) Upgrade any imported legacy Standard materials under Assets/Models/External to URP/Lit
+            string[] matGuids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/Models/External" });
+            for (int i = 0; i < matGuids.Length; i++)
+            {
+                string mPath = AssetDatabase.GUIDToAssetPath(matGuids[i]);
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(mPath);
+                if (mat == null || mat.shader == urpLit) continue;
+
+                Texture mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
+                Color col = mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.white;
+                Texture bump = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
+
+                mat.shader = urpLit;
+                if (mainTex != null) mat.SetTexture("_BaseMap", mainTex);
+                mat.SetColor("_BaseColor", col);
+                if (bump != null)
+                {
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.SetTexture("_BumpMap", bump);
+                }
+                mat.enableInstancing = true;
+                EditorUtility.SetDirty(mat);
+            }
+
+            // 2) Auto-bind external weapon FBX/OBJ files into Resources/Models/External/Weapon_<id>.prefab
+            string[] modelGuids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
+            if (modelGuids.Length == 0) return;
+
+            var bindings = new (string id, string[] keys)[]
+            {
+                ("kestrel9", new[] { "pistol", "handgun", "revolver", "blastera", "blaster_a", "sidearm" }),
+                ("viper45", new[] { "smg", "uzi", "mp5", "blasterb", "blaster_b", "submachine" }),
+                ("m47carbine", new[] { "carbine", "rifle", "assault", "m4", "ak", "blasterc", "blaster_c" }),
+                ("sable12", new[] { "shotgun", "pump", "blasterd", "blaster_d" }),
+                ("valkyrie762", new[] { "sniper", "marksman", "dmr", "blastere", "blaster_e" }),
+            };
+
+            foreach (var b in bindings)
+            {
+                string prefabPath = $"Assets/Resources/Models/External/Weapon_{b.id}.prefab";
+                for (int i = 0; i < modelGuids.Length; i++)
+                {
+                    string mPath = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
+                    string nameLower = Path.GetFileNameWithoutExtension(mPath).ToLowerInvariant();
+                    bool matched = false;
+                    for (int k = 0; k < b.keys.Length; k++)
+                    {
+                        if (nameLower.Contains(b.keys[k])) { matched = true; break; }
+                    }
+                    if (!matched) continue;
+
+                    var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(mPath);
+                    if (modelObj == null) continue;
+
+                    var temp = (GameObject)PrefabUtility.InstantiatePrefab(modelObj);
+                    foreach (var col in temp.GetComponentsInChildren<Collider>(true))
+                        Object.DestroyImmediate(col);
+                    foreach (var r in temp.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var mats = r.sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            if (mats[m] == null || mats[m].shader == null || mats[m].shader.name == "Standard" || mats[m].shader.name == "Hidden/InternalErrorShader")
+                            {
+                                var fallback = AssetDatabase.LoadAssetAtPath<Material>($"{TacticalMatsFolder}/Tac_SteelDark.mat");
+                                if (fallback != null) mats[m] = fallback;
+                            }
+                        }
+                        r.sharedMaterials = mats;
+                    }
+                    PrefabUtility.SaveAsPrefabAsset(temp, prefabPath);
+                    Object.DestroyImmediate(temp);
+                    break;
+                }
+            }
         }
 
         private static void GenerateDefaultUIInputActions()
