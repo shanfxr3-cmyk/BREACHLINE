@@ -320,7 +320,10 @@ namespace GTA.Editor
 
         public static void ConfigureTexturesASTC6x6()
         {
-            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Textures" });
+            string[] searchRoots = System.IO.Directory.Exists("Assets/Models/External")
+                ? new[] { "Assets/Textures", "Assets/Models/External" }
+                : new[] { "Assets/Textures" };
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", searchRoots);
             foreach (string guid in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);

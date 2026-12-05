@@ -47,7 +47,7 @@ namespace TacticalFPS
         [SerializeField] private float jumpHeight = 1.1f;
 
         [Header("Weapon AimRoot & Wall Lowering")]
-        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.16f, -0.16f, 0.36f);
+        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.14f, -0.12f, 0.40f);
         [SerializeField] private float adsEyeDistance = 0.24f;
         [SerializeField] private float wallCheckDistance = 0.62f;
         [SerializeField] private LayerMask wallMask = ~0;
@@ -66,6 +66,7 @@ namespace TacticalFPS
         private float _currentHeight;
         private float _currentLean;
         private float _adsBlend;
+        private bool _wasAds;
         private float _wallLowerBlend;
         private float _stepTimer;
 
@@ -263,6 +264,7 @@ namespace TacticalFPS
             {
                 audioManager?.PlayFootstep(transform.position, isSprint: true);
                 AddRecoilImpulse(new Vector3(0f, -0.02f, 0f), new Vector3(1.5f, 0f, 0f));
+                TacticalHapticsManager.Instance?.TriggerLandingOrExplosion(Mathf.Clamp01(Mathf.Abs(_verticalVel) / 14f));
             }
             _wasGrounded = grounded;
 
@@ -409,6 +411,13 @@ namespace TacticalFPS
 
             var input = FPSInputHub.Instance;
             bool wantsAds = input != null && input.IsAiming && !input.IsSprinting && !IsWallLowered;
+            if (wantsAds && !_wasAds)
+            {
+                bool heavy = weaponController != null && weaponController.CurrentConfig != null &&
+                             (weaponController.CurrentConfig.category == WeaponCategory.Marksman || weaponController.CurrentConfig.category == WeaponCategory.Shotgun);
+                TacticalHapticsManager.Instance?.TriggerADSEnter(heavy);
+            }
+            _wasAds = wantsAds;
             _adsBlend = Mathf.MoveTowards(_adsBlend, wantsAds ? 1f : 0f, 10f * Time.deltaTime);
 
             // Check wall proximity so weapon lowers instead of clipping into walls

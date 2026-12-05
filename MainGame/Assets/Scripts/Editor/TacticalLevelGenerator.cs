@@ -52,20 +52,20 @@ namespace GTA.Editor
             if (sky != null) RenderSettings.skybox = sky;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.56f, 0.72f, 0.92f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.84f, 0.68f, 0.52f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.27f, 0.25f, 1f);
-            RenderSettings.ambientIntensity = 1.15f;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.64f, 0.76f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.48f, 0.50f, 0.54f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.23f, 0.25f, 1f);
+            RenderSettings.ambientIntensity = 1.05f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.68f, 0.62f, 0.55f, 1f);
-            RenderSettings.fogDensity = 0.008f;
+            RenderSettings.fogColor = new Color(0.56f, 0.60f, 0.65f, 1f);
+            RenderSettings.fogDensity = 0.006f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.88f, 0.74f, 1f);
-            sun.intensity = 2.1f;
+            sun.color = new Color(1.0f, 0.96f, 0.90f, 1f);
+            sun.intensity = 1.9f;
             sun.shadows = LightShadows.Soft;
             sunGo.transform.rotation = Quaternion.Euler(46f, -35f, 0f);
             RenderSettings.sun = sun;
@@ -206,14 +206,15 @@ namespace GTA.Editor
             var fpsCtrl = playerGo.AddComponent<FPSController>();
             playerGo.AddComponent<PlayerHealth>();
 
-            // Full-body humanoid Chal_Rig + Animator
+            // Full-body humanoid Operator Rig (prefers SWAT Operator in Assets/Models/External if Humanoid valid)
             Animator playerAnim = null;
-            var rigPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx");
+            var rigPrefab = TacticalAssetGenerator.ResolveCharacterRigPrefab(out Avatar customAvatar);
             if (rigPrefab != null)
             {
                 var rigInst = (GameObject)PrefabUtility.InstantiatePrefab(rigPrefab);
                 rigInst.transform.SetParent(playerGo.transform, false);
                 playerAnim = rigInst.GetComponent<Animator>() ?? rigInst.AddComponent<Animator>();
+                if (customAvatar != null) playerAnim.avatar = customAvatar;
                 playerAnim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/Character/GTA_Character.controller");
                 playerAnim.applyRootMotion = false;
             }
@@ -276,10 +277,10 @@ namespace GTA.Editor
         {
             var spawns = new[]
             {
-                new Vector3(-3.0f, 0.05f, -4.0f),
-                new Vector3(3.5f, 0.05f, -3.5f),
-                new Vector3(-9.5f, 0.05f, 2.5f),
-                new Vector3(9.5f, 0.05f, 3.0f),
+                new Vector3(-3.8f, 0.05f, 0.5f),
+                new Vector3(4.2f, 0.05f, 1.2f),
+                new Vector3(-9.5f, 0.05f, 3.5f),
+                new Vector3(9.5f, 0.05f, 3.8f),
                 new Vector3(-3.5f, 0.05f, 11.5f),
                 new Vector3(4.0f, 0.05f, 12.0f),
             };
@@ -300,12 +301,13 @@ namespace GTA.Editor
             agent.speed = isSquadMate ? 4.2f : 3.4f;
             agent.stoppingDistance = isSquadMate ? 1.8f : 1.2f;
 
-            var rigPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx");
+            var rigPrefab = TacticalAssetGenerator.ResolveCharacterRigPrefab(out Avatar customAvatar);
             if (rigPrefab != null)
             {
                 var rigInst = (GameObject)PrefabUtility.InstantiatePrefab(rigPrefab);
                 rigInst.transform.SetParent(go.transform, false);
                 var anim = rigInst.GetComponent<Animator>() ?? rigInst.AddComponent<Animator>();
+                if (customAvatar != null) anim.avatar = customAvatar;
                 anim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/Character/GTA_Character.controller");
                 anim.applyRootMotion = false;
                 foreach (var r in rigInst.GetComponentsInChildren<Renderer>(true))

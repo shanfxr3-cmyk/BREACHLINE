@@ -108,6 +108,7 @@ namespace TacticalFPS
         {
             if (_endScreenRoot == null) return;
             _endScreenRoot.SetActive(true);
+            FPSInputHub.Instance?.SetCursorUnlockedForUI(true);
             if (_endTitleText != null)
             {
                 _endTitleText.text = title;
@@ -168,6 +169,7 @@ namespace TacticalFPS
 
             CreateButton(_endScreenRoot.transform, "Btn_Retry", font, "RETRY OP", new Vector2(-150f, -155f), () =>
             {
+                FPSInputHub.Instance?.SetCursorUnlockedForUI(false);
                 SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
             });
 

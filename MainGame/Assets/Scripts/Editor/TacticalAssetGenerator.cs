@@ -251,43 +251,44 @@ namespace GTA.Editor
         {
             CreateProceduralPBRTexturePair("Concrete", 256, (u, v) =>
             {
-                float seam = (Mathf.Abs(u % 0.5f) < 0.015f || Mathf.Abs(v % 0.5f) < 0.015f) ? -0.18f : 0f;
-                float n = Mathf.PerlinNoise(u * 16f + 1.3f, v * 16f + 2.7f) * 0.14f
-                        + Mathf.PerlinNoise(u * 48f + 5.1f, v * 48f + 3.4f) * 0.08f;
+                float seam = (Mathf.Abs(u % 0.5f) < 0.010f || Mathf.Abs(v % 0.5f) < 0.010f) ? -0.07f : 0f;
+                float n = Mathf.PerlinNoise(u * 12f + 1.3f, v * 12f + 2.7f) * 0.10f
+                        + Mathf.PerlinNoise(u * 44f + 5.1f, v * 44f + 3.4f) * 0.07f;
                 return Mathf.Clamp01(0.76f + n + seam);
-            }, 2.0f);
+            }, 1.4f);
 
             CreateProceduralPBRTexturePair("Wall", 256, (u, v) =>
             {
-                float row = Mathf.Floor(v * 6f);
-                float staggeredU = (u * 3f + (row % 2f) * 0.5f) % 1f;
-                float blockV = (v * 6f) % 1f;
-                bool mortar = staggeredU < 0.04f || blockV < 0.06f;
-                float n = Mathf.PerlinNoise(u * 24f + 7.2f, v * 24f + 1.9f) * 0.14f;
-                return Mathf.Clamp01(mortar ? 0.54f : (0.78f + n));
-            }, 2.6f);
+                // Subtle architectural poured-concrete wall panels (no harsh cartoon brick lines)
+                float panelX = Mathf.Abs(u - 0.5f);
+                float panelY = Mathf.Abs(v - 0.5f);
+                bool joint = panelX > 0.492f || panelY > 0.492f;
+                float weather = Mathf.PerlinNoise(u * 10f + 7.2f, v * 14f + 1.9f) * 0.10f
+                              + Mathf.PerlinNoise(u * 38f + 2.1f, v * 38f + 4.3f) * 0.06f;
+                return Mathf.Clamp01(joint ? 0.67f : (0.76f + weather));
+            }, 1.2f);
 
             CreateProceduralPBRTexturePair("Wood", 256, (u, v) =>
             {
-                float plank = (v * 5f) % 1f;
-                bool seam = plank < 0.035f;
-                float grain = Mathf.PerlinNoise(u * 4f, v * 42f) * 0.18f + Mathf.PerlinNoise(u * 18f, v * 8f) * 0.08f;
-                return Mathf.Clamp01(seam ? 0.42f : (0.72f + grain));
-            }, 2.2f);
+                float plank = (v * 4f) % 1f;
+                bool seam = plank < 0.025f;
+                float grain = Mathf.PerlinNoise(u * 4f, v * 38f) * 0.14f + Mathf.PerlinNoise(u * 16f, v * 8f) * 0.06f;
+                return Mathf.Clamp01(seam ? 0.52f : (0.74f + grain));
+            }, 1.6f);
 
             CreateProceduralPBRTexturePair("Metal", 256, (u, v) =>
             {
-                float rib = Mathf.Sin(u * Mathf.PI * 16f) * 0.12f;
-                float brush = Mathf.PerlinNoise(u * 6f, v * 52f) * 0.10f;
+                float rib = Mathf.Sin(u * Mathf.PI * 14f) * 0.08f;
+                float brush = Mathf.PerlinNoise(u * 6f, v * 48f) * 0.08f;
                 return Mathf.Clamp01(0.76f + rib + brush);
-            }, 3.0f);
+            }, 2.2f);
 
             CreateProceduralPBRTexturePair("Gravel", 256, (u, v) =>
             {
-                float n1 = Mathf.PerlinNoise(u * 26f + 3.1f, v * 26f + 8.4f) * 0.20f;
-                float n2 = Mathf.PerlinNoise(u * 64f + 1.7f, v * 64f + 4.9f) * 0.14f;
+                float n1 = Mathf.PerlinNoise(u * 24f + 3.1f, v * 24f + 8.4f) * 0.14f;
+                float n2 = Mathf.PerlinNoise(u * 64f + 1.7f, v * 64f + 4.9f) * 0.12f;
                 return Mathf.Clamp01(0.66f + n1 + n2);
-            }, 2.8f);
+            }, 2.0f);
         }
 
         private static void CreateProceduralPBRTexturePair(string key, int size, System.Func<float, float, float> heightFn, float normalStrength)
@@ -363,15 +364,15 @@ namespace GTA.Editor
 
         private static void GenerateKitMaterials()
         {
-            CreateOrUpdateLitMat("Tac_ConcreteFloor", new Color(0.46f, 0.47f, 0.48f, 1f), 0.05f, 0.30f, texKey: "Concrete", tiling: new Vector2(6f, 6f), bumpScale: 0.7f);
-            CreateOrUpdateLitMat("Tac_WallExterior", new Color(0.56f, 0.57f, 0.54f, 1f), 0.04f, 0.24f, texKey: "Wall", tiling: new Vector2(4f, 1.5f), bumpScale: 0.85f);
-            CreateOrUpdateLitMat("Tac_DrywallPartition", new Color(0.72f, 0.70f, 0.64f, 1f), 0.0f, 0.18f, texKey: "Concrete", tiling: new Vector2(2f, 1.5f), bumpScale: 0.35f);
-            CreateOrUpdateLitMat("Tac_MetalCrate", new Color(0.24f, 0.33f, 0.39f, 1f), 0.76f, 0.52f, texKey: "Metal", tiling: new Vector2(2f, 1f), bumpScale: 0.9f);
-            CreateOrUpdateLitMat("Tac_ContainerRust", new Color(0.48f, 0.24f, 0.18f, 1f), 0.55f, 0.42f, texKey: "Metal", tiling: new Vector2(3f, 1f), bumpScale: 1.0f);
-            CreateOrUpdateLitMat("Tac_WoodCover", new Color(0.58f, 0.42f, 0.26f, 1f), 0.0f, 0.26f, texKey: "Wood", tiling: new Vector2(2f, 2f), bumpScale: 0.8f);
-            CreateOrUpdateLitMat("Tac_GravelFloor", new Color(0.40f, 0.38f, 0.34f, 1f), 0.0f, 0.16f, texKey: "Gravel", tiling: new Vector2(8f, 4f), bumpScale: 0.9f);
-            CreateOrUpdateLitMat("Tac_SteelDark", new Color(0.18f, 0.19f, 0.21f, 1f), 0.85f, 0.58f, texKey: "Metal", tiling: new Vector2(1f, 1f), bumpScale: 0.5f);
-            CreateOrUpdateLitMat("Tac_ConcreteBarrier", new Color(0.60f, 0.60f, 0.58f, 1f), 0.0f, 0.22f, texKey: "Concrete", tiling: new Vector2(2f, 1f), bumpScale: 0.75f);
+            CreateOrUpdateLitMat("Tac_ConcreteFloor", new Color(0.42f, 0.43f, 0.44f, 1f), 0.04f, 0.26f, texKey: "Concrete", tiling: new Vector2(8f, 8f), bumpScale: 0.45f);
+            CreateOrUpdateLitMat("Tac_WallExterior", new Color(0.56f, 0.57f, 0.58f, 1f), 0.02f, 0.20f, texKey: "Wall", tiling: new Vector2(5f, 1.5f), bumpScale: 0.55f);
+            CreateOrUpdateLitMat("Tac_DrywallPartition", new Color(0.66f, 0.67f, 0.65f, 1f), 0.0f, 0.16f, texKey: "Concrete", tiling: new Vector2(3f, 1.5f), bumpScale: 0.28f);
+            CreateOrUpdateLitMat("Tac_MetalCrate", new Color(0.24f, 0.30f, 0.35f, 1f), 0.70f, 0.48f, texKey: "Metal", tiling: new Vector2(2f, 1f), bumpScale: 0.70f);
+            CreateOrUpdateLitMat("Tac_ContainerRust", new Color(0.26f, 0.31f, 0.24f, 1f), 0.55f, 0.40f, texKey: "Metal", tiling: new Vector2(3f, 1f), bumpScale: 0.75f);
+            CreateOrUpdateLitMat("Tac_WoodCover", new Color(0.46f, 0.36f, 0.25f, 1f), 0.0f, 0.22f, texKey: "Wood", tiling: new Vector2(2f, 2f), bumpScale: 0.65f);
+            CreateOrUpdateLitMat("Tac_GravelFloor", new Color(0.32f, 0.33f, 0.34f, 1f), 0.0f, 0.16f, texKey: "Gravel", tiling: new Vector2(10f, 5f), bumpScale: 0.70f);
+            CreateOrUpdateLitMat("Tac_SteelDark", new Color(0.22f, 0.24f, 0.27f, 1f), 0.72f, 0.46f, texKey: "Metal", tiling: new Vector2(1f, 1f), bumpScale: 0.38f);
+            CreateOrUpdateLitMat("Tac_ConcreteBarrier", new Color(0.55f, 0.56f, 0.57f, 1f), 0.0f, 0.20f, texKey: "Concrete", tiling: new Vector2(2f, 1f), bumpScale: 0.55f);
             CreateOrUpdateLitMat("Tac_ObjectiveGlow", new Color(0.15f, 0.78f, 0.95f, 1f), 0.2f, 0.6f, new Color(0.2f, 0.9f, 1.1f, 1f));
             CreateOrUpdateLitMat("Tac_ExfilZone", new Color(0.18f, 0.85f, 0.38f, 1f), 0.1f, 0.4f, new Color(0.15f, 0.8f, 0.3f, 1f));
         }
@@ -432,10 +433,80 @@ namespace GTA.Editor
             EditorUtility.SetDirty(mat);
         }
 
+        public static GameObject ResolveCharacterRigPrefab(out Avatar humanoidAvatar)
+        {
+            humanoidAvatar = null;
+            if (Directory.Exists("Assets/Models/External"))
+            {
+                string[] modelGuids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
+                for (int i = 0; i < modelGuids.Length; i++)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
+                    string lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+                    if (!lower.Contains("operator") && !lower.Contains("swat") && !lower.Contains("soldier") && !lower.Contains("trooper"))
+                        continue;
+
+                    var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                    if (go == null) continue;
+                    foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(path))
+                    {
+                        if (sub is Avatar av && av.isValid && av.isHuman)
+                        {
+                            humanoidAvatar = av;
+                            return go;
+                        }
+                    }
+                }
+            }
+            return AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx");
+        }
+
         private static void SyncExternalModelsAndMaterials()
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
             if (urpLit == null) return;
+
+            // 0) Preserve 100% original polygons (MeshCompression = Off) and auto-rig characters as Humanoid
+            string[] allModels = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
+            for (int i = 0; i < allModels.Length; i++)
+            {
+                string mPath = AssetDatabase.GUIDToAssetPath(allModels[i]);
+                var mi = AssetImporter.GetAtPath(mPath) as ModelImporter;
+                if (mi == null) continue;
+
+                bool dirty = false;
+                if (mi.meshCompression != ModelImporterMeshCompression.Off)
+                {
+                    mi.meshCompression = ModelImporterMeshCompression.Off;
+                    dirty = true;
+                }
+
+                string lower = Path.GetFileNameWithoutExtension(mPath).ToLowerInvariant();
+                if (lower.Contains("operator") || lower.Contains("swat") || lower.Contains("soldier") || lower.Contains("trooper"))
+                {
+                    if (mi.animationType != ModelImporterAnimationType.Human)
+                    {
+                        mi.animationType = ModelImporterAnimationType.Human;
+                        mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                        dirty = true;
+                    }
+                }
+
+                if (dirty) mi.SaveAndReimport();
+            }
+
+            // Locate external textures for auto-pairing if material lacks BaseMap/Normal
+            Texture2D fallbackAlbedo = null, fallbackNormal = null;
+            string[] extTexGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Models/External" });
+            for (int i = 0; i < extTexGuids.Length; i++)
+            {
+                string tp = AssetDatabase.GUIDToAssetPath(extTexGuids[i]);
+                string tl = Path.GetFileNameWithoutExtension(tp).ToLowerInvariant();
+                if (fallbackNormal == null && (tl.Contains("normal") || tl.Contains("_nrm") || tl.EndsWith("_n")))
+                    fallbackNormal = AssetDatabase.LoadAssetAtPath<Texture2D>(tp);
+                else if (fallbackAlbedo == null && (tl.Contains("basecolor") || tl.Contains("albedo") || tl.Contains("diffuse") || tl.Contains("_bc")))
+                    fallbackAlbedo = AssetDatabase.LoadAssetAtPath<Texture2D>(tp);
+            }
 
             // 1) Upgrade any imported legacy Standard materials under Assets/Models/External to URP/Lit
             string[] matGuids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/Models/External" });
@@ -443,22 +514,43 @@ namespace GTA.Editor
             {
                 string mPath = AssetDatabase.GUIDToAssetPath(matGuids[i]);
                 var mat = AssetDatabase.LoadAssetAtPath<Material>(mPath);
-                if (mat == null || mat.shader == urpLit) continue;
+                if (mat == null) continue;
 
-                Texture mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
-                Color col = mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.white;
-                Texture bump = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
+                bool changed = false;
+                if (mat.shader != urpLit)
+                {
+                    Texture mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
+                    Color col = mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.white;
+                    Texture bump = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
 
-                mat.shader = urpLit;
-                if (mainTex != null) mat.SetTexture("_BaseMap", mainTex);
-                mat.SetColor("_BaseColor", col);
-                if (bump != null)
+                    mat.shader = urpLit;
+                    if (mainTex != null) mat.SetTexture("_BaseMap", mainTex);
+                    mat.SetColor("_BaseColor", col);
+                    if (bump != null)
+                    {
+                        mat.EnableKeyword("_NORMALMAP");
+                        mat.SetTexture("_BumpMap", bump);
+                    }
+                    changed = true;
+                }
+
+                if (mat.GetTexture("_BaseMap") == null && fallbackAlbedo != null && mPath.ToLowerInvariant().Contains("operator"))
+                {
+                    mat.SetTexture("_BaseMap", fallbackAlbedo);
+                    changed = true;
+                }
+                if (mat.GetTexture("_BumpMap") == null && fallbackNormal != null && mPath.ToLowerInvariant().Contains("operator"))
                 {
                     mat.EnableKeyword("_NORMALMAP");
-                    mat.SetTexture("_BumpMap", bump);
+                    mat.SetTexture("_BumpMap", fallbackNormal);
+                    changed = true;
                 }
-                mat.enableInstancing = true;
-                EditorUtility.SetDirty(mat);
+                if (!mat.enableInstancing)
+                {
+                    mat.enableInstancing = true;
+                    changed = true;
+                }
+                if (changed) EditorUtility.SetDirty(mat);
             }
 
             // 2) Auto-bind external weapon FBX/OBJ files into Resources/Models/External/Weapon_<id>.prefab
@@ -492,6 +584,9 @@ namespace GTA.Editor
                     if (modelObj == null) continue;
 
                     var temp = (GameObject)PrefabUtility.InstantiatePrefab(modelObj);
+                    if (PrefabUtility.IsPartOfPrefabInstance(temp))
+                        PrefabUtility.UnpackPrefabInstance(temp, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
                     foreach (var col in temp.GetComponentsInChildren<Collider>(true))
                         Object.DestroyImmediate(col);
                     foreach (var r in temp.GetComponentsInChildren<Renderer>(true))
@@ -507,11 +602,154 @@ namespace GTA.Editor
                         }
                         r.sharedMaterials = mats;
                     }
-                    PrefabUtility.SaveAsPrefabAsset(temp, prefabPath);
-                    Object.DestroyImmediate(temp);
+
+                    WeaponConfig matchedCfg = AssetDatabase.LoadAssetAtPath<WeaponConfig>($"{WeaponsFolder}/{GetWeaponAssetFile(b.id)}.asset");
+                    var rootWrapper = new GameObject($"Weapon_{b.id}_Root");
+                    var alignedPivot = new GameObject("AlignedPivot");
+                    alignedPivot.transform.SetParent(rootWrapper.transform, false);
+                    temp.transform.SetParent(alignedPivot.transform, false);
+                    AlignWeaponPivotGeometry(rootWrapper, alignedPivot, matchedCfg);
+
+                    PrefabUtility.SaveAsPrefabAsset(rootWrapper, prefabPath);
+                    Object.DestroyImmediate(rootWrapper);
                     break;
                 }
             }
+        }
+
+        private static string GetWeaponAssetFile(string weaponId)
+        {
+            switch (weaponId)
+            {
+                case "kestrel9": return "Kestrel-9";
+                case "viper45": return "Viper-45";
+                case "m47carbine": return "M47-Carbine";
+                case "sable12": return "Sable-12";
+                case "valkyrie762": return "Valkyrie-762";
+                default: return weaponId;
+            }
+        }
+
+        private static void AlignWeaponPivotGeometry(GameObject rootWrapper, GameObject alignedPivot, WeaponConfig cfg)
+        {
+            var filters = alignedPivot.GetComponentsInChildren<MeshFilter>(true);
+            if (filters == null || filters.Length == 0) return;
+
+            alignedPivot.transform.localPosition = Vector3.zero;
+            alignedPivot.transform.localRotation = Quaternion.identity;
+            alignedPivot.transform.localScale = Vector3.one;
+
+            // Gather vertices in rootWrapper local space
+            int totalVerts = 0;
+            for (int i = 0; i < filters.Length; i++)
+            {
+                if (filters[i].sharedMesh != null)
+                    totalVerts += filters[i].sharedMesh.vertexCount;
+            }
+            if (totalVerts == 0) return;
+
+            var pts = new Vector3[totalVerts];
+            int idx = 0;
+            Vector3 vMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 vMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+
+            for (int i = 0; i < filters.Length; i++)
+            {
+                Mesh mesh = filters[i].sharedMesh;
+                if (mesh == null) continue;
+                Vector3[] mv = mesh.vertices;
+                Transform tf = filters[i].transform;
+                for (int k = 0; k < mv.Length; k++)
+                {
+                    Vector3 p = rootWrapper.transform.InverseTransformPoint(tf.TransformPoint(mv[k]));
+                    pts[idx++] = p;
+                    vMin = Vector3.Min(vMin, p);
+                    vMax = Vector3.Max(vMax, p);
+                }
+            }
+
+            Vector3 span = vMax - vMin;
+            // Rank the 3 local axes by span: narrowest = width (X), middle = height (Y), longest = length (Z)
+            int[] axes = { 0, 1, 2 };
+            System.Array.Sort(axes, (a, b) => span[a].CompareTo(span[b]));
+            Vector3 up = AxisUnit(axes[1]);
+            Vector3 fwd = AxisUnit(axes[2]);
+
+            // 1) Point muzzle end (+Z): muzzle front 25% always has smaller height span than rear grip/stock 25%
+            float lMin = float.MaxValue, lMax = float.MinValue;
+            for (int i = 0; i < idx; i++)
+            {
+                float d = Vector3.Dot(pts[i], fwd);
+                if (d < lMin) lMin = d;
+                if (d > lMax) lMax = d;
+            }
+            float lSpan = Mathf.Max(0.001f, lMax - lMin);
+            float fLo = lMin + 0.26f * lSpan;
+            float fHi = lMin + 0.74f * lSpan;
+            float backHMin = float.MaxValue, backHMax = float.MinValue;
+            float frontHMin = float.MaxValue, frontHMax = float.MinValue;
+            for (int i = 0; i < idx; i++)
+            {
+                float d = Vector3.Dot(pts[i], fwd);
+                float h = Vector3.Dot(pts[i], up);
+                if (d <= fLo) { if (h < backHMin) backHMin = h; if (h > backHMax) backHMax = h; }
+                if (d >= fHi) { if (h < frontHMin) frontHMin = h; if (h > frontHMax) frontHMax = h; }
+            }
+            if ((frontHMax - frontHMin) > (backHMax - backHMin))
+                fwd = -fwd;
+
+            // 2) Point sights/rail UP (+Y): top edge extends farther toward muzzle (+fwd) than bottom grip/mag
+            float hMin = float.MaxValue, hMax = float.MinValue;
+            for (int i = 0; i < idx; i++)
+            {
+                float h = Vector3.Dot(pts[i], up);
+                if (h < hMin) hMin = h;
+                if (h > hMax) hMax = h;
+            }
+            float hSpan = Mathf.Max(0.001f, hMax - hMin);
+            float topSumZ = 0f, botSumZ = 0f;
+            int topCnt = 0, botCnt = 0;
+            for (int i = 0; i < idx; i++)
+            {
+                float h = Vector3.Dot(pts[i], up);
+                float d = Vector3.Dot(pts[i], fwd);
+                if (h >= hMax - 0.18f * hSpan) { topSumZ += d; topCnt++; }
+                if (h <= hMin + 0.18f * hSpan) { botSumZ += d; botCnt++; }
+            }
+            float topMeanZ = topCnt > 0 ? topSumZ / topCnt : 0f;
+            float botMeanZ = botCnt > 0 ? botSumZ / botCnt : 0f;
+            if (topMeanZ < botMeanZ)
+                up = -up;
+
+            Quaternion alignRot = Quaternion.Inverse(Quaternion.LookRotation(fwd, up));
+            alignedPivot.transform.localRotation = alignRot;
+
+            Vector3 aMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 aMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            for (int i = 0; i < idx; i++)
+            {
+                Vector3 ap = alignRot * pts[i];
+                aMin = Vector3.Min(aMin, ap);
+                aMax = Vector3.Max(aMax, ap);
+            }
+            Vector3 aSpan = aMax - aMin;
+            float wantLen = cfg != null ? Mathf.Max(0.24f, cfg.receiverLength + cfg.barrelLength * 0.90f) : 0.45f;
+            float uniScale = Mathf.Clamp(wantLen / Mathf.Max(0.02f, aSpan.z), 0.01f, 50f);
+            Vector3 center = (aMin + aMax) * 0.5f;
+            float sightTopY = cfg != null ? cfg.sightLocalPos.y : 0.048f;
+
+            alignedPivot.transform.localScale = Vector3.one * uniScale;
+            alignedPivot.transform.localPosition = new Vector3(
+                -center.x * uniScale,
+                sightTopY - (aMax.y * uniScale),
+                -center.z * uniScale);
+        }
+
+        private static Vector3 AxisUnit(int axis)
+        {
+            if (axis == 0) return Vector3.right;
+            if (axis == 1) return Vector3.up;
+            return Vector3.forward;
         }
 
         private static void GenerateDefaultUIInputActions()

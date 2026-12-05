@@ -247,13 +247,30 @@ namespace TacticalFPS
             barRt.anchorMin = new Vector2(0.5f, 1f);
             barRt.anchorMax = new Vector2(0.5f, 1f);
             barRt.pivot = new Vector2(0.5f, 1f);
-            barRt.anchoredPosition = new Vector2(0f, -58f);
-            barRt.sizeDelta = new Vector2(400f, 30f);
+            barRt.anchoredPosition = new Vector2(0f, -66f);
+            barRt.sizeDelta = new Vector2(400f, 28f);
             var barImg = barGo.GetComponent<Image>();
             barImg.sprite = ProceduralUISprites.RoundedPill;
             barImg.type = Image.Type.Sliced;
             barImg.color = new Color(0.05f, 0.08f, 0.12f, 0.34f);
             barImg.raycastTarget = false;
+
+            var rimGo = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            rimGo.transform.SetParent(barGo.transform, false);
+            var rimRt = rimGo.GetComponent<RectTransform>();
+            rimRt.anchorMin = Vector2.zero; rimRt.anchorMax = Vector2.one;
+            rimRt.offsetMin = Vector2.zero; rimRt.offsetMax = Vector2.zero;
+            var rimImg = rimGo.GetComponent<Image>();
+            rimImg.sprite = ProceduralUISprites.RoundedPillBorder;
+            rimImg.type = Image.Type.Sliced;
+            rimImg.color = new Color(0.84f, 0.92f, 0.98f, 0.22f);
+            rimImg.raycastTarget = false;
+
+            // Delicate bodycam corner framing L-brackets
+            CreateCornerBracket(canvasGo.transform, new Vector2(0f, 1f), new Vector2(14f, -14f), 0f);
+            CreateCornerBracket(canvasGo.transform, new Vector2(1f, 1f), new Vector2(-14f, -14f), -90f);
+            CreateCornerBracket(canvasGo.transform, new Vector2(1f, 0f), new Vector2(-14f, 14f), 180f);
+            CreateCornerBracket(canvasGo.transform, new Vector2(0f, 0f), new Vector2(14f, 14f), 90f);
 
             var dotGo = new GameObject("RecDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             dotGo.transform.SetParent(barGo.transform, false);
@@ -281,6 +298,23 @@ namespace TacticalFPS
             _timestampText.alignment = TextAnchor.MiddleLeft;
             _timestampText.color = new Color(0.95f, 0.97f, 1f, 0.88f);
             _timestampText.raycastTarget = false;
+        }
+
+        private static void CreateCornerBracket(Transform parent, Vector2 anchor, Vector2 pos, float rotZ)
+        {
+            var go = new GameObject("CornerBracket", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchor;
+            rt.anchorMax = anchor;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(28f, 28f);
+            rt.localRotation = Quaternion.Euler(0f, 0f, rotZ);
+            var img = go.GetComponent<Image>();
+            img.sprite = ProceduralUISprites.CornerBracket;
+            img.color = new Color(0.86f, 0.94f, 1f, 0.38f);
+            img.raycastTarget = false;
         }
     }
 }

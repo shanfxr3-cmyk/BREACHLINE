@@ -4,25 +4,25 @@ using UnityEngine;
 namespace TacticalFPS
 {
     /// <summary>
-    /// Positional 3D tactical audio manager with pooled AudioSources:
-    /// positional gunshots, suppressed variants, and surface-aware footsteps.
-    /// Generates lightweight procedural fallback clips so audio always works even on clean scenes.
+    /// Positional 3D tactical audio manager combining real imported .wav clips with
+    /// 44.1 kHz multi-stage ballistic thump/crack synthesis (zero robotic sine beeps).
     /// </summary>
     public class TacticalAudioManager : MonoBehaviour
     {
-        [Header("Optional Pre-Imported Clips")]
+        [Header("Pre-Imported Clips")]
         [SerializeField] private AudioClip[] stoneFootstepClips;
         [SerializeField] private AudioClip pistolFireClip;
         [SerializeField] private AudioClip reloadClip;
         [SerializeField] private AudioClip impactClip;
 
-        private const int PoolSize = 14;
+        private const int PoolSize = 20;
         private readonly List<AudioSource> _pool = new List<AudioSource>(PoolSize);
         private int _poolCursor;
 
-        private AudioClip _suppressedShotClip;
-        private AudioClip _rifleShotClip;
-        private AudioClip _shotgunShotClip;
+        private AudioClip _suppressedCrackClip;
+        private AudioClip _rifleCrackClip;
+        private AudioClip _shotgunBlastClip;
+        private AudioClip _subThumpClip;
         private AudioClip _metalStepClip;
         private AudioClip _woodStepClip;
         private AudioClip _gravelStepClip;
@@ -36,7 +36,7 @@ namespace TacticalFPS
         {
             _surfaceMask &= ~LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
             BuildAudioPool();
-            SynthesizeMissingClips();
+            SynthesizeLayeredClips();
         }
 
         private void BuildAudioPool()
@@ -49,63 +49,75 @@ namespace TacticalFPS
                 src.playOnAwake = false;
                 src.spatialBlend = 1f;
                 src.rolloffMode = AudioRolloffMode.Logarithmic;
-                src.minDistance = 1.5f;
-                src.maxDistance = 48f;
+                src.minDistance = 1.8f;
+                src.maxDistance = 54f;
                 src.dopplerLevel = 0f;
                 _pool.Add(src);
             }
         }
 
-        private void SynthesizeMissingClips()
+        private void SynthesizeLayeredClips()
         {
-            _suppressedShotClip = CreateNoiseBurstClip("SFX_Suppressed", 0.085f, decay: 38f, lowpassAlpha: 0.25f);
-            _rifleShotClip = CreateNoiseBurstClip("SFX_Rifle", 0.16f, decay: 22f, lowpassAlpha: 0.65f);
-            _shotgunShotClip = CreateNoiseBurstClip("SFX_Shotgun", 0.22f, decay: 16f, lowpassAlpha: 0.50f);
+            _subThumpClip = CreateBallisticThumpClip("SFX_SubThump", 0.14f, startHz: 145f, endHz: 36f, gain: 0.78f);
+            _suppressedCrackClip = CreateGunshotBodyClip("SFX_Suppressed", 0.095f, punchHz: 110f, decay: 42f, brightness: 0.18f, slapGain: 0.04f);
+            _rifleCrackClip = CreateGunshotBodyClip("SFX_RifleBody", 0.24f, punchHz: 135f, decay: 18f, brightness: 0.34f, slapGain: 0.16f);
+            _shotgunBlastClip = CreateGunshotBodyClip("SFX_ShotgunBody", 0.32f, punchHz: 95f, decay: 12f, brightness: 0.28f, slapGain: 0.22f);
 
-            _metalStepClip = CreateStepClip("SFX_StepMetal", 0.09f, 920f, 0.35f);
-            _woodStepClip = CreateStepClip("SFX_StepWood", 0.08f, 240f, 0.20f);
-            _gravelStepClip = CreateNoiseBurstClip("SFX_StepGravel", 0.07f, decay: 42f, lowpassAlpha: 0.55f);
-            _fallbackStoneStepClip = CreateStepClip("SFX_StepStone", 0.07f, 160f, 0.12f);
-            _fallbackReloadClip = CreateStepClip("SFX_Reload", 0.14f, 620f, 0.30f);
-            _fallbackImpactClip = CreateNoiseBurstClip("SFX_Impact", 0.06f, decay: 52f, lowpassAlpha: 0.72f);
+            _metalStepClip = CreateFootstepCrunchClip("SFX_StepMetal", 0.075f, thudHz: 95f, brightness: 0.42f);
+            _woodStepClip = CreateFootstepCrunchClip("SFX_StepWood", 0.075f, thudHz: 75f, brightness: 0.24f);
+            _gravelStepClip = CreateFootstepCrunchClip("SFX_StepGravel", 0.085f, thudHz: 62f, brightness: 0.38f);
+            _fallbackStoneStepClip = CreateFootstepCrunchClip("SFX_StepStone", 0.070f, thudHz: 68f, brightness: 0.20f);
+            _fallbackReloadClip = CreateMechanicalReloadClip("SFX_ReloadMech");
+            _fallbackImpactClip = CreateGunshotBodyClip("SFX_Impact", 0.065f, punchHz: 180f, decay: 55f, brightness: 0.45f, slapGain: 0f);
         }
 
         public void PlayGunshot(Vector3 position, WeaponCategory category, bool suppressed)
         {
-            AudioClip clip;
-            float vol;
-            float pitch;
-
             if (suppressed)
             {
-                clip = _suppressedShotClip;
-                vol = 0.42f;
-                pitch = category == WeaponCategory.Marksman ? 0.88f : Random.Range(0.96f, 1.06f);
-            }
-            else
-            {
-                switch (category)
-                {
-                    case WeaponCategory.Shotgun:
-                        clip = _shotgunShotClip;
-                        vol = 0.95f;
-                        pitch = Random.Range(0.92f, 1.0f);
-                        break;
-                    case WeaponCategory.Carbine:
-                    case WeaponCategory.Marksman:
-                        clip = _rifleShotClip;
-                        vol = 0.88f;
-                        pitch = category == WeaponCategory.Marksman ? 0.82f : Random.Range(0.95f, 1.05f);
-                        break;
-                    default:
-                        clip = pistolFireClip != null ? pistolFireClip : _rifleShotClip;
-                        vol = 0.78f;
-                        pitch = category == WeaponCategory.SMG ? Random.Range(1.06f, 1.15f) : Random.Range(0.96f, 1.04f);
-                        break;
-                }
+                // Tight pneumatic thump + muted bolt snap
+                float pitch = category == WeaponCategory.Marksman ? 0.86f : Random.Range(0.95f, 1.05f);
+                PlayAt(_suppressedCrackClip, position, 0.50f, pitch, maxDist: 20f);
+                if (pistolFireClip != null)
+                    PlayAt(pistolFireClip, position, 0.16f, pitch * 1.32f, maxDist: 16f);
+                return;
             }
 
-            PlayAt(clip, position, vol, pitch, maxDist: suppressed ? 18f : 48f);
+            float varPitch = Random.Range(0.96f, 1.04f);
+            switch (category)
+            {
+                case WeaponCategory.Shotgun:
+                    PlayAt(_shotgunBlastClip, position, 0.90f, varPitch * 0.94f, maxDist: 56f);
+                    PlayAt(pistolFireClip != null ? pistolFireClip : _subThumpClip, position, 0.72f, 0.64f * varPitch, maxDist: 52f);
+                    break;
+
+                case WeaponCategory.Marksman:
+                    PlayAt(_rifleCrackClip, position, 0.86f, 0.82f * varPitch, maxDist: 60f);
+                    PlayAt(pistolFireClip != null ? pistolFireClip : _subThumpClip, position, 0.78f, 0.72f * varPitch, maxDist: 56f);
+                    break;
+
+                case WeaponCategory.Carbine:
+                    PlayAt(_rifleCrackClip, position, 0.76f, varPitch, maxDist: 52f);
+                    PlayAt(pistolFireClip != null ? pistolFireClip : _subThumpClip, position, 0.68f, 0.86f * varPitch, maxDist: 48f);
+                    break;
+
+                case WeaponCategory.SMG:
+                    PlayAt(pistolFireClip != null ? pistolFireClip : _rifleCrackClip, position, 0.68f, 1.18f * varPitch, maxDist: 42f);
+                    PlayAt(_subThumpClip, position, 0.45f, 1.12f * varPitch, maxDist: 36f);
+                    break;
+
+                default: // Sidearm
+                    if (pistolFireClip != null)
+                    {
+                        PlayAt(pistolFireClip, position, 0.84f, varPitch, maxDist: 44f);
+                        PlayAt(_subThumpClip, position, 0.48f, varPitch, maxDist: 38f);
+                    }
+                    else
+                    {
+                        PlayAt(_rifleCrackClip, position, 0.75f, 1.10f * varPitch, maxDist: 44f);
+                    }
+                    break;
+            }
         }
 
         public void PlayFootstep(Vector3 position, bool isSprint)
@@ -117,25 +129,28 @@ namespace TacticalFPS
                 if (tag != null) surf = tag.MaterialType;
             }
 
-            AudioClip clip = null;
-            float pitch = Random.Range(0.92f, 1.08f);
+            AudioClip clip;
+            float pitch = Random.Range(0.90f, 1.08f);
+            bool hasStoneWav = stoneFootstepClips != null && stoneFootstepClips.Length > 0;
+            AudioClip stoneWav = hasStoneWav ? stoneFootstepClips[Random.Range(0, stoneFootstepClips.Length)] : _fallbackStoneStepClip;
+
             switch (surf)
             {
                 case SurfaceMaterial.Metal:
-                    clip = _metalStepClip;
+                    clip = stoneWav;
+                    PlayAt(_metalStepClip, position, isSprint ? 0.30f : 0.20f, pitch * 1.15f, maxDist: 16f);
                     break;
                 case SurfaceMaterial.Wood:
                 case SurfaceMaterial.Drywall:
-                    clip = _woodStepClip;
+                    clip = stoneWav;
+                    PlayAt(_woodStepClip, position, isSprint ? 0.34f : 0.22f, pitch * 0.88f, maxDist: 16f);
                     break;
                 case SurfaceMaterial.Gravel:
-                    clip = _gravelStepClip;
+                    clip = stoneWav;
+                    PlayAt(_gravelStepClip, position, isSprint ? 0.36f : 0.24f, pitch, maxDist: 16f);
                     break;
                 default:
-                    if (stoneFootstepClips != null && stoneFootstepClips.Length > 0)
-                        clip = stoneFootstepClips[Random.Range(0, stoneFootstepClips.Length)];
-                    else
-                        clip = _fallbackStoneStepClip;
+                    clip = stoneWav;
                     break;
             }
 
@@ -144,12 +159,12 @@ namespace TacticalFPS
 
         public void PlayReload(Vector3 position)
         {
-            PlayAt(reloadClip != null ? reloadClip : _fallbackReloadClip, position, 0.65f, 1f, maxDist: 12f);
+            PlayAt(reloadClip != null ? reloadClip : _fallbackReloadClip, position, 0.72f, 1f, maxDist: 12f);
         }
 
         public void PlayBulletImpact(Vector3 position)
         {
-            PlayAt(impactClip != null ? impactClip : _fallbackImpactClip, position, 0.55f, Random.Range(0.9f, 1.1f), maxDist: 24f);
+            PlayAt(impactClip != null ? impactClip : _fallbackImpactClip, position, 0.58f, Random.Range(0.88f, 1.12f), maxDist: 26f);
         }
 
         private void PlayAt(AudioClip clip, Vector3 pos, float volume, float pitch, float maxDist)
@@ -165,22 +180,20 @@ namespace TacticalFPS
             src.Play();
         }
 
-        private static AudioClip CreateNoiseBurstClip(string name, float duration, float decay, float lowpassAlpha)
+        private static AudioClip CreateBallisticThumpClip(string name, float duration, float startHz, float endHz, float gain)
         {
-            const int sampleRate = 22050;
-            int samples = Mathf.Max(256, Mathf.RoundToInt(duration * sampleRate));
+            const int sampleRate = 44100;
+            int samples = Mathf.Max(512, Mathf.RoundToInt(duration * sampleRate));
             float[] data = new float[samples];
-            float prev = 0f;
-            uint seed = 0x9E3779B9u;
+            float phase = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                seed = seed * 1664525u + 1013904223u;
-                float white = ((seed & 0xFFFF) / 32768f) - 1f;
-                prev = Mathf.Lerp(prev, white, lowpassAlpha);
-                float env = Mathf.Exp(-t * decay);
-                data[i] = Mathf.Clamp(prev * env * 1.4f, -1f, 1f);
+                float freq = Mathf.Lerp(endHz, startHz, Mathf.Exp(-t * 38f));
+                phase += freq * Mathf.PI * 2f / sampleRate;
+                float env = Mathf.Min(1f, t / 0.002f) * Mathf.Exp(-t * 24f);
+                data[i] = Mathf.Clamp(Mathf.Sin(phase) * env * gain, -1f, 1f);
             }
 
             var clip = AudioClip.Create(name, samples, 1, sampleRate, false);
@@ -188,11 +201,57 @@ namespace TacticalFPS
             return clip;
         }
 
-        private static AudioClip CreateStepClip(string name, float duration, float resonanceHz, float metallicMix)
+        private static AudioClip CreateGunshotBodyClip(string name, float duration, float punchHz, float decay, float brightness, float slapGain)
         {
-            const int sampleRate = 22050;
-            int samples = Mathf.Max(256, Mathf.RoundToInt(duration * sampleRate));
+            const int sampleRate = 44100;
+            int samples = Mathf.Max(512, Mathf.RoundToInt(duration * sampleRate));
             float[] data = new float[samples];
+            float lp1 = 0f;
+            float lp2 = 0f;
+            float phase = 0f;
+            uint seed = 0x9E3779B9u;
+            int slapOffset = Mathf.RoundToInt(0.048f * sampleRate);
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                seed = seed * 1664525u + 1013904223u;
+                float white = ((seed & 0xFFFF) / 32768f) - 1f;
+
+                // Two-pole smoothed blast noise (warm low-mid body without harsh static hiss)
+                float alpha = Mathf.Lerp(0.06f, brightness, Mathf.Exp(-t * 34f));
+                lp1 = Mathf.Lerp(lp1, white, alpha);
+                lp2 = Mathf.Lerp(lp2, lp1, alpha * 0.85f);
+
+                // Fast downward pressure punch
+                float freq = Mathf.Lerp(40f, punchHz, Mathf.Exp(-t * 42f));
+                phase += freq * Mathf.PI * 2f / sampleRate;
+                float punch = Mathf.Sin(phase) * Mathf.Exp(-t * 28f) * 0.55f;
+
+                float attack = Mathf.Min(1f, t / 0.0015f);
+                float env = attack * Mathf.Exp(-t * decay);
+                float body = Mathf.Clamp((lp2 * 1.9f + punch) * env, -1f, 1f);
+                data[i] = body;
+            }
+
+            if (slapGain > 0.001f && slapOffset < samples)
+            {
+                for (int i = slapOffset; i < samples; i++)
+                    data[i] = Mathf.Clamp(data[i] + data[i - slapOffset] * slapGain, -1f, 1f);
+            }
+
+            var clip = AudioClip.Create(name, samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateFootstepCrunchClip(string name, float duration, float thudHz, float brightness)
+        {
+            const int sampleRate = 44100;
+            int samples = Mathf.Max(512, Mathf.RoundToInt(duration * sampleRate));
+            float[] data = new float[samples];
+            float lp = 0f;
+            float phase = 0f;
             uint seed = 0x517CC1B7u;
 
             for (int i = 0; i < samples; i++)
@@ -200,9 +259,40 @@ namespace TacticalFPS
                 float t = (float)i / sampleRate;
                 seed = seed * 1664525u + 1013904223u;
                 float noise = ((seed & 0xFFFF) / 32768f) - 1f;
-                float tone = Mathf.Sin(t * resonanceHz * Mathf.PI * 2f);
-                float env = Mathf.Exp(-t * 36f);
-                data[i] = Mathf.Clamp((noise * (1f - metallicMix) + tone * metallicMix) * env, -1f, 1f);
+                lp = Mathf.Lerp(lp, noise, brightness);
+
+                phase += thudHz * Mathf.Exp(-t * 14f) * Mathf.PI * 2f / sampleRate;
+                float heel = Mathf.Sin(phase) * Mathf.Exp(-t * 45f) * 0.5f;
+                float grit = lp * Mathf.Exp(-t * 50f) * 0.65f;
+                float attack = Mathf.Min(1f, t / 0.003f);
+                data[i] = Mathf.Clamp((heel + grit) * attack, -1f, 1f);
+            }
+
+            var clip = AudioClip.Create(name, samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateMechanicalReloadClip(string name)
+        {
+            const int sampleRate = 44100;
+            float duration = 0.34f;
+            int samples = Mathf.RoundToInt(duration * sampleRate);
+            float[] data = new float[samples];
+            float lp = 0f;
+            uint seed = 0x7A91E3C5u;
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                seed = seed * 1664525u + 1013904223u;
+                float n = ((seed & 0xFFFF) / 32768f) - 1f;
+                lp = Mathf.Lerp(lp, n, 0.35f);
+
+                // Two crisp mechanical bolt/mag clacks (t=0.02s and t=0.19s)
+                float c1 = t >= 0.01f ? Mathf.Exp(-(t - 0.01f) * 85f) : 0f;
+                float c2 = t >= 0.18f ? Mathf.Exp(-(t - 0.18f) * 75f) : 0f;
+                data[i] = Mathf.Clamp(lp * (c1 * 0.85f + c2 * 1.1f), -1f, 1f);
             }
 
             var clip = AudioClip.Create(name, samples, 1, sampleRate, false);

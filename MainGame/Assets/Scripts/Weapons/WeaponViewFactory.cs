@@ -104,6 +104,10 @@ namespace TacticalFPS
         private static void FitExternalWeaponMesh(GameObject inst, WeaponConfig cfg)
         {
             if (inst == null || cfg == null) return;
+            // Prefabs baked with an "AlignedPivot" child are already upright (+Y), forward (+Z), centered, and scaled in local space.
+            if (inst.transform.Find("AlignedPivot") != null)
+                return;
+
             var renderers = inst.GetComponentsInChildren<Renderer>(true);
             if (renderers == null || renderers.Length == 0) return;
 
@@ -114,14 +118,13 @@ namespace TacticalFPS
             Vector3 size = b.size;
             if (size.sqrMagnitude < 1e-6f) return;
 
-            // Orient longest horizontal axis along +Z
             if (size.x > size.z * 1.15f)
             {
                 inst.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
                 size = new Vector3(size.z, size.y, size.x);
             }
 
-            float targetLen = Mathf.Max(0.22f, cfg.receiverLength + cfg.barrelLength * 0.9f);
+            float targetLen = Mathf.Max(0.24f, cfg.receiverLength + cfg.barrelLength * 0.85f);
             float scale = Mathf.Clamp(targetLen / Mathf.Max(0.05f, size.z), 0.01f, 50f);
             inst.transform.localScale *= scale;
         }

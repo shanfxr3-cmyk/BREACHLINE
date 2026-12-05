@@ -75,6 +75,7 @@ namespace TacticalFPS
                 FPSInputHub.Instance.OnFirePressed += HandleFirePressed;
                 FPSInputHub.Instance.OnReloadPressed += HandleReloadPressed;
                 FPSInputHub.Instance.OnSwapWeaponPressed += CycleWeapon;
+                FPSInputHub.Instance.OnSelectWeaponIndex += EquipIndex;
                 FPSInputHub.Instance.OnToggleSuppressorPressed += ToggleSuppressor;
             }
         }
@@ -92,6 +93,7 @@ namespace TacticalFPS
                 FPSInputHub.Instance.OnFirePressed -= HandleFirePressed;
                 FPSInputHub.Instance.OnReloadPressed -= HandleReloadPressed;
                 FPSInputHub.Instance.OnSwapWeaponPressed -= CycleWeapon;
+                FPSInputHub.Instance.OnSelectWeaponIndex -= EquipIndex;
                 FPSInputHub.Instance.OnToggleSuppressorPressed -= ToggleSuppressor;
             }
         }
@@ -189,6 +191,7 @@ namespace TacticalFPS
             _states[_equippedIndex].Suppressed = !_states[_equippedIndex].Suppressed;
             if (_states[_equippedIndex].View.SuppressorObject != null)
                 _states[_equippedIndex].View.SuppressorObject.SetActive(_states[_equippedIndex].Suppressed);
+            TacticalHapticsManager.Instance?.TriggerSuppressorClick();
             PushHUD();
         }
 
@@ -278,6 +281,7 @@ namespace TacticalFPS
 
             Vector3 soundPos = state.View.MuzzlePoint != null ? state.View.MuzzlePoint.position : transform.position;
             audioManager?.PlayGunshot(soundPos, cfg.category, state.Suppressed);
+            TacticalHapticsManager.Instance?.TriggerWeaponFire(cfg.category, state.Suppressed, cfg.rpm);
 
             float noiseRadius = state.Suppressed ? cfg.suppressedNoiseRadius : cfg.unsuppressedNoiseRadius;
             AINoiseSystem.EmitNoise(soundPos, noiseRadius, fpsController != null ? fpsController.gameObject : gameObject);
@@ -337,6 +341,7 @@ namespace TacticalFPS
                 if (hitZone != null && hitZone.ForwardDamage(remainingDamage, hit.point, hit.normal, dir, attacker))
                 {
                     FPSTouchHUD.Instance?.ShowHitMarker();
+                    TacticalHapticsManager.Instance?.TriggerHitConfirm(hitZone.ZoneType == HitZoneType.Head);
                     MissionManager.Instance?.RegisterHit(hitZone.ZoneType == HitZoneType.Head);
                     break;
                 }
@@ -346,6 +351,7 @@ namespace TacticalFPS
                 {
                     directDamageable.ApplyDamage(remainingDamage, hit.point, hit.normal, dir, HitZoneType.Torso, attacker);
                     FPSTouchHUD.Instance?.ShowHitMarker();
+                    TacticalHapticsManager.Instance?.TriggerHitConfirm(false);
                     MissionManager.Instance?.RegisterHit(false);
                     break;
                 }
@@ -451,6 +457,7 @@ namespace TacticalFPS
             WeaponConfig cfg = CurrentConfig;
             int reloadingIndex = _equippedIndex;
             audioManager?.PlayReload(transform.position);
+            TacticalHapticsManager.Instance?.TriggerReloadBeat();
             yield return new WaitForSeconds(cfg != null ? cfg.reloadDuration : 1.3f);
 
             if (_states != null && reloadingIndex >= 0 && reloadingIndex < _states.Length && cfg != null)
@@ -472,7 +479,7 @@ namespace TacticalFPS
             WeaponConfig cfg = CurrentConfig;
             if (cfg == null || _states == null) return;
             var s = _states[_equippedIndex];
-            FPSTouchHUD.Instance?.UpdateWeaponReadout(cfg.displayName, s.Mag, s.Reserve, s.Suppressed, _isReloading);
+            FPSTouchHUD.Instance?.UpdateWeaponReadout(cfg.displayName, s.Mag, s.Reserve, s.Suppressed, _isReloading, cfg.category);
         }
     }
 }

@@ -9,8 +9,11 @@ using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 namespace TacticalFPS
 {
     /// <summary>
-    /// Mobile tactical FPS translucent glassmorphic HUD with independent multi-touch:
-    /// left thumbstick + right swipe look + fire/ADS/lean buttons all work simultaneously.
+    /// Modern frosted-glassmorphic HUD matching the 20:9 tactical reference layout:
+    /// - Multi-touch independent stick + swipe look + thumb combat arc
+    /// - 1px icy-steel hairline borders, weapon vector silhouettes, bullet/scope/reload/crouch/sprint icons
+    /// - Adaptive Input Auto-Detection: 0.25s fade-out of touch controls when KBM/Gamepad active,
+    ///   0.35s fade-back on disconnect or 3.0s idle + touch, plus contextual [RT]/[R-Click] prompts.
     /// </summary>
     public class FPSTouchHUD : MonoBehaviour
     {
@@ -19,15 +22,30 @@ namespace TacticalFPS
         [SerializeField] private WeaponController weaponController;
         [SerializeField] private BodycamRigEffect bodycamEffect;
 
-        private Text _weaponText;
+        private Text _weaponNameText;
+        private Text _weaponAmmoText;
+        private Image _weaponSilhouette;
         private Text _objectiveText;
         private Text _promptText;
+        private GameObject _promptPill;
+        private Text _interactKeyPrompt;
+        private Text _reloadKeyPrompt;
         private Image _crosshairReticle;
         private float _hitmarkerTimer;
+
         private Slider _bodycamSlider;
+        private Image _sliderFillImg;
         private Text _bodycamSliderLabel;
 
-        // Direct multi-touch state (independent per-finger IDs so walk + look + fire never block each other)
+        // Dynamic HUD visibility groups
+        private CanvasGroup _touchControlsGroup;
+        private CanvasGroup _physicalPromptsGroup;
+        private GameObject _hardwareChip;
+        private Text _hardwareChipText;
+        private Text _activeInputModeText;
+        private Text _activeActionHintsText;
+
+        // Direct per-finger multi-touch state
         private RectTransform _stickBgRt;
         private RectTransform _stickKnobRt;
         private const float StickRange = 72f;
@@ -47,10 +65,27 @@ namespace TacticalFPS
         {
             if (weaponController == null) weaponController = FindFirstObjectByType<WeaponController>();
             if (bodycamEffect == null) bodycamEffect = FindFirstObjectByType<BodycamRigEffect>();
+
             if (_bodycamSlider != null && bodycamEffect != null)
             {
                 _bodycamSlider.SetValueWithoutNotify(bodycamEffect.Intensity);
-                UpdateSliderLabel(bodycamEffect.Intensity);
+                UpdateSliderVisual(bodycamEffect.Intensity);
+            }
+
+            if (FPSInputHub.Instance != null)
+            {
+                FPSInputHub.Instance.OnInputModeChanged += HandleInputStateChanged;
+                FPSInputHub.Instance.OnHardwareTopologyChanged += RefreshAdaptivePrompts;
+            }
+            RefreshAdaptivePrompts();
+        }
+
+        private void OnDestroy()
+        {
+            if (FPSInputHub.Instance != null)
+            {
+                FPSInputHub.Instance.OnInputModeChanged -= HandleInputStateChanged;
+                FPSInputHub.Instance.OnHardwareTopologyChanged -= RefreshAdaptivePrompts;
             }
         }
 
@@ -58,15 +93,90 @@ namespace TacticalFPS
         private void OnApplicationFocus(bool hasFocus) { if (!hasFocus) ResetMultiTouch(); }
         private void OnApplicationPause(bool paused) { if (paused) ResetMultiTouch(); }
 
+        private void HandleInputStateChanged(ActiveInputMode _) => RefreshAdaptivePrompts();
+
         private void Update()
         {
             ProcessMultiTouch();
+            UpdateDynamicVisibility();
 
             if (_hitmarkerTimer > 0f)
             {
                 _hitmarkerTimer -= Time.deltaTime;
                 if (_crosshairReticle != null)
-                    _crosshairReticle.color = _hitmarkerTimer > 0f ? new Color(1f, 0.32f, 0.22f, 0.95f) : new Color(1f, 1f, 1f, 0.58f);
+                    _crosshairReticle.color = _hitmarkerTimer > 0f ? new Color(1f, 0.32f, 0.22f, 0.96f) : new Color(1f, 1f, 1f, 0.65f);
+            }
+        }
+
+        private void UpdateDynamicVisibility()
+        {
+            if (_touchControlsGroup == null) return;
+            ActiveInputMode mode = FPSInputHub.Instance != null ? FPSInputHub.Instance.CurrentMode : ActiveInputMode.Touch;
+            bool showTouch = mode == ActiveInputMode.Touch;
+
+            float targetAlpha = showTouch ? 1f : 0f;
+            float fadeRate = showTouch ? (1f / 0.35f) : (1f / 0.25f);
+            _touchControlsGroup.alpha = Mathf.MoveTowards(_touchControlsGroup.alpha, targetAlpha, fadeRate * Time.unscaledDeltaTime);
+
+            bool touchInteractive = _touchControlsGroup.alpha > 0.15f && showTouch;
+            _touchControlsGroup.interactable = touchInteractive;
+            _touchControlsGroup.blocksRaycasts = touchInteractive;
+
+            if (_physicalPromptsGroup != null)
+                _physicalPromptsGroup.alpha = 1f - _touchControlsGroup.alpha;
+        }
+
+        private void RefreshAdaptivePrompts()
+        {
+            var hub = FPSInputHub.Instance;
+            if (hub == null) return;
+
+            bool physical = hub.CurrentMode != ActiveInputMode.Touch;
+            if (_hardwareChip != null)
+                _hardwareChip.SetActive(hub.HasKeyboardMouseConnected || hub.HasControllerConnected);
+            if (_hardwareChipText != null)
+                _hardwareChipText.text = $"{hub.ActiveTransportBadge}  •  ACTIVE";
+
+            if (_activeInputModeText != null)
+            {
+                if (hub.CurrentMode == ActiveInputMode.KeyboardMouse)
+                    _activeInputModeText.text = "INPUT: KBM DETECTED (ACTIVE)";
+                else if (hub.CurrentMode == ActiveInputMode.Gamepad)
+                    _activeInputModeText.text = $"INPUT: CONTROLLER ({FormatProto(hub.ActiveProtocol)}) ACTIVE";
+                else
+                    _activeInputModeText.text = "INPUT: MOBILE TOUCH";
+            }
+
+            if (_activeActionHintsText != null)
+            {
+                string fireTag = hub.GetPromptTag("fire");
+                string adsTag = hub.GetPromptTag("ads");
+                _activeActionHintsText.text = physical ? $"{fireTag}   •   {adsTag}" : string.Empty;
+            }
+
+            if (_reloadKeyPrompt != null)
+            {
+                _reloadKeyPrompt.gameObject.SetActive(physical);
+                if (physical) _reloadKeyPrompt.text = hub.GetPromptTag("reload");
+            }
+
+            if (_interactKeyPrompt != null)
+            {
+                bool showPromptTag = physical && _promptPill != null && _promptPill.activeSelf;
+                _interactKeyPrompt.gameObject.SetActive(showPromptTag);
+                if (physical) _interactKeyPrompt.text = hub.GetPromptTag("interact");
+            }
+        }
+
+        private static string FormatProto(ControllerProtocol p)
+        {
+            switch (p)
+            {
+                case ControllerProtocol.XInputXbox: return "XINPUT / XBOX";
+                case ControllerProtocol.PlayStationDualSense: return "DUALSENSE";
+                case ControllerProtocol.PlayStationDualShock: return "DUALSHOCK";
+                case ControllerProtocol.NintendoSwitch: return "SWITCH";
+                default: return "DINPUT / HID";
             }
         }
 
@@ -84,6 +194,13 @@ namespace TacticalFPS
                 var touch = touches[i];
                 TouchPhase phase = touch.phase.ReadValue();
                 if (phase == TouchPhase.None) continue;
+
+                if (phase == TouchPhase.Began)
+                    FPSInputHub.Instance?.NotifyTouchActivity();
+
+                // While touch controls are hidden in KBM/Gamepad mode, don't drive virtual stick/look
+                if (_touchControlsGroup != null && _touchControlsGroup.alpha < 0.15f)
+                    continue;
 
                 int id = touch.touchId.ReadValue();
                 Vector2 pos = touch.position.ReadValue();
@@ -114,9 +231,7 @@ namespace TacticalFPS
                 if (id == _moveTouchId)
                 {
                     if (phase == TouchPhase.Ended || phase == TouchPhase.Canceled)
-                    {
                         ResetStickOnly();
-                    }
                     else
                     {
                         seenMove = true;
@@ -126,9 +241,7 @@ namespace TacticalFPS
                 else if (id == _lookTouchId)
                 {
                     if (phase == TouchPhase.Ended || phase == TouchPhase.Canceled)
-                    {
                         _lookTouchId = -1;
-                    }
                     else
                     {
                         seenLook = true;
@@ -140,20 +253,15 @@ namespace TacticalFPS
                 }
             }
 
-            if (_moveTouchId != -1 && !seenMove)
-                ResetStickOnly();
-            if (_lookTouchId != -1 && !seenLook)
-                _lookTouchId = -1;
+            if (_moveTouchId != -1 && !seenMove) ResetStickOnly();
+            if (_lookTouchId != -1 && !seenLook) _lookTouchId = -1;
         }
 
         private bool IsOverInteractiveUI(Vector2 screenPos)
         {
             EventSystem es = EventSystem.current;
             if (es == null) return false;
-
-            if (_uiRayData == null)
-                _uiRayData = new PointerEventData(es);
-
+            if (_uiRayData == null) _uiRayData = new PointerEventData(es);
             _uiRayData.position = screenPos;
             _uiRayHits.Clear();
             es.RaycastAll(_uiRayData, _uiRayHits);
@@ -199,13 +307,19 @@ namespace TacticalFPS
 
         public void ShowHitMarker() => _hitmarkerTimer = 0.12f;
 
-        public void UpdateWeaponReadout(string weaponName, int mag, int reserve, bool suppressed, bool reloading)
+        public void UpdateWeaponReadout(string weaponName, int mag, int reserve, bool suppressed, bool reloading, WeaponCategory category = WeaponCategory.Sidearm)
         {
-            if (_weaponText == null) return;
-            string suppTag = suppressed ? " [SUPP]" : "";
-            _weaponText.text = reloading
-                ? $"{weaponName}{suppTag}  •  RELOAD"
-                : $"{weaponName}{suppTag}  •  {mag:00} / {reserve:000}";
+            if (_weaponSilhouette != null)
+                _weaponSilhouette.sprite = ProceduralUISprites.GetWeaponSilhouette(category);
+
+            if (_weaponNameText != null)
+            {
+                string suppTag = suppressed ? "  <color=#5CE1E6>[SUPP]</color>" : "";
+                _weaponNameText.text = $"{weaponName}{suppTag}";
+            }
+
+            if (_weaponAmmoText != null)
+                _weaponAmmoText.text = reloading ? "RLD" : $"{mag:00} / {reserve:000}";
         }
 
         public void UpdateObjectiveText(string text)
@@ -215,11 +329,12 @@ namespace TacticalFPS
 
         public void SetInteractPrompt(string text)
         {
-            if (_promptText != null && _promptText.transform.parent != null)
+            if (_promptPill != null && _promptText != null)
             {
                 bool visible = !string.IsNullOrEmpty(text);
-                _promptText.transform.parent.gameObject.SetActive(visible);
+                _promptPill.SetActive(visible);
                 _promptText.text = text;
+                RefreshAdaptivePrompts();
             }
         }
 
@@ -250,7 +365,7 @@ namespace TacticalFPS
             lzRt.offsetMax = Vector2.zero;
             lookZoneGo.GetComponent<Image>().color = Color.clear;
 
-            // Subtle smooth anti-aliased reticle
+            // ALWAYS-VISIBLE LAYER (Reticle, Objectives, Hardware Bridge Chip, Weapon Card, Interactive Prompt)
             var retGo = new GameObject("CenterReticle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             retGo.transform.SetParent(canvasGo.transform, false);
             var retRt = retGo.GetComponent<RectTransform>();
@@ -259,67 +374,168 @@ namespace TacticalFPS
             retRt.sizeDelta = new Vector2(36f, 36f);
             _crosshairReticle = retGo.GetComponent<Image>();
             _crosshairReticle.sprite = ProceduralUISprites.CrosshairReticle;
-            _crosshairReticle.color = new Color(1f, 1f, 1f, 0.58f);
+            _crosshairReticle.color = new Color(1f, 1f, 1f, 0.65f);
             _crosshairReticle.raycastTarget = false;
 
-            // Floating translucent glassmorphic virtual stick
-            CreateVirtualStick(canvasGo.transform, new Vector2(190f, 200f));
+            // Top-Center Hardware Bridge Status Chip (USB-C OTG / BT / Wireless)
+            _hardwareChip = CreateGlassCard(canvasGo.transform, "HardwareChip", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -2f), new Vector2(360f, 20f), new Color(0.05f, 0.08f, 0.12f, 0.42f), new Color(0.36f, 0.88f, 0.90f, 0.34f), pill: true);
+            _hardwareChipText = CreateLabel(_hardwareChip.transform, "ChipText", font, 12, TextAnchor.MiddleCenter, new Color(0.74f, 0.95f, 0.96f, 0.96f));
+            StretchFull(_hardwareChipText.rectTransform, 10f, 0f);
+            _hardwareChip.SetActive(false);
 
-            // Top-center translucent glass objective pill (clears left PerfOverlay & right WeaponReadout)
-            var objPill = CreateGlassCard(canvasGo.transform, "ObjectivePill", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -12f), new Vector2(680f, 40f), new Color(0.05f, 0.08f, 0.12f, 0.36f));
-            _objectiveText = CreateLabel(objPill.transform, "ObjectiveText", font, 17, TextAnchor.MiddleCenter, new Color(0.92f, 0.96f, 1f, 0.94f));
-            StretchFull(_objectiveText.rectTransform, 14f, 4f);
+            // Top-Center Frosted Objective Pill
+            var objPill = CreateGlassCard(canvasGo.transform, "ObjectivePill", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -24f), new Vector2(650f, 38f), new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.25f), pill: true);
+            _objectiveText = CreateLabel(objPill.transform, "ObjectiveText", font, 16, TextAnchor.MiddleCenter, new Color(0.95f, 0.97f, 1f, 0.96f));
+            StretchFull(_objectiveText.rectTransform, 16f, 2f);
 
-            // Center-lower glass prompt pill
-            var promptPill = CreateGlassCard(canvasGo.transform, "PromptPill", new Vector2(0.5f, 0.34f), new Vector2(0.5f, 0.34f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560f, 46f), new Color(0.07f, 0.09f, 0.13f, 0.44f));
-            _promptText = CreateLabel(promptPill.transform, "InteractPrompt", font, 20, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.34f, 1f));
-            StretchFull(_promptText.rectTransform, 16f, 4f);
-            promptPill.SetActive(false);
+            // Lower-Center Amber-Rimmed Interact Capsule
+            _promptPill = CreateGlassCard(canvasGo.transform, "PromptPill", new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(490f, 44f), new Color(0.14f, 0.10f, 0.05f, 0.48f), new Color(0.96f, 0.72f, 0.25f, 0.72f), pill: true);
+            _promptText = CreateLabel(_promptPill.transform, "InteractPrompt", font, 18, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.42f, 1f));
+            StretchFull(_promptText.rectTransform, 18f, 4f);
+            _promptPill.SetActive(false);
 
-            // Top-right glass weapon readout pill
-            var wepPill = CreateGlassCard(canvasGo.transform, "WeaponPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-18f, -12f), new Vector2(400f, 42f), new Color(0.05f, 0.08f, 0.12f, 0.38f));
-            _weaponText = CreateLabel(wepPill.transform, "WeaponReadout", font, 20, TextAnchor.MiddleCenter, Color.white);
-            StretchFull(_weaponText.rectTransform, 14f, 4f);
+            _interactKeyPrompt = CreateLabel(canvasGo.transform, "InteractKeyPrompt", font, 14, TextAnchor.MiddleCenter, new Color(0.85f, 0.94f, 1f, 0.92f));
+            var ikRt = _interactKeyPrompt.rectTransform;
+            ikRt.anchorMin = new Vector2(0.5f, 0.28f);
+            ikRt.anchorMax = new Vector2(0.5f, 0.28f);
+            ikRt.sizeDelta = new Vector2(260f, 24f);
+            _interactKeyPrompt.gameObject.SetActive(false);
 
-            // Bodycam intensity glass slider pill (top-right below weapon pill)
-            CreateBodycamSlider(canvasGo.transform, font, new Vector2(-18f, -62f));
+            // Top-Right Frosted Weapon Card with Silhouette + Ammo Readout
+            var wepCard = CreateGlassCard(canvasGo.transform, "WeaponCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-36f, -18f), new Vector2(340f, 92f), new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.25f), pill: false);
 
-            // Smooth circular translucent action controls (right cluster + left sprint/lean)
-            CreateCircleButton(canvasGo.transform, "Btn_Fire", font, "FIRE", new Vector2(1f, 0f), new Vector2(-150f, 165f), 144f, new Color(0.76f, 0.18f, 0.15f, 0.40f),
-                down => FPSInputHub.Instance?.SetFire(down), toggle: false, withHaloRing: true);
+            var silGo = new GameObject("Silhouette", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            silGo.transform.SetParent(wepCard.transform, false);
+            var silRt = silGo.GetComponent<RectTransform>();
+            silRt.anchorMin = new Vector2(0.5f, 1f);
+            silRt.anchorMax = new Vector2(0.5f, 1f);
+            silRt.pivot = new Vector2(0.5f, 1f);
+            silRt.anchoredPosition = new Vector2(0f, -6f);
+            silRt.sizeDelta = new Vector2(160f, 46f);
+            _weaponSilhouette = silGo.GetComponent<Image>();
+            _weaponSilhouette.sprite = ProceduralUISprites.GetWeaponSilhouette(WeaponCategory.Sidearm);
+            _weaponSilhouette.color = new Color(0.88f, 0.93f, 0.98f, 0.88f);
+            _weaponSilhouette.preserveAspect = true;
+            _weaponSilhouette.raycastTarget = false;
 
-            CreateCircleButton(canvasGo.transform, "Btn_ADS", font, "ADS", new Vector2(1f, 0f), new Vector2(-315f, 255f), 110f, new Color(0.07f, 0.10f, 0.15f, 0.34f),
-                toggled => FPSInputHub.Instance?.SetAim(toggled), toggle: true);
+            _weaponNameText = CreateLabel(wepCard.transform, "WeaponName", font, 16, TextAnchor.MiddleLeft, new Color(0.95f, 0.97f, 1f, 0.96f));
+            _weaponNameText.supportRichText = true;
+            var wnRt = _weaponNameText.rectTransform;
+            wnRt.anchorMin = new Vector2(0f, 0f); wnRt.anchorMax = new Vector2(0.62f, 0.40f);
+            wnRt.offsetMin = new Vector2(14f, 4f); wnRt.offsetMax = Vector2.zero;
 
-            CreateCircleButton(canvasGo.transform, "Btn_Reload", font, "RLD", new Vector2(1f, 0f), new Vector2(-145f, 330f), 94f, new Color(0.07f, 0.10f, 0.15f, 0.34f),
-                down => { if (down) FPSInputHub.Instance?.TriggerReload(); }, toggle: false);
+            _weaponAmmoText = CreateLabel(wepCard.transform, "WeaponAmmo", font, 20, TextAnchor.MiddleRight, Color.white);
+            var waRt = _weaponAmmoText.rectTransform;
+            waRt.anchorMin = new Vector2(0.58f, 0f); waRt.anchorMax = new Vector2(1f, 0.40f);
+            waRt.offsetMin = Vector2.zero; waRt.offsetMax = new Vector2(-14f, -4f);
 
-            CreateCircleButton(canvasGo.transform, "Btn_Crouch", font, "CRCH", new Vector2(1f, 0f), new Vector2(-315f, 122f), 98f, new Color(0.07f, 0.10f, 0.15f, 0.34f),
-                toggled => FPSInputHub.Instance?.SetCrouch(toggled), toggle: true);
+            _reloadKeyPrompt = CreateLabel(wepCard.transform, "ReloadKeyPrompt", font, 12, TextAnchor.MiddleRight, new Color(0.70f, 0.92f, 0.98f, 0.92f));
+            var rpRt = _reloadKeyPrompt.rectTransform;
+            rpRt.anchorMin = new Vector2(0f, 1f); rpRt.anchorMax = new Vector2(1f, 1f);
+            rpRt.pivot = new Vector2(1f, 1f);
+            rpRt.anchoredPosition = new Vector2(-10f, -4f);
+            rpRt.sizeDelta = new Vector2(-20f, 20f);
+            _reloadKeyPrompt.gameObject.SetActive(false);
 
-            CreateCircleButton(canvasGo.transform, "Btn_Sprint", font, "SPRNT", new Vector2(0f, 0f), new Vector2(360f, 185f), 98f, new Color(0.07f, 0.10f, 0.15f, 0.34f),
+            // TOUCH-EXCLUSIVE CONTROLS GROUP (Fades out smoothly over 0.25s when Controller or KBM active)
+            var touchGroupGo = new GameObject("TouchControlsGroup", typeof(RectTransform), typeof(CanvasGroup));
+            touchGroupGo.transform.SetParent(canvasGo.transform, false);
+            var tgRt = touchGroupGo.GetComponent<RectTransform>();
+            StretchFull(tgRt, 0f, 0f);
+            _touchControlsGroup = touchGroupGo.GetComponent<CanvasGroup>();
+
+            CreateBodycamSlider(touchGroupGo.transform, font, new Vector2(-36f, -118f));
+            CreatePillButton(touchGroupGo.transform, "Btn_Gyro", font, "GYRO", ProceduralUISprites.IconGyro,
+                new Vector2(1f, 1f), new Vector2(-92f, -178f), new Vector2(112f, 34f),
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.26f),
+                _ => FPSInputHub.Instance?.ToggleGyro(), toggle: true);
+
+            // Bottom-Left: Joystick Dial + N/W/E/S + Sprint + Lean L/R
+            CreateVirtualStick(touchGroupGo.transform, font, new Vector2(195f, 210f));
+
+            CreateCircleButton(touchGroupGo.transform, "Btn_Sprint", font, "SPRNT", ProceduralUISprites.IconSprint,
+                new Vector2(0f, 0f), new Vector2(362f, 185f), 94f,
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
                 toggled => FPSInputHub.Instance?.SetSprint(toggled), toggle: true);
 
-            CreatePillButton(canvasGo.transform, "Btn_LeanL", font, "LEAN L", new Vector2(0f, 0f), new Vector2(118f, 365f), new Vector2(104f, 56f), new Color(0.07f, 0.10f, 0.15f, 0.34f),
+            CreatePillButton(touchGroupGo.transform, "Btn_LeanL", font, "L  LEAN L", null,
+                new Vector2(0f, 0f), new Vector2(124f, 368f), new Vector2(116f, 44f),
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
                 down => FPSInputHub.Instance?.SetLean(down ? -1f : 0f), toggle: false);
 
-            CreatePillButton(canvasGo.transform, "Btn_LeanR", font, "LEAN R", new Vector2(0f, 0f), new Vector2(236f, 365f), new Vector2(104f, 56f), new Color(0.07f, 0.10f, 0.15f, 0.34f),
+            CreatePillButton(touchGroupGo.transform, "Btn_LeanR", font, "R  LEAN R", null,
+                new Vector2(0f, 0f), new Vector2(254f, 368f), new Vector2(116f, 44f),
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
                 down => FPSInputHub.Instance?.SetLean(down ? 1f : 0f), toggle: false);
 
-            CreatePillButton(canvasGo.transform, "Btn_Swap", font, "SWAP", new Vector2(1f, 0f), new Vector2(-445f, 118f), new Vector2(104f, 56f), new Color(0.07f, 0.10f, 0.15f, 0.34f),
-                down => { if (down) FPSInputHub.Instance?.TriggerSwapWeapon(); }, toggle: false);
+            // Bottom-Right Ergonomic Combat Arc (exact Image 1 layout)
+            CreateCircleButton(touchGroupGo.transform, "Btn_Fire", font, "FIRE", ProceduralUISprites.IconBullet,
+                new Vector2(1f, 0f), new Vector2(-150f, 165f), 146f,
+                new Color(0.76f, 0.16f, 0.16f, 0.44f), new Color(0.98f, 0.32f, 0.30f, 0.86f),
+                down => FPSInputHub.Instance?.SetFire(down), toggle: false, withDoubleHalo: true);
 
-            CreatePillButton(canvasGo.transform, "Btn_Supp", font, "SUPP", new Vector2(1f, 0f), new Vector2(-445f, 190f), new Vector2(104f, 56f), new Color(0.07f, 0.10f, 0.15f, 0.34f),
-                down => { if (down) FPSInputHub.Instance?.TriggerSuppressor(); }, toggle: false);
+            CreateCircleButton(touchGroupGo.transform, "Btn_Reload", font, "RLD", ProceduralUISprites.IconReload,
+                new Vector2(1f, 0f), new Vector2(-145f, 336f), 94f,
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
+                down => { if (down) FPSInputHub.Instance?.TriggerReload(); }, toggle: false);
 
-            CreateCircleButton(canvasGo.transform, "Btn_Use", font, "USE", new Vector2(1f, 0f), new Vector2(-270f, 380f), 90f, new Color(0.16f, 0.44f, 0.24f, 0.42f),
+            CreateCircleButton(touchGroupGo.transform, "Btn_ADS", font, "ADS", ProceduralUISprites.IconScope,
+                new Vector2(1f, 0f), new Vector2(-285f, 290f), 104f,
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.32f),
+                toggled => FPSInputHub.Instance?.SetAim(toggled), toggle: true);
+
+            CreateCircleButton(touchGroupGo.transform, "Btn_Crouch", font, "CRCH", ProceduralUISprites.IconCrouch,
+                new Vector2(1f, 0f), new Vector2(-315f, 130f), 98f,
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
+                toggled => FPSInputHub.Instance?.SetCrouch(toggled), toggle: true);
+
+            CreateCircleButton(touchGroupGo.transform, "Btn_Use", font, "USE", null,
+                new Vector2(1f, 0f), new Vector2(-372f, 392f), 88f,
+                new Color(0.12f, 0.38f, 0.24f, 0.44f), new Color(0.35f, 0.88f, 0.56f, 0.56f),
                 down => { if (down) FPSInputHub.Instance?.TriggerInteract(); }, toggle: false);
 
-            CreatePillButton(canvasGo.transform, "Btn_Gyro", font, "GYRO", new Vector2(1f, 1f), new Vector2(-74f, -148f), new Vector2(112f, 40f), new Color(0.07f, 0.10f, 0.15f, 0.34f),
-                _ => FPSInputHub.Instance?.ToggleGyro(), toggle: true);
+            CreatePillButton(touchGroupGo.transform, "Btn_Supp", font, "SUPP", ProceduralUISprites.IconSuppressor,
+                new Vector2(1f, 0f), new Vector2(-455f, 128f), new Vector2(102f, 44f),
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
+                down => { if (down) FPSInputHub.Instance?.TriggerSuppressor(); }, toggle: false);
+
+            CreatePillButton(touchGroupGo.transform, "Btn_Swap", font, "SWAP", ProceduralUISprites.IconSwap,
+                new Vector2(1f, 0f), new Vector2(-455f, 186f), new Vector2(102f, 44f),
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
+                down => { if (down) FPSInputHub.Instance?.TriggerSwapWeapon(); }, toggle: false);
+
+            // CONTEXTUAL HARDWARE PROMPTS GROUP (Image 2 right-hand hints shown when KBM/Gamepad active)
+            var physGroupGo = new GameObject("PhysicalPromptsGroup", typeof(RectTransform), typeof(CanvasGroup));
+            physGroupGo.transform.SetParent(canvasGo.transform, false);
+            var pgRt = physGroupGo.GetComponent<RectTransform>();
+            StretchFull(pgRt, 0f, 0f);
+            _physicalPromptsGroup = physGroupGo.GetComponent<CanvasGroup>();
+            _physicalPromptsGroup.interactable = false;
+            _physicalPromptsGroup.blocksRaycasts = false;
+            _physicalPromptsGroup.alpha = 0f;
+
+            _activeInputModeText = CreateLabel(physGroupGo.transform, "ActiveInputMode", font, 16, TextAnchor.MiddleRight, new Color(0.45f, 0.94f, 0.68f, 0.96f));
+            var amRt = _activeInputModeText.rectTransform;
+            amRt.anchorMin = new Vector2(1f, 0.5f);
+            amRt.anchorMax = new Vector2(1f, 0.5f);
+            amRt.pivot = new Vector2(1f, 0.5f);
+            amRt.anchoredPosition = new Vector2(-36f, 20f);
+            amRt.sizeDelta = new Vector2(460f, 32f);
+
+            _activeActionHintsText = CreateLabel(physGroupGo.transform, "ActionHints", font, 15, TextAnchor.MiddleRight, new Color(0.90f, 0.95f, 1f, 0.92f));
+            var ahRt = _activeActionHintsText.rectTransform;
+            ahRt.anchorMin = new Vector2(1f, 0f);
+            ahRt.anchorMax = new Vector2(1f, 0f);
+            ahRt.pivot = new Vector2(1f, 0f);
+            ahRt.anchoredPosition = new Vector2(-36f, 44f);
+            ahRt.sizeDelta = new Vector2(360f, 34f);
         }
 
-        private static GameObject CreateGlassCard(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color color)
+        private static GameObject CreateGlassCard(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color fill, Color border, bool pill)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             go.transform.SetParent(parent, false);
@@ -330,10 +546,19 @@ namespace TacticalFPS
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
             var img = go.GetComponent<Image>();
-            img.sprite = ProceduralUISprites.RoundedPill;
+            img.sprite = pill ? ProceduralUISprites.RoundedPill : ProceduralUISprites.RoundedPanel;
             img.type = Image.Type.Sliced;
-            img.color = color;
+            img.color = fill;
             img.raycastTarget = false;
+
+            var rim = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            rim.transform.SetParent(go.transform, false);
+            StretchFull(rim.GetComponent<RectTransform>(), 0f, 0f);
+            var rimImg = rim.GetComponent<Image>();
+            rimImg.sprite = pill ? ProceduralUISprites.RoundedPillBorder : ProceduralUISprites.RoundedPanelBorder;
+            rimImg.type = Image.Type.Sliced;
+            rimImg.color = border;
+            rimImg.raycastTarget = false;
             return go;
         }
 
@@ -345,7 +570,7 @@ namespace TacticalFPS
             rt.offsetMax = new Vector2(-padX, -padY);
         }
 
-        private void CreateVirtualStick(Transform parent, Vector2 pos)
+        private void CreateVirtualStick(Transform parent, Font font, Vector2 pos)
         {
             var bg = new GameObject("LeftStick", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(FPSVirtualStick));
             bg.transform.SetParent(parent, false);
@@ -353,10 +578,16 @@ namespace TacticalFPS
             _stickBgRt.anchorMin = Vector2.zero;
             _stickBgRt.anchorMax = Vector2.zero;
             _stickBgRt.anchoredPosition = pos;
-            _stickBgRt.sizeDelta = new Vector2(214f, 214f);
+            _stickBgRt.sizeDelta = new Vector2(216f, 216f);
             var bgImg = bg.GetComponent<Image>();
-            bgImg.sprite = ProceduralUISprites.CircleRing;
-            bgImg.color = new Color(0.88f, 0.94f, 1f, 0.52f);
+            bgImg.sprite = ProceduralUISprites.JoystickDial;
+            bgImg.color = new Color(0.86f, 0.93f, 0.99f, 0.56f);
+
+            // N / S / W / E subtle dial markers matching Image 1
+            CreateCardinalLabel(bg.transform, font, "N", new Vector2(0f, 82f));
+            CreateCardinalLabel(bg.transform, font, "S", new Vector2(0f, -82f));
+            CreateCardinalLabel(bg.transform, font, "W", new Vector2(-82f, 0f));
+            CreateCardinalLabel(bg.transform, font, "E", new Vector2(82f, 0f));
 
             var knob = new GameObject("Knob", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             knob.transform.SetParent(bg.transform, false);
@@ -372,56 +603,73 @@ namespace TacticalFPS
             bg.GetComponent<FPSVirtualStick>().Init(_stickBgRt, _stickKnobRt, StickRange);
         }
 
+        private static void CreateCardinalLabel(Transform parent, Font font, string letter, Vector2 offset)
+        {
+            var txt = CreateLabel(parent, $"Dir_{letter}", font, 12, TextAnchor.MiddleCenter, new Color(0.85f, 0.92f, 0.98f, 0.55f));
+            txt.text = letter;
+            var rt = txt.rectTransform;
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = offset;
+            rt.sizeDelta = new Vector2(20f, 20f);
+        }
+
         private void CreateBodycamSlider(Transform parent, Font font, Vector2 pos)
         {
-            var container = CreateGlassCard(parent, "BodycamSliderBox", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), pos, new Vector2(310f, 52f), new Color(0.05f, 0.08f, 0.12f, 0.34f));
+            var container = CreateGlassCard(parent, "BodycamSliderBox", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                pos, new Vector2(340f, 44f), new Color(0.05f, 0.08f, 0.12f, 0.35f), new Color(0.84f, 0.92f, 0.98f, 0.25f), pill: true);
 
-            _bodycamSliderLabel = CreateLabel(container.transform, "CamLabel", font, 15, TextAnchor.MiddleLeft, new Color(0.88f, 0.93f, 0.98f, 0.92f));
+            _bodycamSliderLabel = CreateLabel(container.transform, "CamLabel", font, 14, TextAnchor.MiddleLeft, new Color(0.92f, 0.95f, 0.99f, 0.95f));
             var lRt = _bodycamSliderLabel.rectTransform;
-            lRt.anchorMin = new Vector2(0f, 0.5f);
-            lRt.anchorMax = new Vector2(1f, 1f);
-            lRt.offsetMin = new Vector2(14f, 0f);
-            lRt.offsetMax = new Vector2(-14f, -2f);
+            lRt.anchorMin = new Vector2(0f, 0f); lRt.anchorMax = new Vector2(0.46f, 1f);
+            lRt.offsetMin = new Vector2(14f, 0f); lRt.offsetMax = Vector2.zero;
             _bodycamSliderLabel.text = "BODYCAM 75%";
 
             var sliderGo = new GameObject("Slider", typeof(RectTransform), typeof(Slider));
             sliderGo.transform.SetParent(container.transform, false);
             var sRt = sliderGo.GetComponent<RectTransform>();
-            sRt.anchorMin = new Vector2(0f, 0f);
-            sRt.anchorMax = new Vector2(1f, 0.5f);
-            sRt.offsetMin = new Vector2(12f, 4f);
-            sRt.offsetMax = new Vector2(-12f, -2f);
+            sRt.anchorMin = new Vector2(0.47f, 0f); sRt.anchorMax = new Vector2(1f, 1f);
+            sRt.offsetMin = new Vector2(4f, 6f); sRt.offsetMax = new Vector2(-14f, -6f);
 
             var bgGo = new GameObject("BG", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             bgGo.transform.SetParent(sliderGo.transform, false);
             var bgRt = bgGo.GetComponent<RectTransform>();
-            bgRt.anchorMin = new Vector2(0f, 0.25f);
-            bgRt.anchorMax = new Vector2(1f, 0.75f);
-            bgRt.offsetMin = Vector2.zero;
-            bgRt.offsetMax = Vector2.zero;
+            bgRt.anchorMin = new Vector2(0f, 0.35f); bgRt.anchorMax = new Vector2(1f, 0.65f);
+            bgRt.offsetMin = Vector2.zero; bgRt.offsetMax = Vector2.zero;
             var bgImg = bgGo.GetComponent<Image>();
             bgImg.sprite = ProceduralUISprites.RoundedPill;
             bgImg.type = Image.Type.Sliced;
-            bgImg.color = new Color(0.16f, 0.22f, 0.30f, 0.52f);
+            bgImg.color = new Color(0.24f, 0.30f, 0.38f, 0.55f);
+
+            var fillArea = new GameObject("FillArea", typeof(RectTransform));
+            fillArea.transform.SetParent(sliderGo.transform, false);
+            var faRt = fillArea.GetComponent<RectTransform>();
+            faRt.anchorMin = new Vector2(0f, 0.35f); faRt.anchorMax = new Vector2(1f, 0.65f);
+            faRt.offsetMin = Vector2.zero; faRt.offsetMax = Vector2.zero;
+
+            var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            fillGo.transform.SetParent(fillArea.transform, false);
+            StretchFull(fillGo.GetComponent<RectTransform>(), 0f, 0f);
+            _sliderFillImg = fillGo.GetComponent<Image>();
+            _sliderFillImg.sprite = ProceduralUISprites.RoundedPill;
+            _sliderFillImg.type = Image.Type.Sliced;
+            _sliderFillImg.color = new Color(0.96f, 0.72f, 0.24f, 0.90f);
 
             var slideArea = new GameObject("HandleSlideArea", typeof(RectTransform));
             slideArea.transform.SetParent(sliderGo.transform, false);
-            var saRt = slideArea.GetComponent<RectTransform>();
-            saRt.anchorMin = Vector2.zero;
-            saRt.anchorMax = Vector2.one;
-            saRt.offsetMin = new Vector2(10f, 0f);
-            saRt.offsetMax = new Vector2(-10f, 0f);
+            StretchFull(slideArea.GetComponent<RectTransform>(), 8f, 0f);
 
             var handleGo = new GameObject("Handle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             handleGo.transform.SetParent(slideArea.transform, false);
             var hRt = handleGo.GetComponent<RectTransform>();
-            hRt.sizeDelta = new Vector2(20f, 20f);
+            hRt.sizeDelta = new Vector2(18f, 18f);
             var hImg = handleGo.GetComponent<Image>();
             hImg.sprite = ProceduralUISprites.Circle;
-            hImg.color = new Color(0.98f, 0.74f, 0.24f, 0.95f);
+            hImg.color = new Color(0.98f, 0.76f, 0.28f, 1f);
 
             _bodycamSlider = sliderGo.GetComponent<Slider>();
             _bodycamSlider.targetGraphic = hImg;
+            _bodycamSlider.fillRect = fillGo.GetComponent<RectTransform>();
             _bodycamSlider.handleRect = hRt;
             _bodycamSlider.minValue = 0f;
             _bodycamSlider.maxValue = 1f;
@@ -429,11 +677,11 @@ namespace TacticalFPS
             _bodycamSlider.onValueChanged.AddListener(v =>
             {
                 bodycamEffect?.SetIntensity(v);
-                UpdateSliderLabel(v);
+                UpdateSliderVisual(v);
             });
         }
 
-        private void UpdateSliderLabel(float v)
+        private void UpdateSliderVisual(float v)
         {
             if (_bodycamSliderLabel != null)
                 _bodycamSliderLabel.text = $"BODYCAM {Mathf.RoundToInt(v * 100f)}%";
@@ -441,7 +689,7 @@ namespace TacticalFPS
 
         private static Text CreateLabel(Transform parent, string name, Font font, int size, TextAnchor anchor, Color color)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text), typeof(Shadow));
             go.transform.SetParent(parent, false);
             var txt = go.GetComponent<Text>();
             txt.font = font;
@@ -450,13 +698,16 @@ namespace TacticalFPS
             txt.alignment = anchor;
             txt.color = color;
             txt.raycastTarget = false;
+            var sh = go.GetComponent<Shadow>();
+            sh.effectColor = new Color(0f, 0f, 0f, 0.55f);
+            sh.effectDistance = new Vector2(1f, -1f);
             return txt;
         }
 
         private static void CreateCircleButton(
-            Transform parent, string name, Font font, string label,
-            Vector2 anchor, Vector2 pos, float diameter, Color bgColor,
-            Action<bool> callback, bool toggle, bool withHaloRing = false)
+            Transform parent, string name, Font font, string label, Sprite icon,
+            Vector2 anchor, Vector2 pos, float diameter, Color bgColor, Color rimColor,
+            Action<bool> callback, bool toggle, bool withDoubleHalo = false)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(FPSTouchButtonProxy));
             go.transform.SetParent(parent, false);
@@ -470,28 +721,46 @@ namespace TacticalFPS
             img.sprite = ProceduralUISprites.Circle;
             img.color = bgColor;
 
-            if (withHaloRing)
+            var rimGo = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            rimGo.transform.SetParent(go.transform, false);
+            StretchFull(rimGo.GetComponent<RectTransform>(), withDoubleHalo ? -6f : 0f, withDoubleHalo ? -6f : 0f);
+            var rImg = rimGo.GetComponent<Image>();
+            rImg.sprite = withDoubleHalo ? ProceduralUISprites.DoubleHaloRing : ProceduralUISprites.CircleBorder;
+            rImg.color = rimColor;
+            rImg.raycastTarget = false;
+
+            if (icon != null)
             {
-                var ringGo = new GameObject("Ring", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                ringGo.transform.SetParent(go.transform, false);
-                var rRt = ringGo.GetComponent<RectTransform>();
-                StretchFull(rRt, -4f, -4f);
-                var rImg = ringGo.GetComponent<Image>();
-                rImg.sprite = ProceduralUISprites.CircleRing;
-                rImg.color = new Color(1f, 0.45f, 0.40f, 0.65f);
-                rImg.raycastTarget = false;
+                var icGo = new GameObject("Icon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                icGo.transform.SetParent(go.transform, false);
+                var iRt = icGo.GetComponent<RectTransform>();
+                iRt.anchorMin = new Vector2(0.5f, 0.62f);
+                iRt.anchorMax = new Vector2(0.5f, 0.62f);
+                iRt.sizeDelta = Vector2.one * (diameter * 0.36f);
+                var iImg = icGo.GetComponent<Image>();
+                iImg.sprite = icon;
+                iImg.color = new Color(0.96f, 0.98f, 1f, 0.94f);
+                iImg.raycastTarget = false;
+
+                var txt = CreateLabel(go.transform, "Label", font, diameter > 120f ? 20 : 14, TextAnchor.MiddleCenter, Color.white);
+                txt.text = label;
+                var lRt = txt.rectTransform;
+                lRt.anchorMin = new Vector2(0f, 0.12f); lRt.anchorMax = new Vector2(1f, 0.44f);
+                lRt.offsetMin = Vector2.zero; lRt.offsetMax = Vector2.zero;
+            }
+            else
+            {
+                var txt = CreateLabel(go.transform, "Label", font, 16, TextAnchor.MiddleCenter, Color.white);
+                txt.text = label;
+                StretchFull(txt.rectTransform, 4f, 4f);
             }
 
-            var txt = CreateLabel(go.transform, "Label", font, diameter > 120f ? 22 : 17, TextAnchor.MiddleCenter, Color.white);
-            txt.text = label;
-            StretchFull(txt.rectTransform, 4f, 4f);
-
-            go.GetComponent<FPSTouchButtonProxy>().Init(img, bgColor, new Color(0.95f, 0.65f, 0.18f, 0.56f), toggle, callback);
+            go.GetComponent<FPSTouchButtonProxy>().Init(img, bgColor, new Color(0.96f, 0.68f, 0.20f, 0.58f), toggle, callback);
         }
 
         private static void CreatePillButton(
-            Transform parent, string name, Font font, string label,
-            Vector2 anchor, Vector2 pos, Vector2 size, Color bgColor,
+            Transform parent, string name, Font font, string label, Sprite icon,
+            Vector2 anchor, Vector2 pos, Vector2 size, Color bgColor, Color rimColor,
             Action<bool> callback, bool toggle)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(FPSTouchButtonProxy));
@@ -507,11 +776,42 @@ namespace TacticalFPS
             img.type = Image.Type.Sliced;
             img.color = bgColor;
 
-            var txt = CreateLabel(go.transform, "Label", font, 16, TextAnchor.MiddleCenter, Color.white);
-            txt.text = label;
-            StretchFull(txt.rectTransform, 6f, 2f);
+            var rimGo = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            rimGo.transform.SetParent(go.transform, false);
+            StretchFull(rimGo.GetComponent<RectTransform>(), 0f, 0f);
+            var rImg = rimGo.GetComponent<Image>();
+            rImg.sprite = ProceduralUISprites.RoundedPillBorder;
+            rImg.type = Image.Type.Sliced;
+            rImg.color = rimColor;
+            rImg.raycastTarget = false;
 
-            go.GetComponent<FPSTouchButtonProxy>().Init(img, bgColor, new Color(0.95f, 0.65f, 0.18f, 0.56f), toggle, callback);
+            if (icon != null)
+            {
+                var icGo = new GameObject("Icon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                icGo.transform.SetParent(go.transform, false);
+                var iRt = icGo.GetComponent<RectTransform>();
+                iRt.anchorMin = new Vector2(0f, 0.5f); iRt.anchorMax = new Vector2(0f, 0.5f);
+                iRt.anchoredPosition = new Vector2(20f, 0f);
+                iRt.sizeDelta = new Vector2(20f, 20f);
+                var iImg = icGo.GetComponent<Image>();
+                iImg.sprite = icon;
+                iImg.color = new Color(0.95f, 0.97f, 1f, 0.92f);
+                iImg.raycastTarget = false;
+
+                var txt = CreateLabel(go.transform, "Label", font, 14, TextAnchor.MiddleCenter, Color.white);
+                txt.text = label;
+                var lRt = txt.rectTransform;
+                lRt.anchorMin = new Vector2(0.28f, 0f); lRt.anchorMax = new Vector2(1f, 1f);
+                lRt.offsetMin = Vector2.zero; lRt.offsetMax = new Vector2(-6f, 0f);
+            }
+            else
+            {
+                var txt = CreateLabel(go.transform, "Label", font, 14, TextAnchor.MiddleCenter, Color.white);
+                txt.text = label;
+                StretchFull(txt.rectTransform, 6f, 2f);
+            }
+
+            go.GetComponent<FPSTouchButtonProxy>().Init(img, bgColor, new Color(0.96f, 0.68f, 0.20f, 0.58f), toggle, callback);
         }
     }
 
@@ -623,6 +923,7 @@ namespace TacticalFPS
         {
             if (_pointerId != int.MinValue && _pointerId != eventData.pointerId) return;
             _pointerId = eventData.pointerId;
+            TacticalHapticsManager.Instance?.TriggerUIMicroClick();
             if (_toggle)
             {
                 _state = !_state;
