@@ -22,6 +22,9 @@ namespace GTA.Editor
         {
             EnsureFolder("Assets", "Resources");
             EnsureFolder("Assets/Resources", "Weapons");
+            EnsureFolder("Assets/Resources", "Materials");
+            EnsureFolder("Assets/Resources", "Characters");
+            EnsureFolder("Assets/Resources/Characters", "Materials");
             EnsureFolder("Assets", "Materials");
             EnsureFolder("Assets/Materials", "Tactical");
             EnsureFolder("Assets", "Textures");
@@ -34,13 +37,15 @@ namespace GTA.Editor
             GenerateWeapons();
             GenerateKitTextures();
             GenerateKitMaterials();
+            EnsureSharedResourceMaterials();
             SyncExternalModelsAndMaterials();
+            BakeBundledWeaponPrefabs();
             GenerateDefaultUIInputActions();
 
             AssetDatabase.SaveAssets();
             if (!BuildPipeline.isBuildingPlayer)
                 AssetDatabase.Refresh();
-            Debug.Log("[TacticalAssetGenerator] Generated WeaponConfig assets, PBR textures, and modular kit materials.");
+            Debug.Log("[TacticalAssetGenerator] Generated WeaponConfig assets, PBR textures, bundled character/weapon prefabs, and URP materials.");
         }
 
         public static WeaponConfig[] LoadAllWeapons()
@@ -289,6 +294,14 @@ namespace GTA.Editor
                 float n2 = Mathf.PerlinNoise(u * 64f + 1.7f, v * 64f + 4.9f) * 0.12f;
                 return Mathf.Clamp01(0.66f + n1 + n2);
             }, 2.0f);
+
+            CreateProceduralPBRTexturePair("Fabric", 256, (u, v) =>
+            {
+                float weave = ((Mathf.FloorToInt(u * 64f) + Mathf.FloorToInt(v * 64f)) & 1) == 0 ? 0.05f : -0.05f;
+                float ripstop = (Mathf.Abs((u * 16f) % 1f) < 0.08f || Mathf.Abs((v * 16f) % 1f) < 0.08f) ? 0.06f : 0f;
+                float wear = Mathf.PerlinNoise(u * 12f + 2.1f, v * 12f + 6.3f) * 0.10f;
+                return Mathf.Clamp01(0.42f + weave + ripstop + wear);
+            }, 1.8f);
         }
 
         private static void CreateProceduralPBRTexturePair(string key, int size, System.Func<float, float, float> heightFn, float normalStrength)
@@ -436,14 +449,24 @@ namespace GTA.Editor
         public static GameObject ResolveCharacterRigPrefab(out Avatar humanoidAvatar)
         {
             humanoidAvatar = null;
+            var bakedRig = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Characters/Operator_Rig.prefab");
+            if (bakedRig != null)
+            {
+                var anim = bakedRig.GetComponentInChildren<Animator>(true);
+                if (anim != null && anim.avatar != null && anim.avatar.isValid && anim.avatar.isHuman)
+                    humanoidAvatar = anim.avatar;
+                else
+                    humanoidAvatar = FindExternalHumanoidAvatar();
+                return bakedRig;
+            }
+
             if (Directory.Exists("Assets/Models/External"))
             {
                 string[] modelGuids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
                 for (int i = 0; i < modelGuids.Length; i++)
                 {
                     string path = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
-                    string lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-                    if (!lower.Contains("operator") && !lower.Contains("swat") && !lower.Contains("soldier") && !lower.Contains("trooper"))
+                    if (!IsCharacterModelName(path))
                         continue;
 
                     var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -461,12 +484,153 @@ namespace GTA.Editor
             return AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Character/Chal_Rig.fbx");
         }
 
+        private static bool IsCharacterModelName(string path)
+        {
+            string lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            return lower.Contains("operator") || lower.Contains("swat") || lower.Contains("soldier") || lower.Contains("trooper");
+        }
+
+        private static Avatar FindExternalHumanoidAvatar()
+        {
+            if (!Directory.Exists("Assets/Models/External")) return null;
+            string[] modelGuids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
+            for (int i = 0; i < modelGuids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
+                if (!IsCharacterModelName(path)) continue;
+                foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(path))
+                {
+                    if (sub is Avatar av && av.isValid && av.isHuman)
+                        return av;
+                }
+            }
+            return null;
+        }
+
+        private static void EnsureSharedResourceMaterials()
+        {
+            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponBase", Color.white, 0.55f, 0.48f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.40f);
+            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponDarkSteel", new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
+            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponReticle", new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f, emission: new Color(1.8f, 0.28f, 0.18f, 1f));
+        }
+
+        private static Material CreateOrUpdateLitMatInFolder(
+            string folder,
+            string name,
+            Color baseColor,
+            float metallic,
+            float smoothness,
+            Color? emission = null,
+            string texKey = null,
+            Vector2? tiling = null,
+            float bumpScale = 0.75f)
+        {
+            string path = $"{folder}/{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (mat == null)
+            {
+                mat = new Material(urpLit);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != urpLit)
+            {
+                mat.shader = urpLit;
+            }
+
+            mat.SetColor("_BaseColor", baseColor);
+            mat.SetFloat("_Metallic", metallic);
+            mat.SetFloat("_Smoothness", smoothness);
+            mat.enableInstancing = true;
+
+            if (!string.IsNullOrEmpty(texKey))
+            {
+                var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TacticalTexFolder}/Tex_{texKey}_Albedo.png");
+                var normal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TacticalTexFolder}/Tex_{texKey}_Normal.png");
+                Vector2 tile = tiling ?? Vector2.one;
+                if (albedo != null)
+                {
+                    mat.SetTexture("_BaseMap", albedo);
+                    mat.SetTextureScale("_BaseMap", tile);
+                }
+                if (normal != null)
+                {
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.SetTexture("_BumpMap", normal);
+                    mat.SetTextureScale("_BumpMap", tile);
+                    mat.SetFloat("_BumpScale", bumpScale);
+                }
+            }
+
+            if (emission.HasValue)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", emission.Value);
+            }
+
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
         private static void SyncExternalModelsAndMaterials()
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
             if (urpLit == null) return;
 
-            // 0) Preserve 100% original polygons (MeshCompression = Off) and auto-rig characters as Humanoid
+            // 0) Fix external NormalMap importer flags first so _BumpMap assignments render crisp normals
+            var extTextures = new System.Collections.Generic.List<(string lower, Texture2D tex, bool isNormal, bool isMetallic, bool isRough, bool isAo, bool isAlbedo)>();
+            string[] extTexGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Models/External" });
+            for (int i = 0; i < extTexGuids.Length; i++)
+            {
+                string tp = AssetDatabase.GUIDToAssetPath(extTexGuids[i]);
+                string tl = Path.GetFileNameWithoutExtension(tp).ToLowerInvariant();
+                bool isNrm = tl.Contains("normal") || tl.Contains("_nrm") || tl.Contains("norm") || tl.EndsWith("_n");
+                bool isMet = tl.Contains("metal") || tl.EndsWith("_m");
+                bool isRgh = tl.Contains("rough") || tl.EndsWith("_r");
+                bool isAo = tl.Contains("ambient") || tl.Contains("occlusion") || tl.EndsWith("_ao");
+                bool isAux = tl.Contains("spec") || tl.Contains("gloss") || tl.Contains("height") || tl.Contains("bump") || tl.Contains("opacity") || tl.Contains("alpha") || tl.Contains("emiss") || tl.Contains("mask");
+                bool isAlb = !isNrm && !isMet && !isRgh && !isAo && !isAux &&
+                             (tl.Contains("basecolor") || tl.Contains("albedo") || tl.Contains("diffuse") || tl.Contains("_bc") || tl.Contains("_d") || tl.Contains("color") || tl.Contains("col"));
+
+                if (isNrm)
+                {
+                    var ti = AssetImporter.GetAtPath(tp) as TextureImporter;
+                    if (ti != null && ti.textureType != TextureImporterType.NormalMap)
+                    {
+                        ti.textureType = TextureImporterType.NormalMap;
+                        ti.SaveAndReimport();
+                    }
+                }
+
+                var loaded = AssetDatabase.LoadAssetAtPath<Texture2D>(tp);
+                if (loaded != null)
+                    extTextures.Add((tl, loaded, isNrm, isMet, isRgh, isAo, isAlb));
+            }
+
+            Texture2D fallbackAlbedo = null, fallbackNormal = null;
+            for (int i = 0; i < extTextures.Count; i++)
+            {
+                if (fallbackNormal == null && extTextures[i].isNormal) fallbackNormal = extTextures[i].tex;
+                else if (fallbackAlbedo == null && extTextures[i].isAlbedo) fallbackAlbedo = extTextures[i].tex;
+            }
+            if (fallbackAlbedo == null)
+            {
+                for (int i = 0; i < extTextures.Count; i++)
+                {
+                    if (!extTextures[i].isNormal && !extTextures[i].isMetallic && !extTextures[i].isRough && !extTextures[i].isAo &&
+                        !extTextures[i].lower.Contains("spec") && !extTextures[i].lower.Contains("height") && !extTextures[i].lower.Contains("bump") && !extTextures[i].lower.Contains("alpha"))
+                    {
+                        fallbackAlbedo = extTextures[i].tex;
+                        break;
+                    }
+                }
+            }
+            if (fallbackAlbedo == null)
+                fallbackAlbedo = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TacticalTexFolder}/Tex_Fabric_Albedo.png");
+            if (fallbackNormal == null)
+                fallbackNormal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TacticalTexFolder}/Tex_Fabric_Normal.png");
+
+            // 1) Preserve 100% original polygons (MeshCompression = Off), set Humanoid rig, and extract/remap URP materials for characters
             string[] allModels = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
             for (int i = 0; i < allModels.Length; i++)
             {
@@ -481,8 +645,7 @@ namespace GTA.Editor
                     dirty = true;
                 }
 
-                string lower = Path.GetFileNameWithoutExtension(mPath).ToLowerInvariant();
-                if (lower.Contains("operator") || lower.Contains("swat") || lower.Contains("soldier") || lower.Contains("trooper"))
+                if (IsCharacterModelName(mPath))
                 {
                     if (mi.animationType != ModelImporterAnimationType.Human)
                     {
@@ -490,25 +653,20 @@ namespace GTA.Editor
                         mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
                         dirty = true;
                     }
+                    if (mi.materialImportMode != ModelImporterMaterialImportMode.ImportViaMaterialDescription)
+                    {
+                        mi.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
+                        dirty = true;
+                    }
                 }
 
                 if (dirty) mi.SaveAndReimport();
+
+                if (IsCharacterModelName(mPath))
+                    ExtractRemapAndBakeCharacter(mPath, mi, urpLit, extTextures, fallbackAlbedo, fallbackNormal);
             }
 
-            // Locate external textures for auto-pairing if material lacks BaseMap/Normal
-            Texture2D fallbackAlbedo = null, fallbackNormal = null;
-            string[] extTexGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Models/External" });
-            for (int i = 0; i < extTexGuids.Length; i++)
-            {
-                string tp = AssetDatabase.GUIDToAssetPath(extTexGuids[i]);
-                string tl = Path.GetFileNameWithoutExtension(tp).ToLowerInvariant();
-                if (fallbackNormal == null && (tl.Contains("normal") || tl.Contains("_nrm") || tl.EndsWith("_n")))
-                    fallbackNormal = AssetDatabase.LoadAssetAtPath<Texture2D>(tp);
-                else if (fallbackAlbedo == null && (tl.Contains("basecolor") || tl.Contains("albedo") || tl.Contains("diffuse") || tl.Contains("_bc")))
-                    fallbackAlbedo = AssetDatabase.LoadAssetAtPath<Texture2D>(tp);
-            }
-
-            // 1) Upgrade any imported legacy Standard materials under Assets/Models/External to URP/Lit
+            // 2) Upgrade any standalone imported legacy Standard materials under Assets/Models/External to URP/Lit
             string[] matGuids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/Models/External" });
             for (int i = 0; i < matGuids.Length; i++)
             {
@@ -516,44 +674,11 @@ namespace GTA.Editor
                 var mat = AssetDatabase.LoadAssetAtPath<Material>(mPath);
                 if (mat == null) continue;
 
-                bool changed = false;
-                if (mat.shader != urpLit)
-                {
-                    Texture mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
-                    Color col = mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.white;
-                    Texture bump = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
-
-                    mat.shader = urpLit;
-                    if (mainTex != null) mat.SetTexture("_BaseMap", mainTex);
-                    mat.SetColor("_BaseColor", col);
-                    if (bump != null)
-                    {
-                        mat.EnableKeyword("_NORMALMAP");
-                        mat.SetTexture("_BumpMap", bump);
-                    }
-                    changed = true;
-                }
-
-                if (mat.GetTexture("_BaseMap") == null && fallbackAlbedo != null && mPath.ToLowerInvariant().Contains("operator"))
-                {
-                    mat.SetTexture("_BaseMap", fallbackAlbedo);
-                    changed = true;
-                }
-                if (mat.GetTexture("_BumpMap") == null && fallbackNormal != null && mPath.ToLowerInvariant().Contains("operator"))
-                {
-                    mat.EnableKeyword("_NORMALMAP");
-                    mat.SetTexture("_BumpMap", fallbackNormal);
-                    changed = true;
-                }
-                if (!mat.enableInstancing)
-                {
-                    mat.enableInstancing = true;
-                    changed = true;
-                }
+                bool changed = UpgradeMaterialToURPLit(mat, urpLit, fallbackAlbedo, fallbackNormal, mPath.ToLowerInvariant().Contains("operator"));
                 if (changed) EditorUtility.SetDirty(mat);
             }
 
-            // 2) Auto-bind external weapon FBX/OBJ files into Resources/Models/External/Weapon_<id>.prefab
+            // 3) Auto-bind external weapon FBX/OBJ files into Resources/Models/External/Weapon_<id>.prefab
             string[] modelGuids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
             if (modelGuids.Length == 0) return;
 
@@ -614,6 +739,379 @@ namespace GTA.Editor
                     Object.DestroyImmediate(rootWrapper);
                     break;
                 }
+            }
+        }
+
+        private static void ExtractRemapAndBakeCharacter(
+            string mPath,
+            ModelImporter mi,
+            Shader urpLit,
+            System.Collections.Generic.List<(string lower, Texture2D tex, bool isNormal, bool isMetallic, bool isRough, bool isAo, bool isAlbedo)> extTextures,
+            Texture2D fallbackAlbedo,
+            Texture2D fallbackNormal)
+        {
+            var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(mPath);
+            if (modelObj == null) return;
+
+            const string charMatFolder = "Assets/Resources/Characters/Materials";
+            EnsureFolder("Assets/Resources/Characters", "Materials");
+
+            var slotMap = new System.Collections.Generic.Dictionary<string, Material>();
+            foreach (var r in modelObj.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    Material srcMat = mats[m];
+                    if (srcMat == null || string.IsNullOrEmpty(srcMat.name)) continue;
+                    if (slotMap.ContainsKey(srcMat.name)) continue;
+
+                    string safeName = SanitizeAssetName(srcMat.name);
+                    string matPath = $"{charMatFolder}/SWAT_{safeName}.mat";
+                    var dstMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                    if (dstMat == null)
+                    {
+                        dstMat = new Material(urpLit);
+                        AssetDatabase.CreateAsset(dstMat, matPath);
+                    }
+                    else if (dstMat.shader != urpLit)
+                    {
+                        dstMat.shader = urpLit;
+                    }
+
+                    Texture existingAlb = srcMat.HasProperty("_BaseMap") ? srcMat.GetTexture("_BaseMap")
+                        : (srcMat.HasProperty("_MainTex") ? srcMat.GetTexture("_MainTex") : null);
+                    Texture existingNrm = srcMat.HasProperty("_BumpMap") ? srcMat.GetTexture("_BumpMap") : null;
+
+                    Texture2D matchedAlb = MatchExternalTexture(srcMat.name, extTextures, wantNormal: false, wantMetallic: false) ?? (existingAlb as Texture2D) ?? fallbackAlbedo;
+                    Texture2D matchedNrm = MatchExternalTexture(srcMat.name, extTextures, wantNormal: true, wantMetallic: false) ?? (existingNrm as Texture2D) ?? fallbackNormal;
+                    Texture2D matchedMet = MatchExternalTexture(srcMat.name, extTextures, wantNormal: false, wantMetallic: true);
+
+                    string nl = srcMat.name.ToLowerInvariant();
+                    bool isGlass = nl.Contains("glass") || nl.Contains("lens") || nl.Contains("visor") || nl.Contains("goggle");
+
+                    if (matchedAlb != null)
+                    {
+                        dstMat.SetTexture("_BaseMap", matchedAlb);
+                        dstMat.SetColor("_BaseColor", isGlass ? new Color(0.55f, 0.70f, 0.80f, 1f) : Color.white);
+                    }
+                    else
+                    {
+                        dstMat.SetColor("_BaseColor", isGlass ? new Color(0.12f, 0.18f, 0.24f, 1f) : new Color(0.24f, 0.27f, 0.30f, 1f));
+                    }
+
+                    if (matchedNrm != null)
+                    {
+                        dstMat.EnableKeyword("_NORMALMAP");
+                        dstMat.SetTexture("_BumpMap", matchedNrm);
+                        dstMat.SetFloat("_BumpScale", 0.85f);
+                    }
+
+                    if (matchedMet != null)
+                    {
+                        dstMat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                        dstMat.SetTexture("_MetallicGlossMap", matchedMet);
+                        dstMat.SetFloat("_Metallic", 0.65f);
+                        dstMat.SetFloat("_Smoothness", 0.45f);
+                    }
+                    else
+                    {
+                        dstMat.SetFloat("_Metallic", isGlass ? 0.25f : 0.12f);
+                        dstMat.SetFloat("_Smoothness", isGlass ? 0.85f : 0.36f);
+                    }
+
+                    dstMat.enableInstancing = true;
+                    EditorUtility.SetDirty(dstMat);
+                    slotMap[srcMat.name] = dstMat;
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), srcMat.name), dstMat);
+                }
+            }
+
+            if (slotMap.Count > 0)
+            {
+                AssetDatabase.SaveAssets();
+                AssetDatabase.WriteImportSettingsIfDirty(mPath);
+                mi.SaveAndReimport();
+            }
+
+            BakeSanitizedCharacterPrefab(mPath, slotMap, urpLit);
+        }
+
+        private static void BakeSanitizedCharacterPrefab(
+            string mPath,
+            System.Collections.Generic.Dictionary<string, Material> slotMap,
+            Shader urpLit)
+        {
+            var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(mPath);
+            if (modelObj == null) return;
+
+            Avatar sourceAvatar = null;
+            foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(mPath))
+            {
+                if (sub is Avatar av && av.isValid && av.isHuman)
+                {
+                    sourceAvatar = av;
+                    break;
+                }
+            }
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(modelObj);
+            if (inst == null) return;
+            if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+            foreach (var c in inst.GetComponentsInChildren<Camera>(true)) Object.DestroyImmediate(c);
+            foreach (var c in inst.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(c);
+            foreach (var c in inst.GetComponentsInChildren<AudioListener>(true)) Object.DestroyImmediate(c);
+
+            int strippedCount = 0;
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string nl = r.name.ToLowerInvariant();
+                bool isJunkName = nl.Contains("cube") || nl.Contains("plane") || nl.Contains("backdrop") ||
+                    nl.Contains("studio") || nl.Contains("ground") || nl.Contains("floor") ||
+                    nl.Contains("sword") || nl.Contains("camera") || nl.Contains("lamp") ||
+                    nl.Contains("light") || nl.Contains("cage") || nl.Contains("helper") || nl.Contains("dummy");
+                Bounds rb = r.bounds;
+                bool isFlatBackdrop = rb.size.y < 0.05f * Mathf.Max(rb.size.x, rb.size.z) && Mathf.Max(rb.size.x, rb.size.z) > 0.5f;
+                if (isJunkName || isFlatBackdrop)
+                {
+                    strippedCount++;
+                    if (r.gameObject != inst) Object.DestroyImmediate(r.gameObject);
+                    else Object.DestroyImmediate(r);
+                }
+            }
+
+            // Pass A: Scale uniformly to ~1.78m height using SkinnedMeshRenderers (or remaining renderers)
+            if (TryComputeCharacterBounds(inst, preferSkinned: true, out Bounds preBounds) && preBounds.size.y > 0.005f)
+            {
+                float scale = Mathf.Clamp(1.78f / preBounds.size.y, 0.001f, 200f);
+                inst.transform.localScale *= scale;
+            }
+
+            // Pass B: Strip any post-scale oversized non-human outlier mesh (>2.4m width/depth or >2.6m height)
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                Vector3 sz = r.bounds.size;
+                if (sz.x > 2.4f || sz.y > 2.6f || sz.z > 2.4f || sz.sqrMagnitude < 1e-8f)
+                {
+                    strippedCount++;
+                    if (r.gameObject != inst) Object.DestroyImmediate(r.gameObject);
+                    else Object.DestroyImmediate(r);
+                }
+            }
+
+            // Pass C: Fine-tune final height & place feet on y=0 inside local space
+            if (TryComputeCharacterBounds(inst, preferSkinned: false, out Bounds finalBounds) && finalBounds.size.y > 0.35f)
+            {
+                float refine = Mathf.Clamp(1.78f / finalBounds.size.y, 0.5f, 2.0f);
+                inst.transform.localScale *= refine;
+                TryComputeCharacterBounds(inst, preferSkinned: false, out finalBounds);
+
+                float invScaleY = inst.transform.localScale.y > 1e-5f ? 1f / inst.transform.localScale.y : 1f;
+                float yShift = -finalBounds.min.y * invScaleY;
+                if (Mathf.Abs(yShift) > 0.002f)
+                {
+                    for (int c = 0; c < inst.transform.childCount; c++)
+                    {
+                        Transform child = inst.transform.GetChild(c);
+                        child.localPosition += new Vector3(0f, yShift, 0f);
+                    }
+                }
+            }
+
+            // Ensure Animator & Avatar + URP materials
+            var anim = inst.GetComponent<Animator>() ?? inst.AddComponent<Animator>();
+            if (sourceAvatar != null) anim.avatar = sourceAvatar;
+            var ctrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/Character/GTA_Character.controller");
+            if (ctrl != null) anim.runtimeAnimatorController = ctrl;
+            anim.applyRootMotion = false;
+
+            Material fallbackCharMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponBase.mat");
+            int keptRenderers = 0;
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                keptRenderers++;
+                var mats = r.sharedMaterials;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] != null && slotMap.TryGetValue(mats[m].name, out Material mapped))
+                        mats[m] = mapped;
+                    else if (mats[m] == null || mats[m].shader == null || mats[m].shader != urpLit)
+                        mats[m] = fallbackCharMat;
+                }
+                r.sharedMaterials = mats;
+            }
+
+            const string outPrefab = "Assets/Resources/Characters/Operator_Rig.prefab";
+            bool validBounds = TryComputeCharacterBounds(inst, preferSkinned: false, out Bounds verifyB) &&
+                               verifyB.size.x < 2.2f && verifyB.size.z < 2.2f && verifyB.size.y >= 0.9f && verifyB.size.y <= 2.3f;
+            if (keptRenderers > 0 && validBounds)
+            {
+                PrefabUtility.SaveAsPrefabAsset(inst, outPrefab);
+                Debug.Log($"[TacticalAssetGenerator] Baked {outPrefab} from {mPath}: kept={keptRenderers}, stripped={strippedCount}, size={verifyB.size}");
+            }
+            else
+            {
+                Debug.LogWarning($"[TacticalAssetGenerator] Skipped baking {mPath}: kept={keptRenderers}, validBounds={validBounds}, size={verifyB.size}");
+            }
+            Object.DestroyImmediate(inst);
+        }
+
+        private static bool TryComputeCharacterBounds(GameObject root, bool preferSkinned, out Bounds bounds)
+        {
+            bounds = new Bounds(root.transform.position, Vector3.zero);
+            bool hasAny = false;
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            for (int pass = preferSkinned ? 0 : 1; pass < 2; pass++)
+            {
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    var r = renderers[i];
+                    if (r == null) continue;
+                    if (pass == 0 && !(r is SkinnedMeshRenderer)) continue;
+                    if (!hasAny) { bounds = r.bounds; hasAny = true; }
+                    else bounds.Encapsulate(r.bounds);
+                }
+                if (hasAny) return true;
+            }
+            return false;
+        }
+
+        private static Texture2D MatchExternalTexture(
+            string matName,
+            System.Collections.Generic.List<(string lower, Texture2D tex, bool isNormal, bool isMetallic, bool isRough, bool isAo, bool isAlbedo)> extTextures,
+            bool wantNormal,
+            bool wantMetallic)
+        {
+            if (extTextures == null || extTextures.Count == 0) return null;
+            string[] rawTokens = matName.ToLowerInvariant().Split(new[] { '_', '-', ' ', '.' }, System.StringSplitOptions.RemoveEmptyEntries);
+            var tokens = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < rawTokens.Length; i++)
+            {
+                string t = rawTokens[i];
+                if (t.Length < 2) continue;
+                if (t == "mat" || t == "material" || t == "mi" || t == "swat" || t == "operator" || t == "default" || t == "lambert" || t == "phong")
+                    continue;
+                tokens.Add(t);
+            }
+
+            Texture2D best = null;
+            int bestScore = 0;
+            for (int i = 0; i < extTextures.Count; i++)
+            {
+                var e = extTextures[i];
+                if (wantNormal && !e.isNormal) continue;
+                if (wantMetallic && !e.isMetallic) continue;
+                if (!wantNormal && !wantMetallic && (e.isNormal || e.isMetallic || e.isRough || e.isAo)) continue;
+
+                int score = e.isAlbedo && !wantNormal && !wantMetallic ? 1 : 0;
+                for (int k = 0; k < tokens.Count; k++)
+                {
+                    if (e.lower.Contains(tokens[k]))
+                        score += 10;
+                }
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = e.tex;
+                }
+            }
+            return best;
+        }
+
+        private static string SanitizeAssetName(string raw)
+        {
+            var sb = new System.Text.StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char ch = raw[i];
+                sb.Append(char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_');
+            }
+            return sb.ToString();
+        }
+
+        private static bool UpgradeMaterialToURPLit(Material mat, Shader urpLit, Texture2D fallbackAlbedo, Texture2D fallbackNormal, bool isOperator)
+        {
+            bool changed = false;
+            if (mat.shader != urpLit)
+            {
+                Texture mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
+                Color col = mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.white;
+                Texture bump = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
+
+                mat.shader = urpLit;
+                if (mainTex != null) mat.SetTexture("_BaseMap", mainTex);
+                mat.SetColor("_BaseColor", mainTex != null ? Color.white : col);
+                if (bump != null)
+                {
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.SetTexture("_BumpMap", bump);
+                }
+                changed = true;
+            }
+
+            if (mat.GetTexture("_BaseMap") == null && fallbackAlbedo != null && isOperator)
+            {
+                mat.SetTexture("_BaseMap", fallbackAlbedo);
+                mat.SetColor("_BaseColor", Color.white);
+                changed = true;
+            }
+            if (mat.GetTexture("_BumpMap") == null && fallbackNormal != null && isOperator)
+            {
+                mat.EnableKeyword("_NORMALMAP");
+                mat.SetTexture("_BumpMap", fallbackNormal);
+                changed = true;
+            }
+            if (!mat.enableInstancing)
+            {
+                mat.enableInstancing = true;
+                changed = true;
+            }
+            return changed;
+        }
+
+        private static void BakeBundledWeaponPrefabs()
+        {
+            WeaponConfig[] weapons = LoadAllWeapons();
+            Material baseMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponBase.mat");
+            Material darkSteelMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponDarkSteel.mat");
+            Material reticleMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponReticle.mat");
+            Material muzzleFlashMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat");
+            if (muzzleFlashMat == null)
+                muzzleFlashMat = CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_MuzzleFlash", new Color(1f, 0.72f, 0.28f, 1f), 0f, 0.2f, emission: new Color(2.5f, 1.4f, 0.4f, 1f));
+
+            for (int i = 0; i < weapons.Length; i++)
+            {
+                WeaponConfig cfg = weapons[i];
+                if (cfg == null) continue;
+
+                Material bodyMat = CreateOrUpdateLitMatInFolder(
+                    "Assets/Resources/Materials",
+                    $"Tac_WeaponBody_{cfg.weaponId}",
+                    cfg.primaryColor, 0.50f, 0.48f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
+                Material accentMat = CreateOrUpdateLitMatInFolder(
+                    "Assets/Resources/Materials",
+                    $"Tac_WeaponAccent_{cfg.weaponId}",
+                    cfg.accentColor, 0.72f, 0.58f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.30f);
+
+                GameObject externalWeapon = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Resources/Models/External/Weapon_{cfg.weaponId}.prefab");
+                GameObject root = WeaponViewFactory.BuildBundledWeaponRoot(
+                    cfg,
+                    muzzleFlashMat,
+                    bodyMat != null ? bodyMat : baseMat,
+                    accentMat,
+                    darkSteelMat,
+                    reticleMat,
+                    externalWeapon);
+
+                string prefabPath = $"{WeaponsFolder}/WeaponView_{cfg.weaponId}.prefab";
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                Object.DestroyImmediate(root);
             }
         }
 

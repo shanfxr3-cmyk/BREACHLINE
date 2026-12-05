@@ -90,7 +90,15 @@ namespace TacticalFPS
         {
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
-                if (r.name.ToLowerInvariant().Contains("sword")) r.enabled = false;
+                string n = r.name.ToLowerInvariant();
+                Vector3 sz = r.bounds.size;
+                if (n.Contains("sword") || n.Contains("cube") || n.Contains("plane") ||
+                    n.Contains("backdrop") || n.Contains("background") || n.Contains("stage") ||
+                    n.Contains("camera") || n.Contains("lamp") || n.Contains("light") ||
+                    sz.x > 2.4f || sz.y > 2.6f || sz.z > 2.4f)
+                {
+                    r.enabled = false;
+                }
             }
         }
 

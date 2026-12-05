@@ -15,10 +15,12 @@ namespace TacticalFPS
     {
         [Header("Loadout")]
         [SerializeField] private WeaponConfig[] arsenal;
+        [SerializeField] private GameObject[] bundledWeaponPrefabs;
         [SerializeField] private FPSController fpsController;
         [SerializeField] private TacticalAudioManager audioManager;
 
         [Header("VFX Materials")]
+        [SerializeField] private Material defaultWeaponMaterial;
         [SerializeField] private Material muzzleFlashMaterial;
         [SerializeField] private Material tracerMaterial;
         [SerializeField] private Material bulletDecalMaterial;
@@ -153,7 +155,8 @@ namespace TacticalFPS
             for (int i = 0; i < arsenal.Length; i++)
             {
                 WeaponConfig cfg = arsenal[i];
-                WeaponViewInstance view = WeaponViewFactory.BuildView(cfg, aimRoot, muzzleFlashMaterial);
+                GameObject bundled = bundledWeaponPrefabs != null && i < bundledWeaponPrefabs.Length ? bundledWeaponPrefabs[i] : null;
+                WeaponViewInstance view = WeaponViewFactory.BuildView(cfg, aimRoot, muzzleFlashMaterial, bundled, defaultWeaponMaterial);
                 view.Root.SetActive(false);
 
                 _states[i] = new WeaponRuntimeState

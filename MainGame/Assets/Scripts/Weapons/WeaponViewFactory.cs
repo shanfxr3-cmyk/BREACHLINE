@@ -22,21 +22,58 @@ namespace TacticalFPS
     {
         private static Shader _urpLit;
 
-        public static WeaponViewInstance BuildView(WeaponConfig cfg, Transform parent, Material muzzleFlashMat = null)
+        public static WeaponViewInstance BuildView(
+            WeaponConfig cfg,
+            Transform parent,
+            Material muzzleFlashMat = null,
+            GameObject bundledViewPrefab = null,
+            Material overrideBaseMat = null)
         {
             if (_urpLit == null)
-                _urpLit = ResolveDefaultShader();
+                _urpLit = ResolveDefaultShader(overrideBaseMat);
+
+            int weaponLayer = LayerMask.NameToLayer("Weapon");
+
+            GameObject bundledPrefab = bundledViewPrefab != null
+                ? bundledViewPrefab
+                : Resources.Load<GameObject>($"Weapons/WeaponView_{cfg.weaponId}");
+            if (bundledPrefab != null)
+            {
+                var instRoot = Object.Instantiate(bundledPrefab, parent, false);
+                instRoot.name = $"Weapon_{cfg.displayName}";
+                SetLayerRecursive(instRoot, weaponLayer);
+                return BindViewInstance(instRoot, cfg);
+            }
+
+            var root = BuildBundledWeaponRoot(cfg, muzzleFlashMat, overrideBaseMat);
+            root.transform.SetParent(parent, false);
+            SetLayerRecursive(root, weaponLayer);
+            return BindViewInstance(root, cfg);
+        }
+
+        public static GameObject BuildBundledWeaponRoot(
+            WeaponConfig cfg,
+            Material muzzleFlashMat = null,
+            Material bodyMatOverride = null,
+            Material accentMatOverride = null,
+            Material darkSteelMatOverride = null,
+            Material reticleMatOverride = null,
+            GameObject externalPrefabOverride = null)
+        {
+            if (_urpLit == null)
+                _urpLit = ResolveDefaultShader(bodyMatOverride ?? darkSteelMatOverride);
 
             var root = new GameObject($"Weapon_{cfg.displayName}");
-            root.transform.SetParent(parent, false);
             int weaponLayer = LayerMask.NameToLayer("Weapon");
             if (weaponLayer >= 0) root.layer = weaponLayer;
 
-            Material bodyMat = CreateWeaponMaterial(cfg.primaryColor, 0.50f, 0.48f);
-            Material accentMat = CreateWeaponMaterial(cfg.accentColor, 0.72f, 0.58f);
-            Material darkSteelMat = CreateWeaponMaterial(new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f);
+            Material bodyMat = bodyMatOverride != null ? bodyMatOverride : CreateWeaponMaterial(cfg.primaryColor, 0.50f, 0.48f);
+            Material accentMat = accentMatOverride != null ? accentMatOverride : CreateWeaponMaterial(cfg.accentColor, 0.72f, 0.58f);
+            Material darkSteelMat = darkSteelMatOverride != null ? darkSteelMatOverride : CreateWeaponMaterial(new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f);
 
-            GameObject externalPrefab = Resources.Load<GameObject>($"Models/External/Weapon_{cfg.weaponId}");
+            GameObject externalPrefab = externalPrefabOverride != null
+                ? externalPrefabOverride
+                : Resources.Load<GameObject>($"Models/External/Weapon_{cfg.weaponId}");
             if (externalPrefab != null)
             {
                 var inst = Object.Instantiate(externalPrefab, root.transform, false);
@@ -46,7 +83,7 @@ namespace TacticalFPS
             }
             else
             {
-                BuildDetailedWeaponMeshes(cfg, root.transform, bodyMat, accentMat, darkSteelMat, weaponLayer);
+                BuildDetailedWeaponMeshes(cfg, root.transform, bodyMat, accentMat, darkSteelMat, reticleMatOverride, weaponLayer);
             }
 
             // Suppressor mesh (fluted cylinder + collar attached at muzzle)
@@ -87,6 +124,41 @@ namespace TacticalFPS
             light.range = 7f;
             light.shadows = LightShadows.None;
             light.enabled = false;
+
+            return root;
+        }
+
+        private static WeaponViewInstance BindViewInstance(GameObject root, WeaponConfig cfg)
+        {
+            Transform gripPt = root.transform.Find("GripPoint") ?? CreateSocket("GripPoint", root.transform, cfg.gripLocalPos, Quaternion.Euler(78f, 0f, -8f));
+            Transform supportPt = root.transform.Find("SupportPoint") ?? CreateSocket("SupportPoint", root.transform, cfg.supportLocalPos, Quaternion.Euler(72f, 18f, 12f));
+            Transform sightPt = root.transform.Find("SightPoint") ?? CreateSocket("SightPoint", root.transform, cfg.sightLocalPos, Quaternion.identity);
+            Transform muzzlePt = root.transform.Find("MuzzlePoint") ?? CreateSocket("MuzzlePoint", root.transform, cfg.muzzleLocalPos, Quaternion.identity);
+
+            Transform suppTf = root.transform.Find("Suppressor");
+            GameObject suppGo = suppTf != null ? suppTf.gameObject : null;
+            if (suppGo != null)
+                suppGo.SetActive(cfg.supportsSuppressor && cfg.startSuppressed);
+
+            Renderer flashRend = null;
+            Transform flashTf = muzzlePt != null ? muzzlePt.Find("MuzzleFlash") : null;
+            if (flashTf != null)
+            {
+                flashRend = flashTf.GetComponent<Renderer>();
+                if (flashRend != null)
+                {
+                    flashRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    flashRend.enabled = false;
+                }
+            }
+
+            Light light = null;
+            Transform lightTf = muzzlePt != null ? muzzlePt.Find("MuzzleLight") : null;
+            if (lightTf != null)
+            {
+                light = lightTf.GetComponent<Light>();
+                if (light != null) light.enabled = false;
+            }
 
             return new WeaponViewInstance
             {
@@ -143,6 +215,7 @@ namespace TacticalFPS
             Material bodyMat,
             Material accentMat,
             Material darkSteelMat,
+            Material reticleMatOverride,
             int weaponLayer)
         {
             // Lower + upper receiver split + Picatinny rail notches
@@ -299,8 +372,10 @@ namespace TacticalFPS
                     new Vector3(0.032f, 0.004f, opticLen * 0.72f),
                     bodyMat, weaponLayer);
 
-                Material reticleMat = CreateWeaponMaterial(new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f);
-                if (reticleMat != null)
+                Material reticleMat = reticleMatOverride != null
+                    ? reticleMatOverride
+                    : CreateWeaponMaterial(new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f);
+                if (reticleMat != null && reticleMatOverride == null)
                 {
                     reticleMat.EnableKeyword("_EMISSION");
                     reticleMat.SetColor("_EmissionColor", new Color(1.8f, 0.28f, 0.18f, 1f));
@@ -353,8 +428,13 @@ namespace TacticalFPS
             return propRoot;
         }
 
-        private static Shader ResolveDefaultShader()
+        private static Shader ResolveDefaultShader(Material overrideBaseMat = null)
         {
+            if (overrideBaseMat != null && overrideBaseMat.shader != null)
+                return overrideBaseMat.shader;
+            var resMat = Resources.Load<Material>("Materials/Tac_WeaponBase");
+            if (resMat != null && resMat.shader != null)
+                return resMat.shader;
             return Shader.Find("Universal Render Pipeline/Lit")
                 ?? Shader.Find("Universal Render Pipeline/Simple Lit")
                 ?? Shader.Find("Standard")
@@ -363,8 +443,11 @@ namespace TacticalFPS
 
         private static Material CreateWeaponMaterial(Color color, float metallic, float smoothness)
         {
+            if (_urpLit == null)
+                _urpLit = ResolveDefaultShader();
             if (_urpLit == null) return null;
-            var mat = new Material(_urpLit);
+            var baseMat = Resources.Load<Material>("Materials/Tac_WeaponBase");
+            var mat = baseMat != null ? new Material(baseMat) : new Material(_urpLit);
             mat.color = color;
             mat.SetColor("_BaseColor", color);
             mat.SetFloat("_Metallic", metallic);
@@ -377,7 +460,12 @@ namespace TacticalFPS
         {
             var go = GameObject.CreatePrimitive(type);
             go.name = name;
-            Object.Destroy(go.GetComponent<Collider>());
+            var col = go.GetComponent<Collider>();
+            if (col != null)
+            {
+                if (Application.isPlaying) Object.Destroy(col);
+                else Object.DestroyImmediate(col);
+            }
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = rot ?? Quaternion.identity;

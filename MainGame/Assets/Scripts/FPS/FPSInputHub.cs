@@ -156,8 +156,20 @@ namespace TacticalFPS
                 if (desc.Contains("bluetooth") || desc.Contains("wireless")) likelyBt = true;
                 if (desc.Contains("usb") || desc.Contains("hid") || desc.Contains("rawinput")) likelyUsb = true;
 
-                if (d is Keyboard) kb = true;
-                else if (d is Mouse) mouse = true;
+                if (d is Keyboard)
+                {
+                    // On Android, phone power/volume buttons show up as internal "gpio-keys" / "sec_touchkey" keyboards
+                    bool internalAndroidKey = Application.isMobilePlatform &&
+                        (desc.Contains("gpio") || desc.Contains("sec_") || desc.Contains("pmic") ||
+                         desc.Contains("qpnp") || desc.Contains("virtual") || desc.Contains("pwrkey") ||
+                         (!desc.Contains("usb") && !desc.Contains("bluetooth") && !desc.Contains("hid") && !desc.Contains("otg")));
+                    if (!internalAndroidKey) kb = true;
+                }
+                else if (d is Mouse)
+                {
+                    if (!Application.isMobilePlatform || desc.Contains("usb") || desc.Contains("bluetooth") || desc.Contains("hid") || desc.Contains("mouse"))
+                        mouse = true;
+                }
                 else if (d is Gamepad gp)
                 {
                     pad = true;

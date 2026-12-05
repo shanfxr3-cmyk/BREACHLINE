@@ -240,8 +240,26 @@ namespace GTA.Editor
             for (int i = 0; i < weapons.Length; i++)
                 arrProp.GetArrayElementAtIndex(i).objectReferenceValue = weapons[i];
 
+            SerializedProperty prefabsProp = soWep.FindProperty("bundledWeaponPrefabs");
+            if (prefabsProp != null)
+            {
+                prefabsProp.arraySize = weapons.Length;
+                for (int i = 0; i < weapons.Length; i++)
+                {
+                    GameObject wepPrefab = weapons[i] != null
+                        ? AssetDatabase.LoadAssetAtPath<GameObject>($"{TacticalAssetGenerator.WeaponsFolder}/WeaponView_{weapons[i].weaponId}.prefab")
+                        : null;
+                    prefabsProp.GetArrayElementAtIndex(i).objectReferenceValue = wepPrefab;
+                }
+            }
+
             soWep.FindProperty("fpsController").objectReferenceValue = fpsCtrl;
-            soWep.FindProperty("muzzleFlashMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat");
+            SerializedProperty baseWepMatProp = soWep.FindProperty("defaultWeaponMaterial");
+            if (baseWepMatProp != null)
+                baseWepMatProp.objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponBase.mat");
+            soWep.FindProperty("muzzleFlashMaterial").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat") ??
+                AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_MuzzleFlash.mat");
             soWep.FindProperty("tracerMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_Tracer.mat");
             soWep.FindProperty("bulletDecalMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_BulletHoleDecal.mat");
             soWep.ApplyModifiedPropertiesWithoutUndo();

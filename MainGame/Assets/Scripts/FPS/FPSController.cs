@@ -151,25 +151,81 @@ namespace TacticalFPS
             _lLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             _lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
 
-            // Set head, face, hair, and fantasy sword props shadow-only or hidden for true full-body FPS view
+            // Clean FPS camera view: disable any junk/oversized meshes, shadow-only any head/helmet/NVG/vest/torso meshes
             var renderers = animator.GetComponentsInChildren<Renderer>(true);
+            int hiddenForCamera = 0;
+            int totalActiveMeshes = 0;
             foreach (Renderer r in renderers)
             {
                 string n = r.name.ToLowerInvariant();
-                if (n.Contains("sword"))
+                Vector3 sz = r.bounds.size;
+                bool oversized = sz.x > 2.4f || sz.y > 2.6f || sz.z > 2.4f;
+                bool junkMesh = n.Contains("sword") || n.Contains("cube") || n.Contains("plane") ||
+                                n.Contains("backdrop") || n.Contains("background") || n.Contains("stage") ||
+                                n.Contains("camera") || n.Contains("lamp") || n.Contains("light") || oversized;
+                if (junkMesh)
                 {
                     r.enabled = false;
+                    continue;
                 }
-                else if (n.Contains("head") || n.Contains("hair") || n.Contains("beard") ||
-                         n.Contains("eye") || n.Contains("teeth") || n.Contains("tongue") ||
-                         n.Contains("helm"))
+
+                totalActiveMeshes++;
+                bool nearHead = _headBone != null && Vector3.Distance(r.bounds.center, _headBone.position) < 0.45f;
+                bool upperBlockingPart = n.Contains("head") || n.Contains("hair") || n.Contains("beard") ||
+                                         n.Contains("eye") || n.Contains("teeth") || n.Contains("tongue") ||
+                                         n.Contains("helm") || n.Contains("nvg") || n.Contains("goggle") ||
+                                         n.Contains("visor") || n.Contains("mask") || n.Contains("hood") ||
+                                         n.Contains("cap") || n.Contains("hat") || n.Contains("neck") ||
+                                         n.Contains("collar") || n.Contains("vest") || n.Contains("chest") ||
+                                         n.Contains("torso") || n.Contains("pack") || n.Contains("rig") ||
+                                         n.Contains("pouch") || n.Contains("shoulder") || n.Contains("strap") ||
+                                         n.Contains("body") || nearHead;
+
+                // If character is a single combined SkinnedMeshRenderer, force ShadowsOnly so helmet/NVG never enters the eye
+                if (upperBlockingPart || renderers.Length <= 2)
                 {
                     r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                    hiddenForCamera++;
                 }
                 else
                 {
                     r.shadowCastingMode = ShadowCastingMode.On;
                 }
+            }
+
+            if (totalActiveMeshes > 0 && hiddenForCamera >= totalActiveMeshes)
+                BuildTacticalFPSArms();
+        }
+
+        private void BuildTacticalFPSArms()
+        {
+            Material sleeveMat = Resources.Load<Material>("Materials/Tac_WeaponBase");
+            int playerLayer = LayerMask.NameToLayer("Player");
+            AttachSleeveSegment(_rUpperArm, _rLowerArm, "FPS_Sleeve_R_Upper", 0.055f, sleeveMat, playerLayer);
+            AttachSleeveSegment(_rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.048f, sleeveMat, playerLayer);
+            AttachSleeveSegment(_lUpperArm, _lLowerArm, "FPS_Sleeve_L_Upper", 0.055f, sleeveMat, playerLayer);
+            AttachSleeveSegment(_lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.048f, sleeveMat, playerLayer);
+        }
+
+        private static void AttachSleeveSegment(Transform fromBone, Transform toBone, string name, float radius, Material mat, int layer)
+        {
+            if (fromBone == null || toBone == null) return;
+            float len = Vector3.Distance(fromBone.position, toBone.position);
+            if (len < 0.05f || len > 0.65f) return;
+
+            var seg = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            seg.name = name;
+            Destroy(seg.GetComponent<Collider>());
+            seg.transform.SetParent(fromBone, true);
+            seg.transform.position = (fromBone.position + toBone.position) * 0.5f;
+            seg.transform.up = (toBone.position - fromBone.position).normalized;
+            seg.transform.localScale = new Vector3(radius * 2f, len * 0.52f, radius * 2f);
+            if (layer >= 0) seg.layer = layer;
+            var r = seg.GetComponent<Renderer>();
+            if (r != null)
+            {
+                if (mat != null) r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
             }
         }
 
