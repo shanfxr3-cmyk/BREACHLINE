@@ -1,0 +1,57 @@
+name: Build BREACHLINE Android APK / AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: Output package format
+        required: true
+        default: apk
+        type: choice
+        options:
+          - apk
+          - aab
+
+jobs:
+  build-android:
+    name: Build Android (${{ inputs.build_type || 'apk' }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: MainGame/Library
+          key: Library-Android-${{ hashFiles('MainGame/Assets/**', 'MainGame/Packages/**', 'MainGame/ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+
+      - name: Build Unity Android Project
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: MainGame
+          unityVersion: 6000.0.32f1
+          targetPlatform: Android
+          buildName: Breachline
+          buildsPath: build
+          androidExportType: ${{ inputs.build_type == 'aab' && 'androidAppBundle' || 'androidPackage' }}
+          buildMethod: GTA.Editor.CIBuild.BuildAndroid
+
+      - name: Upload Android Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Breachline-${{ inputs.build_type || 'apk' }}
+          path: |
+            build/Android/**/*.apk
+            build/Android/**/*.aab
+            MainGame/Builds/Android/**/*.apk
+            MainGame/Builds/Android/**/*.aab
+          if-no-files-found: error

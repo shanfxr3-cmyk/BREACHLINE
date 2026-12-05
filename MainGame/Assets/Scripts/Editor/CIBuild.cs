@@ -42,13 +42,20 @@ namespace GTA.Editor
             }
 
             EditorUserBuildSettings.buildAppBundle = buildAppBundle;
-            TacticalAssetGenerator.GenerateAll();
-            TacticalLevelGenerator.GenerateLevel();
             GTAProjectSetup.ConfigureAndAuditAll();
             TacticalLevelGenerator.EnsureBuildScenesRegistered();
 
             string defaultOut = buildAppBundle ? DefaultAabPath : DefaultApkPath;
-            string outputPath = GetArgValue("-buildOutput", defaultOut);
+            string outputPath = GetArgValue("-buildOutput", GetArgValue("-customBuildPath", defaultOut));
+            bool isAab = buildAppBundle || HasArg("-buildAppBundle") ||
+                         string.Equals(GetArgValue("-androidExportType", ""), "androidAppBundle", StringComparison.OrdinalIgnoreCase) ||
+                         outputPath.EndsWith(".aab", StringComparison.OrdinalIgnoreCase);
+            EditorUserBuildSettings.buildAppBundle = isAab;
+            if (!outputPath.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) &&
+                !outputPath.EndsWith(".aab", StringComparison.OrdinalIgnoreCase))
+            {
+                outputPath += isAab ? ".aab" : ".apk";
+            }
             string outputDir = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrEmpty(outputDir) && !Directory.Exists(outputDir))
                 Directory.CreateDirectory(outputDir);
