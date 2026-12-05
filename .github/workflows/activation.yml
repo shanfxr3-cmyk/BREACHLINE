@@ -1,7 +1,7 @@
 name: Acquire Unity Activation File (.alf)
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
 
 jobs:
   activation:
