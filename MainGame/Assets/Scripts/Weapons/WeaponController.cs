@@ -46,7 +46,10 @@ namespace TacticalFPS
 
         private readonly RaycastHit[] _rayBuffer = new RaycastHit[16];
         private readonly Queue<GameObject> _decalPool = new Queue<GameObject>();
+        private readonly Queue<GameObject> _sparkPool = new Queue<GameObject>();
+        private GameObject _sparksPrefab;
         private const int MaxDecals = 36;
+        private const int MaxSparks = 4;
 
         public WeaponConfig CurrentConfig => (arsenal != null && arsenal.Length > 0 && _equippedIndex >= 0 && _equippedIndex < arsenal.Length) ? arsenal[_equippedIndex] : null;
         private WeaponViewInstance ActiveView => (_states != null && _equippedIndex >= 0 && _equippedIndex < _states.Length) ? _states[_equippedIndex].View : null;
@@ -68,6 +71,7 @@ namespace TacticalFPS
             if (fpsController == null) fpsController = FindFirstObjectByType<FPSController>();
             if (audioManager == null) audioManager = FindFirstObjectByType<TacticalAudioManager>();
 
+            _sparksPrefab = Resources.Load<GameObject>("VFX/SparksEffect");
             EnsureArsenalLoaded();
             BuildArsenalViews();
             EquipIndex(0);
@@ -361,6 +365,7 @@ namespace TacticalFPS
 
                 // Environment surface hit
                 SpawnDecal(hit.point, hit.normal);
+                SpawnImpactSparks(hit.point, hit.normal);
                 audioManager?.PlayBulletImpact(hit.point);
 
                 // Simple penetration check based on SurfaceTag resistance
@@ -451,6 +456,32 @@ namespace TacticalFPS
             decal.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.09f, 0.14f);
             decal.SetActive(true);
             _decalPool.Enqueue(decal);
+        }
+
+        private void SpawnImpactSparks(Vector3 point, Vector3 normal)
+        {
+            if (_sparksPrefab == null) return;
+            GameObject fx = null;
+            while (_sparkPool.Count >= MaxSparks && fx == null)
+                fx = _sparkPool.Dequeue();
+
+            if (fx == null)
+            {
+                fx = Instantiate(_sparksPrefab);
+                fx.name = "BulletSparksFX";
+                foreach (var rend in fx.GetComponentsInChildren<ParticleSystemRenderer>(true))
+                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            fx.transform.position = point + normal * 0.02f;
+            fx.transform.rotation = Quaternion.LookRotation(normal);
+            fx.SetActive(true);
+            foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ps.Clear(true);
+                ps.Play(true);
+            }
+            _sparkPool.Enqueue(fx);
         }
 
         private IEnumerator ReloadRoutine()

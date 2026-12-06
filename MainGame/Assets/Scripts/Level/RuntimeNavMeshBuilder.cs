@@ -10,13 +10,22 @@ namespace TacticalFPS
     [DefaultExecutionOrder(-60)]
     public class RuntimeNavMeshBuilder : MonoBehaviour
     {
-        [SerializeField] private Vector3 boundsSize = new Vector3(96f, 20f, 96f);
+        [SerializeField] private Vector3 boundsCenter = Vector3.zero;
+        [SerializeField] private Vector3 boundsSize = new Vector3(180f, 60f, 180f);
         [SerializeField] private LayerMask includedLayers = ~0;
+        [SerializeField] private float voxelSize = 0.35f;
 
         private NavMeshData _navMeshData;
         private NavMeshDataInstance _instance;
-        private readonly List<NavMeshBuildSource> _sources = new List<NavMeshBuildSource>(128);
+        private readonly List<NavMeshBuildSource> _sources = new List<NavMeshBuildSource>(256);
         private readonly List<NavMeshBuildMarkup> _markups = new List<NavMeshBuildMarkup>();
+
+        public void ConfigureBounds(Vector3 center, Vector3 size, float customVoxelSize = 0.35f)
+        {
+            boundsCenter = center;
+            boundsSize = size;
+            voxelSize = Mathf.Clamp(customVoxelSize, 0.15f, 0.8f);
+        }
 
         private void Awake()
         {
@@ -47,10 +56,17 @@ namespace TacticalFPS
             NavMeshBuildSettings settings = NavMesh.GetSettingsByID(0);
             settings.agentRadius = 0.38f;
             settings.agentHeight = 1.8f;
-            settings.agentSlope = 45f;
-            settings.agentClimb = 0.4f;
+            settings.agentSlope = 46f;
+            settings.agentClimb = 0.45f;
+            if (voxelSize > 0.05f)
+            {
+                settings.overrideVoxelSize = true;
+                settings.voxelSize = voxelSize;
+                settings.overrideTileSize = true;
+                settings.tileSize = 128;
+            }
 
-            var bounds = new Bounds(Vector3.zero, boundsSize);
+            var bounds = new Bounds(boundsCenter, boundsSize);
             _navMeshData = NavMeshBuilder.BuildNavMeshData(settings, _sources, bounds, transform.position, transform.rotation);
             if (_navMeshData != null)
             {
@@ -66,7 +82,7 @@ namespace TacticalFPS
             {
                 NavMeshAgent agent = agents[i];
                 if (agent == null || !agent.enabled || agent.isOnNavMesh) continue;
-                if (NavMesh.SamplePosition(agent.transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                if (NavMesh.SamplePosition(agent.transform.position, out NavMeshHit hit, 8f, NavMesh.AllAreas))
                 {
                     agent.Warp(hit.position);
                 }

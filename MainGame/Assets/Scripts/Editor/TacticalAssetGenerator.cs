@@ -34,6 +34,7 @@ namespace GTA.Editor
             EnsureFolder("Assets/Models", "External");
             EnsureFolder("Assets/Resources", "Models");
             EnsureFolder("Assets/Resources/Models", "External");
+            EnsureFolder("Assets/Resources", "VFX");
 
             GenerateWeapons();
             GenerateKitTextures();
@@ -574,6 +575,8 @@ namespace GTA.Editor
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
             if (urpLit == null) return;
 
+            UpgradeExternalPackMaterialsToURP(urpLit);
+
             // 0) Fix external NormalMap importer flags first so _BumpMap assignments render crisp normals
             var extTextures = new System.Collections.Generic.List<(string lower, Texture2D tex, bool isNormal, bool isMetallic, bool isRough, bool isAo, bool isAlbedo)>();
             string[] extTexGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Models/External" });
@@ -677,66 +680,285 @@ namespace GTA.Editor
 
             // 3) Auto-bind external weapon FBX/OBJ files into Resources/Models/External/Weapon_<id>.prefab
             string[] modelGuids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
-            if (modelGuids.Length == 0) return;
-
-            var bindings = new (string id, string[] keys)[]
+            if (modelGuids.Length > 0)
             {
-                ("kestrel9", new[] { "pistol", "handgun", "revolver", "blastera", "blaster_a", "sidearm" }),
-                ("viper45", new[] { "smg", "uzi", "mp5", "blasterb", "blaster_b", "submachine" }),
-                ("m47carbine", new[] { "carbine", "rifle", "assault", "m4", "ak", "blasterc", "blaster_c" }),
-                ("sable12", new[] { "shotgun", "pump", "blasterd", "blaster_d" }),
-                ("valkyrie762", new[] { "sniper", "marksman", "dmr", "blastere", "blaster_e" }),
-            };
-
-            foreach (var b in bindings)
-            {
-                string prefabPath = $"Assets/Resources/Models/External/Weapon_{b.id}.prefab";
-                for (int i = 0; i < modelGuids.Length; i++)
+                var bindings = new (string id, string[] keys)[]
                 {
-                    string mPath = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
-                    string nameLower = Path.GetFileNameWithoutExtension(mPath).ToLowerInvariant();
-                    bool matched = false;
-                    for (int k = 0; k < b.keys.Length; k++)
+                    ("kestrel9", new[] { "pistol", "handgun", "revolver", "blastera", "blaster_a", "sidearm" }),
+                    ("viper45", new[] { "smg", "uzi", "mp5", "blasterb", "blaster_b", "submachine" }),
+                    ("m47carbine", new[] { "carbine", "rifle", "assault", "m4", "ak", "blasterc", "blaster_c" }),
+                    ("sable12", new[] { "shotgun", "pump", "blasterd", "blaster_d" }),
+                    ("valkyrie762", new[] { "sniper", "marksman", "dmr", "blastere", "blaster_e" }),
+                };
+
+                foreach (var b in bindings)
+                {
+                    string prefabPath = $"Assets/Resources/Models/External/Weapon_{b.id}.prefab";
+                    for (int i = 0; i < modelGuids.Length; i++)
                     {
-                        if (nameLower.Contains(b.keys[k])) { matched = true; break; }
-                    }
-                    if (!matched) continue;
-
-                    var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(mPath);
-                    if (modelObj == null) continue;
-
-                    var temp = (GameObject)PrefabUtility.InstantiatePrefab(modelObj);
-                    if (PrefabUtility.IsPartOfPrefabInstance(temp))
-                        PrefabUtility.UnpackPrefabInstance(temp, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-
-                    foreach (var col in temp.GetComponentsInChildren<Collider>(true))
-                        Object.DestroyImmediate(col);
-                    foreach (var r in temp.GetComponentsInChildren<Renderer>(true))
-                    {
-                        var mats = r.sharedMaterials;
-                        for (int m = 0; m < mats.Length; m++)
+                        string mPath = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
+                        string nameLower = Path.GetFileNameWithoutExtension(mPath).ToLowerInvariant();
+                        bool matched = false;
+                        for (int k = 0; k < b.keys.Length; k++)
                         {
-                            if (mats[m] == null || mats[m].shader == null || mats[m].shader.name == "Standard" || mats[m].shader.name == "Hidden/InternalErrorShader")
-                            {
-                                var fallback = AssetDatabase.LoadAssetAtPath<Material>($"{TacticalMatsFolder}/Tac_SteelDark.mat");
-                                if (fallback != null) mats[m] = fallback;
-                            }
+                            if (nameLower.Contains(b.keys[k])) { matched = true; break; }
                         }
-                        r.sharedMaterials = mats;
+                        if (!matched) continue;
+
+                        WeaponConfig matchedCfg = AssetDatabase.LoadAssetAtPath<WeaponConfig>($"{WeaponsFolder}/{GetWeaponAssetFile(b.id)}.asset");
+                        if (SaveAlignedWeaponExternalPrefab(mPath, prefabPath, b.id, matchedCfg))
+                            break;
                     }
-
-                    WeaponConfig matchedCfg = AssetDatabase.LoadAssetAtPath<WeaponConfig>($"{WeaponsFolder}/{GetWeaponAssetFile(b.id)}.asset");
-                    var rootWrapper = new GameObject($"Weapon_{b.id}_Root");
-                    var alignedPivot = new GameObject("AlignedPivot");
-                    alignedPivot.transform.SetParent(rootWrapper.transform, false);
-                    temp.transform.SetParent(alignedPivot.transform, false);
-                    AlignWeaponPivotGeometry(rootWrapper, alignedPivot, matchedCfg);
-
-                    PrefabUtility.SaveAsPrefabAsset(rootWrapper, prefabPath);
-                    Object.DestroyImmediate(rootWrapper);
-                    break;
                 }
             }
+
+            BindExternalPackAssets();
+        }
+
+        private static bool SaveAlignedWeaponExternalPrefab(string sourcePath, string outPrefabPath, string weaponId, WeaponConfig matchedCfg)
+        {
+            var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(sourcePath);
+            if (modelObj == null) return false;
+
+            var temp = (GameObject)PrefabUtility.InstantiatePrefab(modelObj);
+            if (temp == null) return false;
+            if (PrefabUtility.IsPartOfPrefabInstance(temp))
+                PrefabUtility.UnpackPrefabInstance(temp, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            foreach (var col in temp.GetComponentsInChildren<Collider>(true))
+                Object.DestroyImmediate(col);
+            foreach (Transform t in temp.GetComponentsInChildren<Transform>(true))
+                GameObjectUtility.RemoveMonoBehavioursWithMissingScript(t.gameObject);
+
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            var fallbackMat = AssetDatabase.LoadAssetAtPath<Material>($"{TacticalMatsFolder}/Tac_SteelDark.mat");
+            foreach (var r in temp.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == null || mats[m].shader == null || mats[m].shader.name == "Hidden/InternalErrorShader" ||
+                        (urpLit != null && mats[m].shader != urpLit && !mats[m].shader.name.StartsWith("Universal Render Pipeline")))
+                    {
+                        if (fallbackMat != null) mats[m] = fallbackMat;
+                    }
+                }
+                r.sharedMaterials = mats;
+            }
+
+            var rootWrapper = new GameObject($"Weapon_{weaponId}_Root");
+            var alignedPivot = new GameObject("AlignedPivot");
+            alignedPivot.transform.SetParent(rootWrapper.transform, false);
+            temp.transform.SetParent(alignedPivot.transform, false);
+            AlignWeaponPivotGeometry(rootWrapper, alignedPivot, matchedCfg);
+
+            PrefabUtility.SaveAsPrefabAsset(rootWrapper, outPrefabPath);
+            Object.DestroyImmediate(rootWrapper);
+            return true;
+        }
+
+        private static void BindExternalPackAssets()
+        {
+            if (!Directory.Exists("Assets/ExternalPacks")) return;
+
+            // Preserve 100% polygons on hero weapon/grenade FBXs
+            foreach (string folder in new[] { "Assets/ExternalPacks/FA_Weapons", "Assets/ExternalPacks/ChamferZone_AKM", "Assets/ExternalPacks/ChamferZone_Grenade" })
+            {
+                if (!Directory.Exists(folder)) continue;
+                foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { folder }))
+                {
+                    string mp = AssetDatabase.GUIDToAssetPath(guid);
+                    var mi = AssetImporter.GetAtPath(mp) as ModelImporter;
+                    if (mi != null && mi.meshCompression != ModelImporterMeshCompression.Off)
+                    {
+                        mi.meshCompression = ModelImporterMeshCompression.Off;
+                        mi.SaveAndReimport();
+                    }
+                }
+            }
+
+            // Wire FA M9T (Black) -> KESTREL-9, ChamferZone WPN_AKM -> M47-CARBINE
+            const string m9tPath = "Assets/ExternalPacks/FA_Weapons/GILD/FA FPS Weapons - Free/FA M9T/Prefabs/URP/FA M9T (Black).prefab";
+            if (File.Exists(m9tPath))
+            {
+                var cfg = AssetDatabase.LoadAssetAtPath<WeaponConfig>($"{WeaponsFolder}/Kestrel-9.asset");
+                if (SaveAlignedWeaponExternalPrefab(m9tPath, "Assets/Resources/Models/External/Weapon_kestrel9.prefab", "kestrel9", cfg))
+                    Debug.Log("[TacticalAssetGenerator] Bound FA M9T (Black) to Weapon_kestrel9");
+            }
+
+            const string akmPath = "Assets/ExternalPacks/ChamferZone_AKM/Weapons_ChamferZone/AKM/WPN_AKM.FBX";
+            if (File.Exists(akmPath))
+            {
+                var cfg = AssetDatabase.LoadAssetAtPath<WeaponConfig>($"{WeaponsFolder}/M47-Carbine.asset");
+                if (SaveAlignedWeaponExternalPrefab(akmPath, "Assets/Resources/Models/External/Weapon_m47carbine.prefab", "m47carbine", cfg))
+                    Debug.Log("[TacticalAssetGenerator] Bound ChamferZone WPN_AKM to Weapon_m47carbine");
+            }
+
+            const string grenadePath = "Assets/ExternalPacks/ChamferZone_Grenade/Weapons_ChamferZone/Grenade/WPN_MK2Grenade.FBX";
+            if (File.Exists(grenadePath))
+            {
+                var gObj = AssetDatabase.LoadAssetAtPath<GameObject>(grenadePath);
+                if (gObj != null)
+                {
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(gObj);
+                    if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                        PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                    foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                    var rends = inst.GetComponentsInChildren<Renderer>(true);
+                    if (rends != null && rends.Length > 0)
+                    {
+                        Bounds gb = rends[0].bounds;
+                        for (int k = 1; k < rends.Length; k++) gb.Encapsulate(rends[k].bounds);
+                        if (gb.size.y > 0.005f)
+                        {
+                            float gScale = Mathf.Clamp(0.11f / gb.size.y, 0.001f, 50f);
+                            inst.transform.localScale *= gScale;
+                        }
+                    }
+                    PrefabUtility.SaveAsPrefabAsset(inst, "Assets/Resources/Models/External/Prop_MK2Grenade.prefab");
+                    Object.DestroyImmediate(inst);
+                }
+            }
+
+            const string sparksSrc = "Assets/ExternalPacks/Unity_ParticlePack/UnityTechnologies/ParticlePack/EffectExamples/Legacy Particles/Prefabs/SparksEffect.prefab";
+            if (File.Exists(sparksSrc))
+            {
+                var spObj = AssetDatabase.LoadAssetAtPath<GameObject>(sparksSrc);
+                if (spObj != null)
+                {
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(spObj);
+                    if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                        PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                    foreach (Transform t in inst.GetComponentsInChildren<Transform>(true))
+                        GameObjectUtility.RemoveMonoBehavioursWithMissingScript(t.gameObject);
+                    PrefabUtility.SaveAsPrefabAsset(inst, "Assets/Resources/VFX/SparksEffect.prefab");
+                    Object.DestroyImmediate(inst);
+                }
+            }
+        }
+
+        private static void UpgradeExternalPackMaterialsToURP(Shader urpLit)
+        {
+            if (!Directory.Exists("Assets/ExternalPacks")) return;
+            Shader urpParticles = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            string[] matGuids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/ExternalPacks" });
+            int upgraded = 0;
+
+            for (int i = 0; i < matGuids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(matGuids[i]);
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null) continue;
+
+                string lower = path.ToLowerInvariant();
+                bool isParticle = lower.Contains("unity_particlepack") && urpParticles != null;
+                bool alreadyUrp = mat.shader != null && mat.shader.name.StartsWith("Universal Render Pipeline");
+                if (alreadyUrp)
+                {
+                    if (!mat.enableInstancing && !isParticle)
+                    {
+                        mat.enableInstancing = true;
+                        EditorUtility.SetDirty(mat);
+                    }
+                    continue;
+                }
+
+                // Read saved texture & color slots via SerializedObject so HDRP / broken shaders keep all textures intact
+                Texture texAlbedo = null, texNormal = null, texMetallic = null, texOcclusion = null;
+                Vector2 albedoScale = Vector2.one;
+                Color baseCol = Color.white;
+
+                var so = new SerializedObject(mat);
+                SerializedProperty texEnvs = so.FindProperty("m_SavedProperties.m_TexEnvs");
+                if (texEnvs != null && texEnvs.isArray)
+                {
+                    for (int t = 0; t < texEnvs.arraySize; t++)
+                    {
+                        SerializedProperty entry = texEnvs.GetArrayElementAtIndex(t);
+                        string propName = entry.FindPropertyRelative("first")?.stringValue ?? string.Empty;
+                        SerializedProperty sec = entry.FindPropertyRelative("second");
+                        Texture tex = sec?.FindPropertyRelative("m_Texture")?.objectReferenceValue as Texture;
+                        if (tex == null) continue;
+
+                        if (propName == "_BaseMap" || propName == "_BaseColorMap" || propName == "_MainTex")
+                        {
+                            if (texAlbedo == null || propName == "_BaseColorMap" || propName == "_BaseMap")
+                            {
+                                texAlbedo = tex;
+                                SerializedProperty sc = sec.FindPropertyRelative("m_Scale");
+                                if (sc != null && sc.vector2Value.sqrMagnitude > 0.01f) albedoScale = sc.vector2Value;
+                            }
+                        }
+                        else if (propName == "_BumpMap" || propName == "_NormalMap")
+                        {
+                            if (texNormal == null || propName == "_NormalMap") texNormal = tex;
+                        }
+                        else if (propName == "_MetallicGlossMap" || propName == "_MaskMap")
+                        {
+                            if (texMetallic == null || propName == "_MetallicGlossMap") texMetallic = tex;
+                        }
+                        else if (propName == "_OcclusionMap")
+                        {
+                            texOcclusion = tex;
+                        }
+                    }
+                }
+
+                SerializedProperty colors = so.FindProperty("m_SavedProperties.m_Colors");
+                if (colors != null && colors.isArray)
+                {
+                    for (int c = 0; c < colors.arraySize; c++)
+                    {
+                        SerializedProperty entry = colors.GetArrayElementAtIndex(c);
+                        string propName = entry.FindPropertyRelative("first")?.stringValue ?? string.Empty;
+                        if (propName == "_BaseColor" || propName == "_Color" || propName == "_TintColor")
+                        {
+                            Color col = entry.FindPropertyRelative("second").colorValue;
+                            if (col.maxColorComponent > 0.01f) baseCol = col;
+                        }
+                    }
+                }
+
+                mat.shader = isParticle ? urpParticles : urpLit;
+                if (texAlbedo != null)
+                {
+                    mat.SetTexture("_BaseMap", texAlbedo);
+                    mat.SetTextureScale("_BaseMap", albedoScale);
+                }
+                mat.SetColor("_BaseColor", texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol);
+
+                if (!isParticle)
+                {
+                    if (texNormal != null)
+                    {
+                        mat.EnableKeyword("_NORMALMAP");
+                        mat.SetTexture("_BumpMap", texNormal);
+                        mat.SetFloat("_BumpScale", 0.9f);
+                    }
+                    if (texMetallic != null)
+                    {
+                        mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                        mat.SetTexture("_MetallicGlossMap", texMetallic);
+                    }
+                    if (texOcclusion != null)
+                    {
+                        mat.SetTexture("_OcclusionMap", texOcclusion);
+                    }
+                    if (lower.Contains("bush") || lower.Contains("leaf") || lower.Contains("pine") || lower.Contains("grass") || lower.Contains("fern") || lower.Contains("foliage"))
+                    {
+                        mat.SetFloat("_AlphaClip", 1f);
+                        mat.SetFloat("_Cutoff", 0.40f);
+                        mat.EnableKeyword("_ALPHATEST_ON");
+                    }
+                    mat.enableInstancing = true;
+                }
+
+                EditorUtility.SetDirty(mat);
+                upgraded++;
+            }
+
+            if (upgraded > 0)
+                Debug.Log($"[TacticalAssetGenerator] Upgraded {upgraded} ExternalPacks material(s) to URP.");
         }
 
         private static void ExtractRemapAndBakeCharacter(

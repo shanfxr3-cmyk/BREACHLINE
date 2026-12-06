@@ -320,28 +320,47 @@ namespace GTA.Editor
 
         public static void ConfigureTexturesASTC6x6()
         {
-            string[] searchRoots = System.IO.Directory.Exists("Assets/Models/External")
-                ? new[] { "Assets/Textures", "Assets/Models/External" }
-                : new[] { "Assets/Textures" };
-            string[] guids = AssetDatabase.FindAssets("t:Texture2D", searchRoots);
+            var roots = new List<string> { "Assets/Textures" };
+            if (System.IO.Directory.Exists("Assets/Models/External")) roots.Add("Assets/Models/External");
+            if (System.IO.Directory.Exists("Assets/ExternalPacks")) roots.Add("Assets/ExternalPacks");
+
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", roots.ToArray());
             foreach (string guid in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 var importer = AssetImporter.GetAtPath(path) as TextureImporter;
                 if (importer == null) continue;
 
+                string lower = path.ToLowerInvariant();
+                int targetMaxSize = 2048;
+                if (lower.Contains("/externalpacks/bookofthedead/") ||
+                    lower.Contains("/externalpacks/flooded_grounds/") ||
+                    lower.Contains("/externalpacks/unity_particlepack/"))
+                    targetMaxSize = 512;
+                else if (lower.Contains("/externalpacks/"))
+                    targetMaxSize = 1024;
+
                 bool changed = false;
+                if (lower.Contains("/externalpacks/") &&
+                    (lower.Contains("_normal.") || lower.Contains("_nrm.") || lower.Contains("_bump")) &&
+                    !lower.Contains("_normal_os") &&
+                    importer.textureType != TextureImporterType.NormalMap)
+                {
+                    importer.textureType = TextureImporterType.NormalMap;
+                    changed = true;
+                }
+
                 if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; changed = true; }
                 if (importer.anisoLevel != 8) { importer.anisoLevel = 8; changed = true; }
-                if (importer.maxTextureSize > 2048) { importer.maxTextureSize = 2048; changed = true; }
+                if (importer.maxTextureSize > targetMaxSize) { importer.maxTextureSize = targetMaxSize; changed = true; }
 
                 var androidSettings = importer.GetPlatformTextureSettings("Android");
                 if (!androidSettings.overridden ||
                     androidSettings.format != TextureImporterFormat.ASTC_6x6 ||
-                    androidSettings.maxTextureSize > 2048)
+                    androidSettings.maxTextureSize > targetMaxSize)
                 {
                     androidSettings.overridden = true;
-                    androidSettings.maxTextureSize = 2048;
+                    androidSettings.maxTextureSize = targetMaxSize;
                     androidSettings.format = TextureImporterFormat.ASTC_6x6;
                     importer.SetPlatformTextureSettings(androidSettings);
                     changed = true;

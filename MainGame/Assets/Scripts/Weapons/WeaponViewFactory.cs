@@ -432,12 +432,24 @@ namespace TacticalFPS
                 propRoot.transform.localRotation = Quaternion.Euler(6f, -24f, 0f);
                 propRoot.transform.localScale = Vector3.one;
 
-                Material bodyMat = CreateFlatWeaponMaterial(new Color(0.11f, 0.12f, 0.13f, 1f), 0.55f, 0.42f);
-                Material accentMat = CreateFlatWeaponMaterial(new Color(0.20f, 0.22f, 0.20f, 1f), 0.35f, 0.35f);
-                CreatePart("AI_Receiver", PrimitiveType.Cube, propRoot.transform, Vector3.zero, new Vector3(0.036f, 0.055f, 0.34f), bodyMat, 0);
-                CreatePart("AI_Stock", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, -0.01f, -0.20f), new Vector3(0.028f, 0.065f, 0.16f), accentMat, 0);
-                CreatePart("AI_Magazine", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, -0.065f, 0.04f), new Vector3(0.024f, 0.11f, 0.045f), accentMat, 0, Quaternion.Euler(10f, 0f, 0f));
-                CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.25f), new Vector3(0.015f, 0.13f, 0.015f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
+                GameObject extAkm = Resources.Load<GameObject>("Models/External/Weapon_m47carbine");
+                if (extAkm != null)
+                {
+                    var akmInst = Object.Instantiate(extAkm, propRoot.transform, false);
+                    akmInst.name = "AI_ExternalAKM";
+                    akmInst.transform.localScale = Vector3.one * 0.88f;
+                    foreach (var c in akmInst.GetComponentsInChildren<Collider>(true))
+                        Object.Destroy(c);
+                }
+                else
+                {
+                    Material bodyMat = CreateFlatWeaponMaterial(new Color(0.11f, 0.12f, 0.13f, 1f), 0.55f, 0.42f);
+                    Material accentMat = CreateFlatWeaponMaterial(new Color(0.20f, 0.22f, 0.20f, 1f), 0.35f, 0.35f);
+                    CreatePart("AI_Receiver", PrimitiveType.Cube, propRoot.transform, Vector3.zero, new Vector3(0.036f, 0.055f, 0.34f), bodyMat, 0);
+                    CreatePart("AI_Stock", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, -0.01f, -0.20f), new Vector3(0.028f, 0.065f, 0.16f), accentMat, 0);
+                    CreatePart("AI_Magazine", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, -0.065f, 0.04f), new Vector3(0.024f, 0.11f, 0.045f), accentMat, 0, Quaternion.Euler(10f, 0f, 0f));
+                    CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.25f), new Vector3(0.015f, 0.13f, 0.015f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
+                }
 
                 Material iffMat = CreateFlatWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
                 if (iffMat != null)

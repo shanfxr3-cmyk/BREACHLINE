@@ -12,15 +12,25 @@ using TacticalFPS;
 namespace GTA.Editor
 {
     /// <summary>
-    /// P5 Modular CQB Level Generator:
-    /// builds Assets/Scenes/TacticalCQB.unity cleanly via Editor APIs so Unity assigns real GUIDs.
-    /// Includes penetrable partitions, metal/wood cover + CoverNodes, NavMesh baker,
-    /// player full-body rig, squad mates, tactical AI hostiles, objectives, and audio.
+    /// Open-World Book of the Dead + Flooded Grounds Level Generator:
+    /// builds a 360m x 360m URP Terrain valley populated with Flooded Grounds outposts
+    /// and Book of the Dead forests, cliffs, rocks, stumps, and foliage partitioned into
+    /// view/distance-streamed cells via WorldCellStreamer for 30+ FPS on mobile GPUs.
     /// </summary>
     public static class TacticalLevelGenerator
     {
         public const string ScenePath = "Assets/Scenes/TacticalCQB.unity";
         private const string FallbackScenePath = "Assets/Scenes/GTA_StreetSlice.unity";
+        private const string TerrainFolder = "Assets/Resources/Terrain";
+
+        private const float WorldSize = 360f;
+        private const float WorldHalf = 180f;
+        private const float MaxTerrainHeight = 36f;
+        private const int HeightmapRes = 257;
+        private const int AlphamapRes = 256;
+        private const float SectorSize = 45f;
+
+        private static Terrain _activeTerrain;
 
         [MenuItem("Tools/TacticalFPS/Build Tactical CQB Level")]
         public static void GenerateLevel()
@@ -31,9 +41,10 @@ namespace GTA.Editor
                 AssetDatabase.CreateFolder("Assets", "Scenes");
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            _activeTerrain = null;
 
             ConfigureEnvironmentLighting();
-            BuildModularCompound();
+            BuildOpenWorldBookOfTheDeadMap();
             BuildAudioAndMission();
             BuildPlayer();
             BuildSquadMates();
@@ -43,7 +54,7 @@ namespace GTA.Editor
             EditorSceneManager.SaveScene(scene, ScenePath);
             RegisterBuildScenes();
             AssetDatabase.SaveAssets();
-            Debug.Log($"[TacticalLevelGenerator] Generated and saved modular CQB level at {ScenePath}");
+            Debug.Log($"[TacticalLevelGenerator] Generated open-world BookOfTheDead + Flooded Grounds level at {ScenePath}");
         }
 
         private static void ConfigureEnvironmentLighting()
@@ -52,87 +63,671 @@ namespace GTA.Editor
             if (sky != null) RenderSettings.skybox = sky;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.55f, 0.64f, 0.76f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.48f, 0.50f, 0.54f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.22f, 0.23f, 0.25f, 1f);
-            RenderSettings.ambientIntensity = 1.05f;
+            RenderSettings.ambientSkyColor = new Color(0.50f, 0.58f, 0.66f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.45f, 0.48f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.18f, 0.20f, 0.18f, 1f);
+            RenderSettings.ambientIntensity = 1.0f;
+
+            // Misty pine forest fog hides cell culling seamlessly on mobile draw distance
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.56f, 0.60f, 0.65f, 1f);
-            RenderSettings.fogDensity = 0.006f;
+            RenderSettings.fogColor = new Color(0.44f, 0.49f, 0.52f, 1f);
+            RenderSettings.fogDensity = 0.0115f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.96f, 0.90f, 1f);
-            sun.intensity = 1.9f;
+            sun.color = new Color(1.0f, 0.93f, 0.84f, 1f);
+            sun.intensity = 1.75f;
             sun.shadows = LightShadows.Soft;
-            sunGo.transform.rotation = Quaternion.Euler(46f, -35f, 0f);
+            sunGo.transform.rotation = Quaternion.Euler(38f, -32f, 0f);
             RenderSettings.sun = sun;
         }
 
-        private static void BuildModularCompound()
+        private static float RoadCenterX(float wz)
+        {
+            return 6.0f * Mathf.Sin(wz * 0.032f);
+        }
+
+        private static float SmoothFalloff(float dist, float flatRadius, float blendWidth)
+        {
+            if (dist <= flatRadius) return 1f;
+            if (dist >= flatRadius + blendWidth) return 0f;
+            float t = (dist - flatRadius) / blendWidth;
+            return 1f - (t * t * (3f - 2f * t));
+        }
+
+        private static float EvaluateOpenWorldHeight(float wx, float wz)
+        {
+            // Gentle north-rising forest valley + macro rolling hills
+            float nx = (wx + WorldHalf) / WorldSize;
+            float nz = (wz + WorldHalf) / WorldSize;
+            float macro = Mathf.PerlinNoise(nx * 4.2f + 1.3f, nz * 4.2f + 2.7f) * 4.6f;
+            float detail = Mathf.PerlinNoise(nx * 11.5f + 5.1f, nz * 11.5f + 8.4f) * 1.15f;
+
+            float valleyGrade = 2.0f + Mathf.Clamp(wz + 50f, 0f, 150f) * 0.012f;
+            float rawH = valleyGrade + macro * 0.55f + detail * 0.35f;
+
+            // Raised canyon rim & mountain slopes past tactical valley (r > 72m)
+            float radial = Mathf.Sqrt(wx * wx + (wz - 12f) * (wz - 12f));
+            if (radial > 72f)
+            {
+                float rimT = Mathf.Clamp01((radial - 72f) / 92f);
+                float ridgeNoise = 0.55f + 0.90f * Mathf.PerlinNoise(nx * 5.6f + 12f, nz * 5.6f + 3f);
+                rawH += rimT * rimT * 24f * ridgeNoise;
+            }
+
+            // Smoothly level the winding forest road & 5 tactical outpost clearings
+            float roadDist = Mathf.Abs(wx - RoadCenterX(wz));
+            float roadMask = (wz >= -135f && wz <= 125f) ? SmoothFalloff(roadDist, 4.2f, 7.5f) : 0f;
+            float roadTargetH = valleyGrade + 1.6f;
+
+            float spawnMask = SmoothFalloff(Vector2.Distance(new Vector2(wx, wz), new Vector2(RoadCenterX(-34f), -34f)), 9f, 10f);
+            float guardMask = SmoothFalloff(Vector2.Distance(new Vector2(wx, wz), new Vector2(0f, -10f)), 10f, 10f);
+            float cabinMask = SmoothFalloff(Vector2.Distance(new Vector2(wx, wz), new Vector2(-17f, 18f)), 11f, 11f);
+            float barnMask = SmoothFalloff(Vector2.Distance(new Vector2(wx, wz), new Vector2(14f, 45f)), 13f, 12f);
+            float exfilMask = SmoothFalloff(Vector2.Distance(new Vector2(wx, wz), new Vector2(RoadCenterX(68f), 68f)), 9f, 10f);
+
+            float flatMask = Mathf.Max(roadMask, Mathf.Max(spawnMask, Mathf.Max(guardMask, Mathf.Max(cabinMask, Mathf.Max(barnMask, exfilMask)))));
+            return Mathf.Lerp(rawH, roadTargetH, flatMask);
+        }
+
+        private static float SampleTerrainWorldY(float wx, float wz)
+        {
+            if (_activeTerrain != null)
+                return _activeTerrain.SampleHeight(new Vector3(wx, 0f, wz)) + _activeTerrain.transform.position.y;
+            return EvaluateOpenWorldHeight(wx, wz);
+        }
+
+        private static void EnsureFolderRecursive(string folderPath)
+        {
+            if (AssetDatabase.IsValidFolder(folderPath)) return;
+            string[] parts = folderPath.Split('/');
+            string cur = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = $"{cur}/{parts[i]}";
+                if (!AssetDatabase.IsValidFolder(next))
+                    AssetDatabase.CreateFolder(cur, parts[i]);
+                cur = next;
+            }
+        }
+
+        private static TerrainLayer CreateAndSaveTerrainLayer(string assetName, string albedoPath, string normalPath, Vector2 tileSize)
+        {
+            string fullPath = $"{TerrainFolder}/{assetName}.terrainlayer";
+            AssetDatabase.DeleteAsset(fullPath);
+
+            var layer = new TerrainLayer
+            {
+                diffuseTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(albedoPath),
+                normalMapTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath),
+                normalScale = 0.85f,
+                tileSize = tileSize,
+                smoothness = 0.08f,
+                metallic = 0f
+            };
+            AssetDatabase.CreateAsset(layer, fullPath);
+            return layer;
+        }
+
+        private static Terrain BuildSculptedTerrain(Transform navMeshParent, int envLayer)
+        {
+            EnsureFolderRecursive(TerrainFolder);
+
+            string tdPath = $"{TerrainFolder}/OpenWorld_TerrainData.asset";
+            string matPath = $"{TerrainFolder}/OpenWorld_Terrain.mat";
+            AssetDatabase.DeleteAsset(tdPath);
+            AssetDatabase.DeleteAsset(matPath);
+
+            var td = new TerrainData
+            {
+                heightmapResolution = HeightmapRes,
+                alphamapResolution = AlphamapRes,
+                size = new Vector3(WorldSize, MaxTerrainHeight, WorldSize)
+            };
+
+            // 1. Heightmap
+            float[,] heights = new float[HeightmapRes, HeightmapRes];
+            for (int z = 0; z < HeightmapRes; z++)
+            {
+                float wz = -WorldHalf + ((float)z / (HeightmapRes - 1)) * WorldSize;
+                for (int x = 0; x < HeightmapRes; x++)
+                {
+                    float wx = -WorldHalf + ((float)x / (HeightmapRes - 1)) * WorldSize;
+                    heights[z, x] = Mathf.Clamp01(EvaluateOpenWorldHeight(wx, wz) / MaxTerrainHeight);
+                }
+            }
+            td.SetHeights(0, 0, heights);
+
+            // 2. Real BookOfTheDead + Flooded Grounds TerrainLayers
+            TerrainLayer grassLush = CreateAndSaveTerrainLayer(
+                "Layer_LushGrass",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_pe1jvwp0/Grass_pe1jvwp0_Albedo.png",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_pe1jvwp0/Grass_pe1jvwp0_normal.png",
+                new Vector2(10f, 10f));
+
+            TerrainLayer grassDried = CreateAndSaveTerrainLayer(
+                "Layer_DriedForest",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_Dried_omgra0/Grass_Dried_omgra0_Albedo.png",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_Dried_omgra0/Grass_Dried_omgra0_normal.png",
+                new Vector2(9f, 9f));
+
+            TerrainLayer roadAsphalt = CreateAndSaveTerrainLayer(
+                "Layer_RoadAsphalt",
+                "Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Content/Textures/GR_Asphalt1_AS.png",
+                "Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Content/Textures/GR_Asphalt1_N.png",
+                new Vector2(7f, 7f));
+
+            TerrainLayer mossRock = CreateAndSaveTerrainLayer(
+                "Layer_MossRock",
+                "Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Content/Textures/GR_Moss1_AS.png",
+                "Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Content/Textures/GR_Moss1_N.png",
+                new Vector2(12f, 12f));
+
+            td.terrainLayers = new[] { grassLush, grassDried, roadAsphalt, mossRock };
+
+            // 3. Splatmap blending: asphalt road, clearing earth, mossy steep slopes, lush forest floor
+            float[,,] splat = new float[AlphamapRes, AlphamapRes, 4];
+            for (int z = 0; z < AlphamapRes; z++)
+            {
+                float normZ = (float)z / (AlphamapRes - 1);
+                float wz = -WorldHalf + normZ * WorldSize;
+                for (int x = 0; x < AlphamapRes; x++)
+                {
+                    float normX = (float)x / (AlphamapRes - 1);
+                    float wx = -WorldHalf + normX * WorldSize;
+
+                    float steepness = td.GetSteepness(normX, normZ);
+                    float roadDist = Mathf.Abs(wx - RoadCenterX(wz));
+                    float roadW = (wz >= -135f && wz <= 125f) ? SmoothFalloff(roadDist, 3.0f, 3.4f) : 0f;
+
+                    float cabinClearing = SmoothFalloff(Vector2.Distance(new Vector2(wx, wz), new Vector2(-17f, 18f)), 7f, 6f);
+                    float barnClearing = SmoothFalloff(Vector2.Distance(new Vector2(wx, wz), new Vector2(14f, 45f)), 8f, 7f);
+
+                    float rockW = Mathf.Clamp01((steepness - 18f) / 18f);
+                    float dryW = Mathf.Clamp01(Mathf.PerlinNoise(normX * 7f, normZ * 7f) * 0.7f + (cabinClearing + barnClearing) * 0.65f);
+                    float lushW = Mathf.Max(0.15f, 1.0f - dryW * 0.6f);
+
+                    // Road overrides undergrowth cleanly
+                    float envScale = 1f - roadW;
+                    float w0 = lushW * (1f - rockW) * envScale;
+                    float w1 = dryW * (1f - rockW) * envScale;
+                    float w2 = roadW;
+                    float w3 = rockW * envScale;
+
+                    float sum = Mathf.Max(0.0001f, w0 + w1 + w2 + w3);
+                    splat[z, x, 0] = w0 / sum;
+                    splat[z, x, 1] = w1 / sum;
+                    splat[z, x, 2] = w2 / sum;
+                    splat[z, x, 3] = w3 / sum;
+                }
+            }
+            td.SetAlphamaps(0, 0, splat);
+            AssetDatabase.CreateAsset(td, tdPath);
+
+            Shader terrainShader = Shader.Find("Universal Render Pipeline/Terrain/Lit")
+                ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            var terrainMat = new Material(terrainShader);
+            AssetDatabase.CreateAsset(terrainMat, matPath);
+
+            var terrainGo = new GameObject("OpenWorld_Terrain");
+            terrainGo.layer = envLayer;
+            terrainGo.transform.SetParent(navMeshParent, false);
+            terrainGo.transform.position = new Vector3(-WorldHalf, 0f, -WorldHalf);
+
+            var terrain = terrainGo.AddComponent<Terrain>();
+            terrain.terrainData = td;
+            terrain.materialTemplate = terrainMat;
+            terrain.heightmapPixelError = 12f;
+            terrain.basemapDistance = 95f;
+            terrain.drawTreesAndFoliage = false;
+            terrain.shadowCastingMode = ShadowCastingMode.Off;
+
+            var tCollider = terrainGo.AddComponent<TerrainCollider>();
+            tCollider.terrainData = td;
+            terrainGo.AddComponent<SurfaceTag>().Configure(SurfaceMaterial.Gravel, 4);
+
+            return terrain;
+        }
+
+        private static void BuildOpenWorldBookOfTheDeadMap()
         {
             int envLayer = LayerMask.NameToLayer("Environment");
             if (envLayer < 0) envLayer = 0;
 
-            var levelRoot = new GameObject("LevelGeometry");
-            levelRoot.layer = envLayer;
-            levelRoot.AddComponent<RuntimeNavMeshBuilder>();
+            var navRoot = new GameObject("NavMeshRoot");
+            navRoot.layer = envLayer;
+            var navBuilder = navRoot.AddComponent<RuntimeNavMeshBuilder>();
+            navBuilder.ConfigureBounds(new Vector3(0f, 18f, 16f), new Vector3(170f, 60f, 175f), 0.38f);
 
-            var matConcrete = LoadMat("Tac_ConcreteFloor");
-            var matWall = LoadMat("Tac_WallExterior");
-            var matDrywall = LoadMat("Tac_DrywallPartition");
-            var matMetal = LoadMat("Tac_MetalCrate");
-            var matContainerRust = LoadMat("Tac_ContainerRust");
-            var matWood = LoadMat("Tac_WoodCover");
-            var matGravel = LoadMat("Tac_GravelFloor");
-            var matSteelDark = LoadMat("Tac_SteelDark");
-            var matBarrier = LoadMat("Tac_ConcreteBarrier");
+            _activeTerrain = BuildSculptedTerrain(navRoot.transform, envLayer);
 
-            // Modular floors: entry gravel courtyard + main CQB warehouse slab
-            CreateBlock("Floor_Courtyard", levelRoot.transform, new Vector3(0f, -0.25f, -12f), new Vector3(28f, 0.5f, 10f), matGravel, envLayer, SurfaceMaterial.Gravel, 4);
-            CreateBlock("Floor_MainHall", levelRoot.transform, new Vector3(0f, -0.25f, 5f), new Vector3(28f, 0.5f, 24f), matConcrete, envLayer, SurfaceMaterial.Concrete, 4);
+            var outpostsParent = new GameObject("FloodedGrounds_Outposts");
+            outpostsParent.layer = envLayer;
+            outpostsParent.transform.SetParent(navRoot.transform, false);
 
-            // Exterior perimeter walls with architectural plinths, coping & steel pillars
-            CreateWallWithTrim("Wall_North", levelRoot.transform, new Vector3(0f, 2.1f, 17f), new Vector3(28f, 4.2f, 0.5f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            CreateWallWithTrim("Wall_South_Left", levelRoot.transform, new Vector3(-8f, 2.1f, -17f), new Vector3(12f, 4.2f, 0.5f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            CreateWallWithTrim("Wall_South_Right", levelRoot.transform, new Vector3(8f, 2.1f, -17f), new Vector3(12f, 4.2f, 0.5f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            CreateWallWithTrim("Wall_South_Center", levelRoot.transform, new Vector3(0f, 2.1f, -17f), new Vector3(4f, 4.2f, 0.5f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            CreateWallWithTrim("Wall_West", levelRoot.transform, new Vector3(-14f, 2.1f, 0f), new Vector3(0.5f, 4.2f, 34f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            CreateWallWithTrim("Wall_East", levelRoot.transform, new Vector3(14f, 2.1f, 0f), new Vector3(0.5f, 4.2f, 34f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
+            var tacticalCoverParent = new GameObject("PlayableValley_RocksAndCover");
+            tacticalCoverParent.layer = envLayer;
+            tacticalCoverParent.transform.SetParent(navRoot.transform, false);
 
-            // Overhead steel warehouse roof trusses for architectural silhouette & shadow interest
-            for (float z = -4f; z <= 14f; z += 6f)
-                CreateDecorativePart($"RoofTruss_{z:0}", PrimitiveType.Cube, levelRoot.transform, new Vector3(0f, 4.35f, z), new Vector3(27.8f, 0.28f, 0.26f), matSteelDark, envLayer);
+            // Build persistent Flooded Grounds outposts inside NavMeshRoot (colliders always active)
+            BuildFloodedGroundsOutposts(outpostsParent.transform, envLayer);
 
-            // Breach wall separating courtyard from warehouse + steel doorframe portals at X=-5.25 and X=+5.25
-            CreateWallWithTrim("BreachWall_W", levelRoot.transform, new Vector3(-10.5f, 2.1f, -7f), new Vector3(7f, 4.2f, 0.45f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            CreateWallWithTrim("BreachWall_Mid", levelRoot.transform, new Vector3(0f, 2.1f, -7f), new Vector3(7f, 4.2f, 0.45f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            CreateWallWithTrim("BreachWall_E", levelRoot.transform, new Vector3(10.5f, 2.1f, -7f), new Vector3(7f, 4.2f, 0.45f), matWall, matSteelDark, envLayer, SurfaceMaterial.Concrete, 3);
-            BuildDoorPortalFrame(levelRoot.transform, "DoorFrame_W", -5.25f, -7f, 3.5f, 3.1f, matWall, matSteelDark, envLayer);
-            BuildDoorPortalFrame(levelRoot.transform, "DoorFrame_E", 5.25f, -7f, 3.5f, 3.1f, matWall, matSteelDark, envLayer);
+            // Build view/distance-streamed sectors across full 360m x 360m world
+            var worldRoot = new GameObject("OpenWorld_BookOfTheDead_Sectors");
+            worldRoot.layer = envLayer;
+            var streamer = worldRoot.AddComponent<WorldCellStreamer>();
 
-            // Penetrable drywall interior room partitions (penetration cost = 1) with base skirting trim
-            CreateWallWithTrim("Partition_Office_W", levelRoot.transform, new Vector3(-5.5f, 1.8f, 3.5f), new Vector3(0.22f, 3.6f, 9f), matDrywall, matSteelDark, envLayer, SurfaceMaterial.Drywall, 1);
-            CreateWallWithTrim("Partition_Office_N", levelRoot.transform, new Vector3(-9.5f, 1.8f, 8.0f), new Vector3(6f, 3.6f, 0.22f), matDrywall, matSteelDark, envLayer, SurfaceMaterial.Drywall, 1);
-            CreateWallWithTrim("Partition_EastBay", levelRoot.transform, new Vector3(6.0f, 1.8f, 5.5f), new Vector3(0.22f, 3.6f, 10f), matDrywall, matSteelDark, envLayer, SurfaceMaterial.Drywall, 1);
-            CreateWallWithTrim("Partition_CenterSplit", levelRoot.transform, new Vector3(0f, 1.8f, 9.5f), new Vector3(6.5f, 3.6f, 0.22f), matDrywall, matSteelDark, envLayer, SurfaceMaterial.Drywall, 1);
+            int gridCount = Mathf.RoundToInt(WorldSize / SectorSize); // 8 x 8 = 64 sectors
+            var sectorRoots = new GameObject[gridCount, gridCount];
+            var sectorList = new List<WorldCellStreamer.SectorCell>(gridCount * gridCount + 4);
 
-            // Detailed compound tactical cover + auto-generated CoverNodes (uses Assets/Models/External if dropped in)
-            CreateConcreteJerseyBarrier("Cover_Courtyard_L", levelRoot.transform, new Vector3(-4.5f, 0.62f, -10.5f), new Vector3(2.4f, 1.24f, 0.85f), matBarrier, matSteelDark, envLayer);
-            CreateFuelBarrelCluster("Cover_Courtyard_R", levelRoot.transform, new Vector3(4.5f, 0.65f, -10.5f), new Vector3(2.2f, 1.3f, 1.1f), matContainerRust, matSteelDark, envLayer);
+            for (int gz = 0; gz < gridCount; gz++)
+            {
+                for (int gx = 0; gx < gridCount; gx++)
+                {
+                    float cx = -WorldHalf + (gx + 0.5f) * SectorSize;
+                    float cz = -WorldHalf + (gz + 0.5f) * SectorSize;
+                    float cy = SampleTerrainWorldY(cx, cz);
 
-            CreateShippingContainer("Cover_Hall_Center1", levelRoot.transform, new Vector3(-1.5f, 0.85f, -1.5f), new Vector3(2.6f, 1.7f, 1.3f), matMetal, matSteelDark, envLayer);
-            CreateDetailedWoodCrate("Cover_Hall_Center2", levelRoot.transform, new Vector3(2.8f, 0.65f, 2.2f), new Vector3(2.0f, 1.3f, 1.2f), matWood, matSteelDark, envLayer);
-            CreateDetailedWoodCrate("Cover_WestFlank", levelRoot.transform, new Vector3(-9.8f, 0.65f, 1.0f), new Vector3(2.2f, 1.3f, 1.1f), matWood, matSteelDark, envLayer);
-            CreateShippingContainer("Cover_EastFlank", levelRoot.transform, new Vector3(9.8f, 0.85f, 1.8f), new Vector3(2.4f, 1.7f, 1.3f), matContainerRust, matSteelDark, envLayer);
-            CreateConcreteJerseyBarrier("Cover_BackNorth_L", levelRoot.transform, new Vector3(-4.2f, 0.62f, 13.0f), new Vector3(2.5f, 1.24f, 0.85f), matBarrier, matSteelDark, envLayer);
-            CreateDetailedWoodCrate("Cover_BackNorth_R", levelRoot.transform, new Vector3(4.2f, 0.65f, 13.0f), new Vector3(2.4f, 1.3f, 1.2f), matWood, matSteelDark, envLayer);
+                    var secGo = new GameObject($"Sector_{gx}_{gz}");
+                    secGo.layer = envLayer;
+                    secGo.transform.SetParent(worldRoot.transform, false);
+                    secGo.transform.position = new Vector3(cx, cy, cz);
+                    sectorRoots[gx, gz] = secGo;
 
-            // At most 2 interior point lights (strictly obeys LOW tier 2-additional-light budget) + physical fixtures
-            CreateCeilingLight("Light_MainHall", levelRoot.transform, new Vector3(0f, 3.85f, 1f), new Color(1.0f, 0.88f, 0.70f, 1f), matSteelDark);
-            CreateCeilingLight("Light_NorthBay", levelRoot.transform, new Vector3(0f, 3.85f, 11.5f), new Color(0.82f, 0.90f, 1.0f, 1f), matSteelDark);
+                    sectorList.Add(new WorldCellStreamer.SectorCell
+                    {
+                        id = secGo.name,
+                        center = new Vector3(cx, cy, cz),
+                        radius = SectorSize * 0.72f,
+                        root = secGo,
+                        isBackdrop = false
+                    });
+                }
+            }
+
+            PopulateBookOfTheDeadForestAndCliffs(sectorRoots, tacticalCoverParent.transform, gridCount, envLayer);
+            BuildHorizonBackdrops(worldRoot.transform, sectorList, envLayer);
+            streamer.SetSectors(sectorList);
+        }
+
+        private static void BuildFloodedGroundsOutposts(Transform parent, int envLayer)
+        {
+            // 1. South Checkpoint along the forest road (GuardHouse + Fence Gate + Abandoned Car)
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/GuardHouse/GuardHouse_A.prefab",
+                parent, -5.2f, -10.0f, 82f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.12f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Structures1/Struct_Fence1_Gate_A.prefab",
+                parent, RoadCenterX(-11.0f), -11.0f, 0f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Metal, 2, addCoverNodes: false, sinkOffset: 0.08f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Props/Prop_Car_A.prefab",
+                parent, 4.2f, -11.5f, -24f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Metal, 2, addCoverNodes: true, sinkOffset: 0.06f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Props/Prop_Car_A.prefab",
+                parent, -6.5f, -22.5f, 16f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Metal, 2, addCoverNodes: true, sinkOffset: 0.06f);
+
+            // 2. West Timber Cabin Outpost (Cabin1 + Radio Tower + Large Table + Outhouse)
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Cabins/Cabin1.prefab",
+                parent, -20.5f, 18.0f, 90f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.14f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Cabins/Outhouse_A.prefab",
+                parent, -25.0f, 10.5f, 40f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.10f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Structures1/Struct_RadioTower_A.prefab",
+                parent, -24.5f, 25.0f, 25f, 1.0f, envLayer, keepColliders: true, castShadows: false, SurfaceMaterial.Metal, 2, addCoverNodes: false, sinkOffset: 0.12f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Props/Prop_LargeTable_A.prefab",
+                parent, -13.5f, 15.5f, 0f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.04f);
+
+            // 3. North-East Bridge & Barn Logistics Yard (Barn1 + Bridge + Large Pipe + Boat)
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Barns/Barn1_End_A.prefab",
+                parent, 15.5f, 41.0f, -90f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.14f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Barns/Barn1_Mid_A.prefab",
+                parent, 15.5f, 45.8f, -90f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: false, sinkOffset: 0.14f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Barns/Barn1_End_B.prefab",
+                parent, 15.5f, 50.6f, -90f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.14f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Bridge/BLD_Bridge_A.prefab",
+                parent, 6.5f, 36.0f, 12f, 1.0f, envLayer, keepColliders: true, castShadows: false, SurfaceMaterial.Concrete, 3, addCoverNodes: true, sinkOffset: 0.12f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Backgrounds/BGR_LargePipe_A.prefab",
+                parent, 11.5f, 56.5f, 80f, 1.0f, envLayer, keepColliders: true, castShadows: false, SurfaceMaterial.Metal, 2, addCoverNodes: true, sinkOffset: 0.10f);
+
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Props/Prop_Boat_A.prefab",
+                parent, 22.0f, 37.5f, -45f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.08f);
+
+            // 4. North Extraction Pavilion
+            PlaceExternalPrefab("Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/Structures1/Struct_Pavilion_A.prefab",
+                parent, RoadCenterX(74f) - 5.5f, 74.0f, 20f, 1.0f, envLayer, keepColliders: true, castShadows: true, SurfaceMaterial.Wood, 1, addCoverNodes: true, sinkOffset: 0.10f);
+        }
+
+        private static bool IsInPlayableClearingOrRoad(float wx, float wz)
+        {
+            if (Mathf.Abs(wx - RoadCenterX(wz)) < 6.4f && wz > -140f && wz < 130f)
+                return true;
+
+            var p = new Vector2(wx, wz);
+            if (Vector2.Distance(p, new Vector2(RoadCenterX(-34f), -34f)) < 11.5f) return true;
+            if (Vector2.Distance(p, new Vector2(0f, -10f)) < 12.5f) return true;
+            if (Vector2.Distance(p, new Vector2(-17f, 18f)) < 14.5f) return true;
+            if (Vector2.Distance(p, new Vector2(14f, 45f)) < 16.5f) return true;
+            if (Vector2.Distance(p, new Vector2(RoadCenterX(68f), 68f)) < 11.5f) return true;
+            return false;
+        }
+
+        private static Transform ResolveSectorParent(GameObject[,] sectors, int gridCount, float wx, float wz)
+        {
+            int gx = Mathf.Clamp(Mathf.FloorToInt((wx + WorldHalf) / SectorSize), 0, gridCount - 1);
+            int gz = Mathf.Clamp(Mathf.FloorToInt((wz + WorldHalf) / SectorSize), 0, gridCount - 1);
+            return sectors[gx, gz].transform;
+        }
+
+        private static void PopulateBookOfTheDeadForestAndCliffs(GameObject[,] sectors, Transform tacticalCoverParent, int gridCount, int envLayer)
+        {
+            string[] pinePrefabs =
+            {
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/Pine_002_new/Pine_002_M_baked_hierarchy.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/Pine_002_new/Pine_002_L_baked_hierarchy.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/Pine_002_new/Pine_002_S2_baked_hierarchy.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/Pine_004_new/pine_004_1_baked_hierarchy.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/Pine_005/Pine_005_01_baked_hierarchy.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/Pine_006/pine_006_01_baked_hierarchy.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/PineDead_001/PineDead_02.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/PineDead_001/PineDead_03.prefab"
+            };
+
+            string[] rockAndCliffPrefabs =
+            {
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Rock_06/Rock_06.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Rock_31/Rock_31.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/FlatRock_01/FlatRock_01.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/SmallCliff_01/SmallCliff_A.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/Rocks/Rock_Granite_rcCwC/Rock_Granite_rcCwC_Prefab.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/RockSlussen_01/RockSlussen_01.prefab"
+            };
+
+            string[] groundDetailPrefabs =
+            {
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Generic_Stump/Stump_04/Stump_04.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Ground/Roots/Roots_System_01_Prefab.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Ground/Roots/Roots_System_02_Prefab.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Forest-quixel/BroadleafShrub_01/Broadleaf_Shrub_01_Var1_Prefab.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Forest-quixel/Ferns/Fern_var01_Prefab_baked_single.prefab",
+                "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/Plants/Bush_b/Bush_b1_4x4x4_PF_baked_single.prefab"
+            };
+
+            // Hero tactical rocks/stumps inside the valley corridor (kept active for NavMesh + AI CoverNodes)
+            var tacticalCoverPlacements = new (string path, float x, float z, float yaw, float scale, SurfaceMaterial surf)[]
+            {
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Rock_06/Rock_06.prefab", -8.5f, -24.0f, 25f, 1.0f, SurfaceMaterial.Concrete),
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Rock_31/Rock_31.prefab", 9.0f, -18.5f, -45f, 1.0f, SurfaceMaterial.Concrete),
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Generic_Stump/Stump_04/Stump_04.prefab", -7.5f, -1.5f, 15f, 1.0f, SurfaceMaterial.Wood),
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/FlatRock_01/FlatRock_01.prefab", 8.5f, 6.0f, 110f, 1.0f, SurfaceMaterial.Concrete),
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/SmallCliff_01/SmallCliff_A.prefab", -26.5f, 34.0f, 55f, 1.0f, SurfaceMaterial.Concrete),
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Rock_06/Rock_06.prefab", -4.5f, 26.5f, -20f, 0.9f, SurfaceMaterial.Concrete),
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Rock_31/Rock_31.prefab", 2.5f, 52.0f, 70f, 1.0f, SurfaceMaterial.Concrete),
+                ("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Generic_Stump/Stump_04/Stump_04.prefab", -9.0f, 44.0f, -60f, 1.0f, SurfaceMaterial.Wood)
+            };
+
+            foreach (var c in tacticalCoverPlacements)
+            {
+                PlaceExternalPrefab(c.path, tacticalCoverParent, c.x, c.z, c.yaw, c.scale, envLayer,
+                    keepColliders: true, castShadows: false, c.surf, 3, addCoverNodes: true, sinkOffset: 0.16f);
+            }
+
+            // Dramatic Rock Passage Cave & Yosemite cliffs flanking the valley
+            PlaceExternalPrefab("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Cave/Rock_Passagecave_A.prefab",
+                ResolveSectorParent(sectors, gridCount, -38f, 2f), -38f, 2f, 80f, 1.0f, envLayer,
+                keepColliders: false, castShadows: false, SurfaceMaterial.Concrete, 3, addCoverNodes: false, sinkOffset: 0.45f);
+            PlaceExternalPrefab("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Yosemite_01/Cliff_01_Curved_A_Prefab.prefab",
+                ResolveSectorParent(sectors, gridCount, 48f, 18f), 48f, 18f, -110f, 1.0f, envLayer,
+                keepColliders: false, castShadows: false, SurfaceMaterial.Concrete, 3, addCoverNodes: false, sinkOffset: 0.60f);
+
+            // Deterministic forest scatter across all 360m x 360m sectors
+            var rng = new System.Random(20261206);
+
+            // ~180 Pines across valley and surrounding ridges
+            int placedTrees = 0;
+            for (int attempt = 0; attempt < 340 && placedTrees < 180; attempt++)
+            {
+                float wx = (float)(rng.NextDouble() * 320.0 - 160.0);
+                float wz = (float)(rng.NextDouble() * 320.0 - 160.0);
+                if (IsInPlayableClearingOrRoad(wx, wz)) continue;
+
+                string prefab = pinePrefabs[rng.Next(pinePrefabs.Length)];
+                float yaw = (float)(rng.NextDouble() * 360.0);
+                float scale = (float)(0.85 + rng.NextDouble() * 0.42);
+
+                Transform secParent = ResolveSectorParent(sectors, gridCount, wx, wz);
+                if (PlaceExternalPrefab(prefab, secParent, wx, wz, yaw, scale, envLayer,
+                    keepColliders: false, castShadows: false, SurfaceMaterial.Wood, 1, addCoverNodes: false, sinkOffset: 0.22f))
+                {
+                    placedTrees++;
+                }
+            }
+
+            // ~55 Cliffs & Boulders scattered in streamed sectors
+            int placedRocks = 0;
+            for (int attempt = 0; attempt < 120 && placedRocks < 55; attempt++)
+            {
+                float wx = (float)(rng.NextDouble() * 300.0 - 150.0);
+                float wz = (float)(rng.NextDouble() * 300.0 - 150.0);
+                if (IsInPlayableClearingOrRoad(wx, wz)) continue;
+
+                string prefab = rockAndCliffPrefabs[rng.Next(rockAndCliffPrefabs.Length)];
+                float yaw = (float)(rng.NextDouble() * 360.0);
+                float scale = (float)(0.8 + rng.NextDouble() * 0.55);
+
+                Transform secParent = ResolveSectorParent(sectors, gridCount, wx, wz);
+                if (PlaceExternalPrefab(prefab, secParent, wx, wz, yaw, scale, envLayer,
+                    keepColliders: false, castShadows: false, SurfaceMaterial.Concrete, 3, addCoverNodes: false, sinkOffset: 0.28f))
+                {
+                    placedRocks++;
+                }
+            }
+
+            // ~95 Stumps, Roots, Shrubs, Ferns near forest floor
+            int placedDetails = 0;
+            for (int attempt = 0; attempt < 180 && placedDetails < 95; attempt++)
+            {
+                float wx = (float)(rng.NextDouble() * 240.0 - 120.0);
+                float wz = (float)(rng.NextDouble() * 240.0 - 120.0);
+                if (IsInPlayableClearingOrRoad(wx, wz)) continue;
+
+                string prefab = groundDetailPrefabs[rng.Next(groundDetailPrefabs.Length)];
+                float yaw = (float)(rng.NextDouble() * 360.0);
+                float scale = (float)(0.85 + rng.NextDouble() * 0.45);
+
+                Transform secParent = ResolveSectorParent(sectors, gridCount, wx, wz);
+                if (PlaceExternalPrefab(prefab, secParent, wx, wz, yaw, scale, envLayer,
+                    keepColliders: false, castShadows: false, SurfaceMaterial.Wood, 0, addCoverNodes: false, sinkOffset: 0.08f))
+                {
+                    placedDetails++;
+                }
+            }
+        }
+
+        private static void BuildHorizonBackdrops(Transform worldRoot, List<WorldCellStreamer.SectorCell> sectorList, int envLayer)
+        {
+            var horizons = new (string name, Vector3 pos, float yaw, string path, float scale)[]
+            {
+                ("Backdrop_NW", new Vector3(-95f, 0f, 115f), 25f, "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Backdrop/ForestBackdrop_A_Prefab.prefab", 1.25f),
+                ("Backdrop_NE", new Vector3(95f, 0f, 118f), -35f, "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Backdrop/ForestBackdrop_B_Prefab.prefab", 1.25f),
+                ("Backdrop_Lighthouse", new Vector3(88f, 0f, 92f), -130f, "Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Buildings/LightHouse/LightHouse_A.prefab", 1.0f),
+                ("Backdrop_Factory", new Vector3(-88f, 0f, 84f), 35f, "Assets/ExternalPacks/Flooded_Grounds/Flooded_Grounds/Prefabs/Backgrounds/BGR_Factory_A.prefab", 1.0f),
+                ("Backdrop_SouthRidge", new Vector3(0f, 0f, -135f), 180f, "Assets/ExternalPacks/BookOfTheDead/Art/Environment/Cliffs/Yosemite_01/Cliff_01_Prefab.prefab", 1.2f)
+            };
+
+            foreach (var h in horizons)
+            {
+                float cy = SampleTerrainWorldY(h.pos.x, h.pos.z);
+                var bucket = new GameObject(h.name);
+                bucket.layer = envLayer;
+                bucket.transform.SetParent(worldRoot, false);
+                bucket.transform.position = new Vector3(h.pos.x, cy, h.pos.z);
+
+                PlaceExternalPrefab(h.path, bucket.transform, h.pos.x, h.pos.z, h.yaw, h.scale, envLayer,
+                    keepColliders: false, castShadows: false, SurfaceMaterial.Wood, 1, addCoverNodes: false, sinkOffset: 0.4f);
+
+                sectorList.Add(new WorldCellStreamer.SectorCell
+                {
+                    id = h.name,
+                    center = new Vector3(h.pos.x, cy, h.pos.z),
+                    radius = 65f,
+                    root = bucket,
+                    isBackdrop = true
+                });
+            }
+        }
+
+        private static bool PlaceExternalPrefab(
+            string assetPath,
+            Transform parent,
+            float wx,
+            float wz,
+            float yawDeg,
+            float uniformScale,
+            int layer,
+            bool keepColliders,
+            bool castShadows,
+            SurfaceMaterial surf,
+            int penCost,
+            bool addCoverNodes,
+            float sinkOffset)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (prefab == null) return false;
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            if (inst == null) return false;
+
+            if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            inst.transform.position = new Vector3(wx, SampleTerrainWorldY(wx, wz), wz);
+            inst.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+            inst.transform.localScale = Vector3.one * uniformScale;
+
+            foreach (Transform t in inst.GetComponentsInChildren<Transform>(true))
+            {
+                t.gameObject.layer = layer;
+                GameObjectUtility.RemoveMonoBehavioursWithMissingScript(t.gameObject);
+            }
+
+            if (!keepColliders)
+            {
+                foreach (var c in inst.GetComponentsInChildren<Collider>(true))
+                    Object.DestroyImmediate(c);
+            }
+            else
+            {
+                inst.AddComponent<SurfaceTag>().Configure(surf, penCost);
+            }
+
+            Material fallbackMat = LoadMat("Tac_ConcreteBarrier");
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            bool pathSuggestsFoliage = assetPath.ToLowerInvariant().Contains("vegetation")
+                || assetPath.ToLowerInvariant().Contains("plants")
+                || assetPath.ToLowerInvariant().Contains("ferns")
+                || assetPath.ToLowerInvariant().Contains("shrub");
+
+            Bounds renderBounds = new Bounds(inst.transform.position, Vector3.zero);
+            bool hasBounds = false;
+
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                r.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                var mats = r.sharedMaterials;
+                bool changed = false;
+
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material mat = mats[i];
+                    if (mat == null || mat.shader == null || !mat.shader.name.StartsWith("Universal Render Pipeline"))
+                    {
+                        if (mat != null && urpLit != null)
+                        {
+                            Texture albedo = mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : (mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null);
+                            Texture normal = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
+                            mat.shader = urpLit;
+                            if (albedo != null) mat.SetTexture("_BaseMap", albedo);
+                            if (normal != null) mat.SetTexture("_BumpMap", normal);
+                            EditorUtility.SetDirty(mat);
+                        }
+                        else if (fallbackMat != null)
+                        {
+                            mats[i] = fallbackMat;
+                            changed = true;
+                            continue;
+                        }
+                    }
+
+                    if (pathSuggestsFoliage && mat != null && mat.shader != null && mat.shader.name.StartsWith("Universal Render Pipeline"))
+                    {
+                        string mn = mat.name.ToLowerInvariant();
+                        bool isCanopyOrLeaf = mn.Contains("needle") || mn.Contains("leaf") || mn.Contains("leaves")
+                            || mn.Contains("branch") || mn.Contains("fern") || mn.Contains("bush") || mn.Contains("shrub") || mn.Contains("foliage");
+                        if (isCanopyOrLeaf)
+                        {
+                            mat.SetFloat("_AlphaClip", 1f);
+                            mat.SetFloat("_Cutoff", 0.42f);
+                            mat.SetFloat("_Cull", 0f);
+                            mat.SetFloat("_Smoothness", 0.12f);
+                            mat.EnableKeyword("_ALPHATEST_ON");
+                            mat.renderQueue = (int)RenderQueue.AlphaTest;
+                            EditorUtility.SetDirty(mat);
+                        }
+                    }
+                }
+
+                if (changed) r.sharedMaterials = mats;
+
+                if (!hasBounds) { renderBounds = r.bounds; hasBounds = true; }
+                else renderBounds.Encapsulate(r.bounds);
+            }
+
+            // Guard accidental 100x cm-scale FBX imports on non-backdrop props
+            if (hasBounds)
+            {
+                float maxDim = Mathf.Max(renderBounds.size.x, Mathf.Max(renderBounds.size.y, renderBounds.size.z));
+                if (maxDim > 75f && !assetPath.Contains("Backdrop"))
+                {
+                    float rescale = 18f / maxDim;
+                    inst.transform.localScale *= rescale;
+                    renderBounds = RecalculateBounds(inst);
+                }
+
+                // Flush bottom cleanly onto sampled terrain surface
+                float groundY = SampleTerrainWorldY(wx, wz);
+                float bottomOffset = renderBounds.min.y - inst.transform.position.y;
+                inst.transform.position = new Vector3(wx, groundY - bottomOffset - sinkOffset, wz);
+                renderBounds = RecalculateBounds(inst);
+
+                if (addCoverNodes && renderBounds.size.x > 0.8f)
+                {
+                    float padZ = renderBounds.extents.z + 0.85f;
+                    CreateCoverNode($"{inst.name}_CoverN", parent, new Vector3(wx, SampleTerrainWorldY(wx, wz + padZ), wz + padZ), Vector3.forward);
+                    CreateCoverNode($"{inst.name}_CoverS", parent, new Vector3(wx, SampleTerrainWorldY(wx, wz - padZ), wz - padZ), Vector3.back);
+                }
+            }
+
+            return true;
+        }
+
+        private static Bounds RecalculateBounds(GameObject root)
+        {
+            Bounds b = new Bounds(root.transform.position, Vector3.zero);
+            bool any = false;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!any) { b = r.bounds; any = true; }
+                else b.Encapsulate(r.bounds);
+            }
+            return b;
         }
 
         private static void BuildAudioAndMission()
@@ -140,8 +735,17 @@ namespace GTA.Editor
             var audioGo = new GameObject("TacticalAudioManager");
             var audioMgr = audioGo.AddComponent<TacticalAudioManager>();
             var soAudio = new SerializedObject(audioMgr);
-            soAudio.FindProperty("pistolFireClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Weapon/Pistol_Fire.wav");
-            soAudio.FindProperty("reloadClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Weapon/Pistol_Reload.wav");
+            AudioClip hgnShot = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/ExternalPacks/WeaponSFX/FreeWeaponSFX_v1.1/Handgun/Gunshots/sfx_wpn_hgn_gunshot_01.wav");
+            AudioClip arShot = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/ExternalPacks/WeaponSFX/FreeWeaponSFX_v1.1/AssaultRifle/Gunshots/sfx_wpn_ar_gunshot_01.wav");
+            AudioClip sgnShot = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/ExternalPacks/WeaponSFX/FreeWeaponSFX_v1.1/Shotgun/Gunshots/sfx_wpn_sgn_gunshot_01.wav");
+            AudioClip arReload = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/ExternalPacks/WeaponSFX/FreeWeaponSFX_v1.1/AssaultRifle/Reload/sfx_wpn_ar_reload_03_magIn.wav");
+
+            soAudio.FindProperty("pistolFireClip").objectReferenceValue = hgnShot != null ? hgnShot : AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Weapon/Pistol_Fire.wav");
+            var rifleProp = soAudio.FindProperty("rifleFireClip");
+            if (rifleProp != null) rifleProp.objectReferenceValue = arShot;
+            var sgnProp = soAudio.FindProperty("shotgunFireClip");
+            if (sgnProp != null) sgnProp.objectReferenceValue = sgnShot;
+            soAudio.FindProperty("reloadClip").objectReferenceValue = arReload != null ? arReload : AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Weapon/Pistol_Reload.wav");
             soAudio.FindProperty("impactClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Weapon/Bullet_Impact.wav");
 
             SerializedProperty stepsProp = soAudio.FindProperty("stoneFootstepClips");
@@ -160,9 +764,12 @@ namespace GTA.Editor
             var missionGo = new GameObject("MissionManager");
             missionGo.AddComponent<MissionManager>();
 
-            // Objective 1: Tactical Intel Server Rack in North-West bay
+            // Objective 1: Tactical Intel Terminal beside the Cabin1 Outpost
+            float intelX = -14.2f;
+            float intelZ = 17.5f;
+            float intelY = SampleTerrainWorldY(intelX, intelZ);
             var intelGo = new GameObject("Objective_IntelTerminal");
-            intelGo.transform.position = new Vector3(-9.5f, 0f, 13.5f);
+            intelGo.transform.position = new Vector3(intelX, intelY, intelZ);
             var colIntel = intelGo.AddComponent<BoxCollider>();
             colIntel.center = new Vector3(0f, 0.65f, 0f);
             colIntel.size = new Vector3(1.1f, 1.3f, 0.7f);
@@ -172,18 +779,28 @@ namespace GTA.Editor
             CreateDecorativePart("IntelTower", PrimitiveType.Cube, intelGo.transform, new Vector3(-0.36f, 0.96f, 0f), new Vector3(0.28f, 0.62f, 0.52f), matSteel, 0, localSpace: true);
             CreateDecorativePart("IntelScreen", PrimitiveType.Cube, intelGo.transform, new Vector3(0.14f, 1.06f, 0.10f), new Vector3(0.56f, 0.36f, 0.05f), matGlow, 0, localSpace: true);
             CreateDecorativePart("IntelAntenna", PrimitiveType.Cylinder, intelGo.transform, new Vector3(-0.36f, 1.50f, -0.18f), new Vector3(0.025f, 0.28f, 0.025f), matSteel, 0, localSpace: true);
+            var mk2Prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Models/External/Prop_MK2Grenade.prefab");
+            if (mk2Prefab != null)
+            {
+                var gInst = (GameObject)PrefabUtility.InstantiatePrefab(mk2Prefab, intelGo.transform);
+                gInst.transform.localPosition = new Vector3(0.38f, 0.89f, -0.15f);
+                gInst.transform.localScale = Vector3.one * 0.8f;
+            }
             intelGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.IntelTerminal, 2.8f, 2.0f);
 
-            // Objective 2: Extraction Zone Beacon Pad in South Courtyard
+            // Objective 2: Extraction Zone Beacon at North Forest Clearing
+            float exfilZ = 68.0f;
+            float exfilX = RoadCenterX(exfilZ);
+            float exfilY = SampleTerrainWorldY(exfilX, exfilZ) + 0.03f;
             var exfilGo = new GameObject("Objective_ExtractionZone");
-            exfilGo.transform.position = new Vector3(0f, 0.02f, -14.2f);
+            exfilGo.transform.position = new Vector3(exfilX, exfilY, exfilZ);
             var matExfil = LoadMat("Tac_ExfilZone");
             CreateDecorativePart("ExfilPadRing", PrimitiveType.Cylinder, exfilGo.transform, Vector3.zero, new Vector3(3.2f, 0.025f, 3.2f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_FL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_FR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_BL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, -1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_BR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.55f, 0.22f, -1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
-            exfilGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.ExtractionZone, 2.8f, 0.1f);
+            exfilGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.ExtractionZone, 3.0f, 0.1f);
         }
 
         private static void BuildPlayer()
@@ -191,22 +808,25 @@ namespace GTA.Editor
             int playerLayer = LayerMask.NameToLayer("Player");
             if (playerLayer < 0) playerLayer = 0;
 
+            float px = RoadCenterX(-34f);
+            float pz = -34f;
+            float py = SampleTerrainWorldY(px, pz) + 0.08f;
+
             var playerGo = new GameObject("FPS_Player");
             playerGo.tag = "Player";
             playerGo.layer = playerLayer;
-            playerGo.transform.position = new Vector3(0f, 0.05f, -14.0f);
+            playerGo.transform.position = new Vector3(px, py, pz);
 
             var cc = playerGo.AddComponent<CharacterController>();
             cc.height = 1.78f;
             cc.radius = 0.34f;
             cc.center = new Vector3(0f, 0.89f, 0f);
-            cc.stepOffset = 0.35f;
+            cc.stepOffset = 0.42f;
 
             playerGo.AddComponent<FPSInputHub>();
             var fpsCtrl = playerGo.AddComponent<FPSController>();
             playerGo.AddComponent<PlayerHealth>();
 
-            // First-person Operator Rig (pre-culled head/NVG/chest visible copy + full-body ShadowsOnly shadow caster)
             Animator playerAnim = null;
             var rigPrefab = TacticalAssetGenerator.ResolveFPSPlayerCharacterRigPrefab(out Avatar customAvatar);
             if (rigPrefab != null)
@@ -219,19 +839,17 @@ namespace GTA.Editor
                 playerAnim.applyRootMotion = false;
             }
 
-            // Camera + AudioListener + URP Additional Camera Data
             var camGo = new GameObject("FPS_Camera", typeof(Camera), typeof(AudioListener), typeof(UnityEngine.Rendering.Universal.UniversalAdditionalCameraData));
             camGo.tag = "MainCamera";
             camGo.transform.SetParent(playerGo.transform, false);
             var fpsCam = camGo.GetComponent<Camera>();
+            fpsCam.farClipPlane = 320f;
 
-            // Bodycam Volume + Effect
             var volGo = new GameObject("BodycamVolume", typeof(Volume));
             volGo.transform.SetParent(playerGo.transform, false);
             var bodycamVol = volGo.GetComponent<Volume>();
             var bodycam = playerGo.AddComponent<BodycamRigEffect>();
 
-            // WeaponController wired with 5 fictional WeaponConfigs + VFX materials
             var weaponCtrl = playerGo.AddComponent<WeaponController>();
             var soWep = new SerializedObject(weaponCtrl);
             WeaponConfig[] weapons = TacticalAssetGenerator.LoadAllWeapons();
@@ -285,26 +903,37 @@ namespace GTA.Editor
 
         private static void BuildSquadMates()
         {
-            var alpha = SpawnHumanoidUnit("SquadMate_Alpha", new Vector3(-2.2f, 0.05f, -15.0f), Quaternion.identity, isSquadMate: true);
-            alpha.GetComponent<SquadMateAI>()?.Configure(new Vector3(-2.4f, 0f, -2.2f));
-            var bravo = SpawnHumanoidUnit("SquadMate_Bravo", new Vector3(2.2f, 0.05f, -15.0f), Quaternion.identity, isSquadMate: true);
-            bravo.GetComponent<SquadMateAI>()?.Configure(new Vector3(2.4f, 0f, -2.2f));
+            float baseX = RoadCenterX(-31.5f);
+            float az = -31.5f;
+            float ax = baseX - 2.3f;
+            float bx = baseX + 2.3f;
+
+            var alpha = SpawnHumanoidUnit("SquadMate_Alpha", new Vector3(ax, SampleTerrainWorldY(ax, az) + 0.05f, az), Quaternion.identity, isSquadMate: true);
+            alpha.GetComponent<SquadMateAI>()?.Configure(new Vector3(-2.3f, 0f, 2.6f));
+
+            var bravo = SpawnHumanoidUnit("SquadMate_Bravo", new Vector3(bx, SampleTerrainWorldY(bx, az) + 0.05f, az), Quaternion.identity, isSquadMate: true);
+            bravo.GetComponent<SquadMateAI>()?.Configure(new Vector3(2.3f, 0f, 2.6f));
         }
 
         private static void BuildHostiles()
         {
-            var spawns = new[]
+            var xzSpawns = new Vector2[]
             {
-                new Vector3(-3.8f, 0.05f, 0.5f),
-                new Vector3(4.2f, 0.05f, 1.2f),
-                new Vector3(-9.5f, 0.05f, 3.5f),
-                new Vector3(9.5f, 0.05f, 3.8f),
-                new Vector3(-3.5f, 0.05f, 11.5f),
-                new Vector3(4.0f, 0.05f, 12.0f),
+                new Vector2(-2.0f, -8.5f),
+                new Vector2(3.2f, -13.0f),
+                new Vector2(-12.5f, 12.5f),
+                new Vector2(-16.5f, 21.5f),
+                new Vector2(9.5f, 40.5f),
+                new Vector2(13.5f, 49.0f),
             };
 
-            for (int i = 0; i < spawns.Length; i++)
-                SpawnHumanoidUnit($"Hostile_OPFOR_{i + 1}", spawns[i], Quaternion.Euler(0f, 180f, 0f), isSquadMate: false);
+            for (int i = 0; i < xzSpawns.Length; i++)
+            {
+                float x = xzSpawns[i].x;
+                float z = xzSpawns[i].y;
+                float y = SampleTerrainWorldY(x, z) + 0.05f;
+                SpawnHumanoidUnit($"Hostile_OPFOR_{i + 1}", new Vector3(x, y, z), Quaternion.Euler(0f, 180f, 0f), isSquadMate: false);
+            }
         }
 
         private static GameObject SpawnHumanoidUnit(string unitName, Vector3 pos, Quaternion rot, bool isSquadMate)
@@ -345,19 +974,6 @@ namespace GTA.Editor
             TacticalAssetGenerator.AssignUIActions(es.GetComponent<InputSystemUIInputModule>());
         }
 
-        private static GameObject CreateBlock(string name, Transform parent, Vector3 pos, Vector3 scale, Material mat, int layer, SurfaceMaterial surf, int penCost)
-        {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.layer = layer;
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.localScale = scale;
-            if (mat != null) go.GetComponent<Renderer>().sharedMaterial = mat;
-            go.AddComponent<SurfaceTag>().Configure(surf, penCost);
-            return go;
-        }
-
         private static GameObject CreateDecorativePart(string name, PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Material mat, int layer, Quaternion? rot = null, bool localSpace = false)
         {
             var go = GameObject.CreatePrimitive(type);
@@ -375,186 +991,12 @@ namespace GTA.Editor
             return go;
         }
 
-        private static void CreateWallWithTrim(string name, Transform parent, Vector3 pos, Vector3 scale, Material wallMat, Material trimMat, int layer, SurfaceMaterial surf, int penCost)
-        {
-            CreateBlock(name, parent, pos, scale, wallMat, layer, surf, penCost);
-            CreateDecorativePart($"{name}_Plinth", PrimitiveType.Cube, parent, new Vector3(pos.x, 0.12f, pos.z), new Vector3(scale.x + 0.06f, 0.24f, scale.z + 0.06f), trimMat, layer);
-            CreateDecorativePart($"{name}_Coping", PrimitiveType.Cube, parent, new Vector3(pos.x, pos.y + scale.y * 0.5f - 0.08f, pos.z), new Vector3(scale.x + 0.08f, 0.16f, scale.z + 0.08f), trimMat, layer);
-        }
-
-        private static void BuildDoorPortalFrame(Transform parent, string name, float centerX, float centerZ, float width, float height, Material wallMat, Material steelMat, int layer)
-        {
-            float halfW = width * 0.5f;
-            CreateDecorativePart($"{name}_JambL", PrimitiveType.Cube, parent, new Vector3(centerX - halfW + 0.09f, height * 0.5f, centerZ), new Vector3(0.18f, height, 0.54f), steelMat, layer);
-            CreateDecorativePart($"{name}_JambR", PrimitiveType.Cube, parent, new Vector3(centerX + halfW - 0.09f, height * 0.5f, centerZ), new Vector3(0.18f, height, 0.54f), steelMat, layer);
-            CreateDecorativePart($"{name}_HeaderBeam", PrimitiveType.Cube, parent, new Vector3(centerX, height + 0.12f, centerZ), new Vector3(width + 0.2f, 0.24f, 0.54f), steelMat, layer);
-            CreateBlock($"{name}_HeaderWall", parent, new Vector3(centerX, height + 0.66f, centerZ), new Vector3(width, 4.2f - height - 0.24f, 0.45f), wallMat, layer, SurfaceMaterial.Concrete, 3);
-        }
-
-        private static bool TryInstantiateExternalModel(string[] keywords, Transform parent, Vector3 worldPos, Vector3 targetSize, int layer)
-        {
-            string[] guids = AssetDatabase.FindAssets("t:Model", new[] { "Assets/Models/External" });
-            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
-            Material fallbackMat = LoadMat("Tac_SteelDark");
-
-            for (int i = 0; i < guids.Length; i++)
-            {
-                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                string lower = System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-                for (int k = 0; k < keywords.Length; k++)
-                {
-                    if (!lower.Contains(keywords[k])) continue;
-                    var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                    if (prefab == null) continue;
-                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
-                    inst.transform.position = new Vector3(worldPos.x, 0f, worldPos.z);
-                    foreach (var c in inst.GetComponentsInChildren<Collider>(true))
-                        Object.DestroyImmediate(c);
-
-                    Bounds b = new Bounds(inst.transform.position, Vector3.zero);
-                    bool hasBounds = false;
-                    foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
-                    {
-                        var mats = r.sharedMaterials;
-                        for (int m = 0; m < mats.Length; m++)
-                        {
-                            if (mats[m] == null || mats[m].shader == null || mats[m].shader.name == "Hidden/InternalErrorShader" || (urpLit != null && mats[m].shader.name == "Standard"))
-                            {
-                                if (mats[m] != null && urpLit != null && mats[m].shader != null && mats[m].shader.name == "Standard")
-                                {
-                                    Texture mainTex = mats[m].HasProperty("_MainTex") ? mats[m].GetTexture("_MainTex") : null;
-                                    mats[m].shader = urpLit;
-                                    if (mainTex != null) mats[m].SetTexture("_BaseMap", mainTex);
-                                }
-                                else if (fallbackMat != null)
-                                {
-                                    mats[m] = fallbackMat;
-                                }
-                            }
-                        }
-                        r.sharedMaterials = mats;
-                        if (!hasBounds) { b = r.bounds; hasBounds = true; }
-                        else b.Encapsulate(r.bounds);
-                    }
-
-                    if (hasBounds && b.size.sqrMagnitude > 0.0001f)
-                    {
-                        float sx = targetSize.x / Mathf.Max(0.05f, b.size.x);
-                        float sy = targetSize.y / Mathf.Max(0.05f, b.size.y);
-                        float sz = targetSize.z / Mathf.Max(0.05f, b.size.z);
-                        float uni = Mathf.Clamp(Mathf.Min(sy, Mathf.Max(sx, sz)), 0.01f, 100f);
-                        inst.transform.localScale *= uni;
-                        inst.transform.position = new Vector3(worldPos.x, (inst.transform.position.y - b.min.y) * uni, worldPos.z);
-                    }
-
-                    foreach (Transform t in inst.GetComponentsInChildren<Transform>(true))
-                        t.gameObject.layer = layer;
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private static GameObject CreateColliderHost(string name, Transform parent, Vector3 pos, Vector3 scale, int layer, SurfaceMaterial surf, int penCost)
-        {
-            var host = new GameObject(name);
-            host.layer = layer;
-            host.transform.SetParent(parent, false);
-            host.transform.position = pos;
-            var box = host.AddComponent<BoxCollider>();
-            box.size = scale;
-            host.AddComponent<SurfaceTag>().Configure(surf, penCost);
-            CreateCoverNode($"{name}_CoverN", parent, pos + new Vector3(0f, -pos.y + 0.05f, scale.z * 0.5f + 0.65f), Vector3.forward);
-            CreateCoverNode($"{name}_CoverS", parent, pos + new Vector3(0f, -pos.y + 0.05f, -(scale.z * 0.5f + 0.65f)), Vector3.back);
-            return host;
-        }
-
-        private static void CreateShippingContainer(string name, Transform parent, Vector3 pos, Vector3 scale, Material bodyMat, Material steelMat, int layer)
-        {
-            var host = CreateColliderHost(name, parent, pos, scale, layer, SurfaceMaterial.Metal, 2);
-            if (TryInstantiateExternalModel(new[] { "container", "crate", "cargo" }, host.transform, pos, scale, layer))
-                return;
-
-            CreateDecorativePart($"{name}_Hull", PrimitiveType.Cube, parent, pos, scale, bodyMat, layer);
-            // Corrugated vertical ribs
-            int ribs = 5;
-            for (int i = 0; i < ribs; i++)
-            {
-                float x = Mathf.Lerp(-scale.x * 0.40f, scale.x * 0.40f, (float)i / (ribs - 1));
-                CreateDecorativePart($"{name}_Rib_{i}", PrimitiveType.Cube, parent, pos + new Vector3(x, 0f, 0f), new Vector3(0.08f, scale.y * 0.90f, scale.z + 0.06f), bodyMat, layer);
-            }
-            // Corner steel rails
-            CreateDecorativePart($"{name}_TopFrame", PrimitiveType.Cube, parent, pos + new Vector3(0f, scale.y * 0.5f - 0.05f, 0f), new Vector3(scale.x + 0.05f, 0.10f, scale.z + 0.07f), steelMat, layer);
-            CreateDecorativePart($"{name}_BotFrame", PrimitiveType.Cube, parent, pos + new Vector3(0f, -scale.y * 0.5f + 0.05f, 0f), new Vector3(scale.x + 0.05f, 0.10f, scale.z + 0.07f), steelMat, layer);
-        }
-
-        private static void CreateDetailedWoodCrate(string name, Transform parent, Vector3 pos, Vector3 scale, Material woodMat, Material steelMat, int layer)
-        {
-            var host = CreateColliderHost(name, parent, pos, scale, layer, SurfaceMaterial.Wood, 1);
-            if (TryInstantiateExternalModel(new[] { "crate", "pallet", "box" }, host.transform, pos, scale, layer))
-                return;
-
-            // Pallet runners underneath
-            CreateDecorativePart($"{name}_Pallet", PrimitiveType.Cube, parent, pos + new Vector3(0f, -scale.y * 0.5f + 0.06f, 0f), new Vector3(scale.x + 0.12f, 0.12f, scale.z + 0.12f), woodMat, layer);
-            // Main timber body + steel edge straps
-            CreateDecorativePart($"{name}_Body", PrimitiveType.Cube, parent, pos + new Vector3(0f, 0.06f, 0f), new Vector3(scale.x, scale.y - 0.12f, scale.z), woodMat, layer);
-            CreateDecorativePart($"{name}_StrapL", PrimitiveType.Cube, parent, pos + new Vector3(-scale.x * 0.44f, 0.06f, 0f), new Vector3(0.08f, scale.y - 0.06f, scale.z + 0.04f), steelMat, layer);
-            CreateDecorativePart($"{name}_StrapR", PrimitiveType.Cube, parent, pos + new Vector3(scale.x * 0.44f, 0.06f, 0f), new Vector3(0.08f, scale.y - 0.06f, scale.z + 0.04f), steelMat, layer);
-            CreateDecorativePart($"{name}_MidBand", PrimitiveType.Cube, parent, pos + new Vector3(0f, 0.06f, 0f), new Vector3(scale.x + 0.04f, 0.10f, scale.z + 0.04f), steelMat, layer);
-        }
-
-        private static void CreateConcreteJerseyBarrier(string name, Transform parent, Vector3 pos, Vector3 scale, Material concreteMat, Material steelMat, int layer)
-        {
-            var host = CreateColliderHost(name, parent, pos, scale, layer, SurfaceMaterial.Concrete, 3);
-            if (TryInstantiateExternalModel(new[] { "barrier", "jersey", "block" }, host.transform, pos, scale, layer))
-                return;
-
-            // Flared base footing + tapered mid + narrow top cap
-            CreateDecorativePart($"{name}_Base", PrimitiveType.Cube, parent, pos + new Vector3(0f, -scale.y * 0.34f, 0f), new Vector3(scale.x, scale.y * 0.32f, scale.z), concreteMat, layer);
-            CreateDecorativePart($"{name}_Mid", PrimitiveType.Cube, parent, pos, new Vector3(scale.x * 0.99f, scale.y * 0.38f, scale.z * 0.68f), concreteMat, layer);
-            CreateDecorativePart($"{name}_Top", PrimitiveType.Cube, parent, pos + new Vector3(0f, scale.y * 0.32f, 0f), new Vector3(scale.x * 0.99f, scale.y * 0.34f, scale.z * 0.40f), concreteMat, layer);
-            CreateDecorativePart($"{name}_AnchorL", PrimitiveType.Cube, parent, pos + new Vector3(-scale.x * 0.42f, -scale.y * 0.44f, 0f), new Vector3(0.18f, 0.12f, scale.z + 0.04f), steelMat, layer);
-            CreateDecorativePart($"{name}_AnchorR", PrimitiveType.Cube, parent, pos + new Vector3(scale.x * 0.42f, -scale.y * 0.44f, 0f), new Vector3(0.18f, 0.12f, scale.z + 0.04f), steelMat, layer);
-        }
-
-        private static void CreateFuelBarrelCluster(string name, Transform parent, Vector3 pos, Vector3 scale, Material barrelMat, Material steelMat, int layer)
-        {
-            var host = CreateColliderHost(name, parent, pos, scale, layer, SurfaceMaterial.Metal, 2);
-            if (TryInstantiateExternalModel(new[] { "barrel", "drum", "tank" }, host.transform, pos, scale, layer))
-                return;
-
-            float[] xOffsets = { -0.58f, 0.0f, 0.58f };
-            float[] zOffsets = { -0.14f, 0.18f, -0.10f };
-            for (int i = 0; i < xOffsets.Length; i++)
-            {
-                Vector3 bPos = new Vector3(pos.x + xOffsets[i], 0.52f, pos.z + zOffsets[i]);
-                CreateDecorativePart($"{name}_Drum_{i}", PrimitiveType.Cylinder, parent, bPos, new Vector3(0.56f, 0.52f, 0.56f), i == 1 ? steelMat : barrelMat, layer);
-                CreateDecorativePart($"{name}_DrumRingT_{i}", PrimitiveType.Cylinder, parent, bPos + new Vector3(0f, 0.32f, 0f), new Vector3(0.60f, 0.03f, 0.60f), steelMat, layer);
-                CreateDecorativePart($"{name}_DrumRingB_{i}", PrimitiveType.Cylinder, parent, bPos - new Vector3(0f, 0.32f, 0f), new Vector3(0.60f, 0.03f, 0.60f), steelMat, layer);
-            }
-        }
-
         private static void CreateCoverNode(string name, Transform parent, Vector3 pos, Vector3 safeNormal)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.transform.position = pos;
             go.AddComponent<CoverNode>().Configure(safeNormal, true);
-        }
-
-        private static void CreateCeilingLight(string name, Transform parent, Vector3 pos, Color col, Material housingMat = null)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            if (housingMat != null)
-                CreateDecorativePart($"{name}_Fixture", PrimitiveType.Cube, go.transform, Vector3.zero, new Vector3(1.2f, 0.10f, 0.32f), housingMat, 0, localSpace: true);
-            var l = go.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.color = col;
-            l.intensity = 6.5f;
-            l.range = 14f;
-            l.shadows = LightShadows.None;
         }
 
         private static Material LoadMat(string name)

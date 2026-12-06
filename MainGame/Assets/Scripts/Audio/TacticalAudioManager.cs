@@ -12,6 +12,8 @@ namespace TacticalFPS
         [Header("Pre-Imported Clips")]
         [SerializeField] private AudioClip[] stoneFootstepClips;
         [SerializeField] private AudioClip pistolFireClip;
+        [SerializeField] private AudioClip rifleFireClip;
+        [SerializeField] private AudioClip shotgunFireClip;
         [SerializeField] private AudioClip reloadClip;
         [SerializeField] private AudioClip impactClip;
 
@@ -87,18 +89,18 @@ namespace TacticalFPS
             switch (category)
             {
                 case WeaponCategory.Shotgun:
-                    PlayAt(_shotgunBlastClip, position, 0.90f, varPitch * 0.94f, maxDist: 56f);
-                    PlayAt(pistolFireClip != null ? pistolFireClip : _subThumpClip, position, 0.72f, 0.64f * varPitch, maxDist: 52f);
+                    PlayAt(shotgunFireClip != null ? shotgunFireClip : _shotgunBlastClip, position, 0.90f, varPitch * 0.96f, maxDist: 56f);
+                    PlayAt(_subThumpClip, position, 0.65f, 0.68f * varPitch, maxDist: 52f);
                     break;
 
                 case WeaponCategory.Marksman:
-                    PlayAt(_rifleCrackClip, position, 0.86f, 0.82f * varPitch, maxDist: 60f);
-                    PlayAt(pistolFireClip != null ? pistolFireClip : _subThumpClip, position, 0.78f, 0.72f * varPitch, maxDist: 56f);
+                    PlayAt(rifleFireClip != null ? rifleFireClip : _rifleCrackClip, position, 0.88f, 0.84f * varPitch, maxDist: 60f);
+                    PlayAt(_subThumpClip, position, 0.70f, 0.72f * varPitch, maxDist: 56f);
                     break;
 
                 case WeaponCategory.Carbine:
-                    PlayAt(_rifleCrackClip, position, 0.76f, varPitch, maxDist: 52f);
-                    PlayAt(pistolFireClip != null ? pistolFireClip : _subThumpClip, position, 0.68f, 0.86f * varPitch, maxDist: 48f);
+                    PlayAt(rifleFireClip != null ? rifleFireClip : _rifleCrackClip, position, 0.80f, varPitch, maxDist: 52f);
+                    PlayAt(_subThumpClip, position, 0.60f, 0.88f * varPitch, maxDist: 48f);
                     break;
 
                 case WeaponCategory.SMG:
