@@ -408,24 +408,39 @@ namespace TacticalFPS
             if (_urpLit == null)
                 _urpLit = ResolveDefaultShader();
 
+            // Parent to unit root (unit scale) and track handBone in world space so FBX armature 100x bone scales never inflate props
+            Transform safeRoot = handBone.root;
             var propRoot = new GameObject("AI_CarbineProp");
-            propRoot.transform.SetParent(handBone, false);
-            propRoot.transform.localPosition = new Vector3(0f, 0.03f, 0.04f);
-            propRoot.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            propRoot.transform.SetParent(safeRoot, false);
+            propRoot.transform.localScale = Vector3.one;
 
-            Material bodyMat = CreateWeaponMaterial(new Color(0.14f, 0.15f, 0.16f, 1f), 0.45f, 0.4f);
-            CreatePart("AI_Receiver", PrimitiveType.Cube, propRoot.transform, Vector3.zero, new Vector3(0.04f, 0.06f, 0.36f), bodyMat, 0);
-            CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.28f), new Vector3(0.018f, 0.15f, 0.018f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
+            Material bodyMat = CreateFlatWeaponMaterial(new Color(0.11f, 0.12f, 0.13f, 1f), 0.55f, 0.42f);
+            CreatePart("AI_Receiver", PrimitiveType.Cube, propRoot.transform, Vector3.zero, new Vector3(0.036f, 0.055f, 0.34f), bodyMat, 0);
+            CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.25f), new Vector3(0.015f, 0.13f, 0.015f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
 
-            Material iffMat = CreateWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
+            Material iffMat = CreateFlatWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
             if (iffMat != null)
             {
                 iffMat.EnableKeyword("_EMISSION");
                 iffMat.SetColor("_EmissionColor", isFriendly ? new Color(0.2f, 1.1f, 1.5f, 1f) : new Color(1.4f, 0.25f, 0.15f, 1f));
             }
-            CreatePart("AI_IFFMarker", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, 0.04f, 0.02f), new Vector3(0.018f, 0.014f, 0.04f), iffMat, 0);
+            CreatePart("AI_IFFMarker", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, 0.034f, 0.02f), new Vector3(0.012f, 0.009f, 0.024f), iffMat, 0);
 
+            var follower = propRoot.AddComponent<WorldBoneFollower>();
+            follower.ConfigureAttachment(handBone, new Vector3(0f, 0.03f, 0.04f), Quaternion.Euler(0f, 90f, 0f));
             return propRoot;
+        }
+
+        private static Material CreateFlatWeaponMaterial(Color color, float metallic, float smoothness)
+        {
+            Material mat = CreateWeaponMaterial(color, metallic, smoothness);
+            if (mat != null)
+            {
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", null);
+                if (mat.HasProperty("_BumpMap")) mat.SetTexture("_BumpMap", null);
+                mat.DisableKeyword("_NORMALMAP");
+            }
+            return mat;
         }
 
         private static Shader ResolveDefaultShader(Material overrideBaseMat = null)

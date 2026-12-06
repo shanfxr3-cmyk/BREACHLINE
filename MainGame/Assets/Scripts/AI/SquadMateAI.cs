@@ -67,7 +67,7 @@ namespace TacticalFPS
             if (_animator == null) return;
             Transform propAnchor = _animator.transform.Find("challenger_RightHandProp");
             if (propAnchor == null) propAnchor = _animator.GetBoneTransform(HumanBodyBones.RightHand);
-            if (propAnchor != null && propAnchor.Find("AI_CarbineProp") == null)
+            if (propAnchor != null && transform.Find("AI_CarbineProp") == null && propAnchor.Find("AI_CarbineProp") == null)
                 WeaponViewFactory.BuildAIWeaponProp(propAnchor, isFriendly: true);
         }
 
@@ -84,6 +84,20 @@ namespace TacticalFPS
         {
             EnsureOnNavMesh();
             if (!_agent.isOnNavMesh) return;
+
+            if (TacticalAI.CeasefireInspectMode)
+            {
+                _agent.isStopped = true;
+                _agent.ResetPath();
+                _agent.velocity = Vector3.zero;
+                if (_animator != null)
+                {
+                    _animator.SetFloat(HashForward, 0f);
+                    _animator.SetBool(HashOnGround, true);
+                    _animator.SetBool(HashCarrying, true);
+                }
+                return;
+            }
 
             TacticalAI target = FindVisibleHostile();
             if (target != null)

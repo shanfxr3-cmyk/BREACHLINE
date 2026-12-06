@@ -447,6 +447,22 @@ namespace GTA.Editor
             EditorUtility.SetDirty(mat);
         }
 
+        public static GameObject ResolveFPSPlayerCharacterRigPrefab(out Avatar humanoidAvatar)
+        {
+            humanoidAvatar = null;
+            var fpsRig = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Characters/Operator_FPS_Rig.prefab");
+            if (fpsRig != null)
+            {
+                var anim = fpsRig.GetComponentInChildren<Animator>(true);
+                if (anim != null && anim.avatar != null && anim.avatar.isValid && anim.avatar.isHuman)
+                    humanoidAvatar = anim.avatar;
+                else
+                    humanoidAvatar = FindExternalHumanoidAvatar();
+                return fpsRig;
+            }
+            return ResolveCharacterRigPrefab(out humanoidAvatar);
+        }
+
         public static GameObject ResolveCharacterRigPrefab(out Avatar humanoidAvatar)
         {
             humanoidAvatar = null;
@@ -998,20 +1014,211 @@ namespace GTA.Editor
                 r.sharedMaterials = mats;
             }
 
+            const string fpsPrefab = "Assets/Resources/Characters/Operator_FPS_Rig.prefab";
             bool validBounds = TryComputeCharacterBounds(inst, preferSkinned: false, out Bounds verifyB) &&
                                verifyB.size.x <= 2.15f && verifyB.size.z <= 1.95f && verifyB.size.y >= 0.9f && verifyB.size.y <= 2.40f;
             if (keptRenderers > 0 && validBounds)
             {
-                PrefabUtility.SaveAsPrefabAsset(inst, outPrefab);
+                GameObject savedRig = PrefabUtility.SaveAsPrefabAsset(inst, outPrefab);
                 Debug.Log($"[TacticalAssetGenerator] Baked {outPrefab} from {mPath}: kept={keptRenderers}, strippedRenderers={strippedRenderers}, strippedTris={strippedTris}, size={verifyB.size}");
+                BakeFPSVisibleCharacterPrefab(savedRig, sourceAvatar, meshesFolder, fpsPrefab);
             }
             else
             {
                 if (AssetDatabase.LoadAssetAtPath<GameObject>(outPrefab) != null)
                     AssetDatabase.DeleteAsset(outPrefab);
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(fpsPrefab) != null)
+                    AssetDatabase.DeleteAsset(fpsPrefab);
                 Debug.LogWarning($"[TacticalAssetGenerator] Skipped baking {mPath}: kept={keptRenderers}, validBounds={validBounds}, size={verifyB.size}");
             }
             Object.DestroyImmediate(inst);
+        }
+
+        private static void BakeFPSVisibleCharacterPrefab(GameObject sourceRigPrefab, Avatar sourceAvatar, string meshesFolder, string fpsOutPrefab)
+        {
+            if (sourceRigPrefab == null) return;
+            var fpsInst = (GameObject)PrefabUtility.InstantiatePrefab(sourceRigPrefab);
+            if (fpsInst == null) return;
+            if (PrefabUtility.IsPartOfPrefabInstance(fpsInst))
+                PrefabUtility.UnpackPrefabInstance(fpsInst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            var anim = fpsInst.GetComponent<Animator>() ?? fpsInst.AddComponent<Animator>();
+            if (sourceAvatar != null) anim.avatar = sourceAvatar;
+
+            Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+            Transform neckBone = anim.GetBoneTransform(HumanBodyBones.Neck);
+            Transform hipsBone = anim.GetBoneTransform(HumanBodyBones.Hips);
+            float waistY = hipsBone != null ? hipsBone.position.y + 0.14f : 1.04f;
+
+            var upperBlockingBones = new System.Collections.Generic.HashSet<Transform>();
+            AddHierarchyBones(headBone, upperBlockingBones);
+            AddHierarchyBones(neckBone, upperBlockingBones);
+            AddBoneSafe(anim, HumanBodyBones.UpperChest, upperBlockingBones);
+            AddBoneSafe(anim, HumanBodyBones.Chest, upperBlockingBones);
+            AddBoneSafe(anim, HumanBodyBones.LeftShoulder, upperBlockingBones);
+            AddBoneSafe(anim, HumanBodyBones.RightShoulder, upperBlockingBones);
+
+            var keepArmBones = new System.Collections.Generic.HashSet<Transform>();
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.LeftLowerArm), keepArmBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.RightLowerArm), keepArmBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.LeftHand), keepArmBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.RightHand), keepArmBones);
+
+            var keepLegBones = new System.Collections.Generic.HashSet<Transform>();
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg), keepLegBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.RightUpperLeg), keepLegBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg), keepLegBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.RightLowerLeg), keepLegBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.LeftFoot), keepLegBones);
+            AddHierarchyBones(anim.GetBoneTransform(HumanBodyBones.RightFoot), keepLegBones);
+
+            var existing = fpsInst.GetComponentsInChildren<Renderer>(true);
+            int fpsMeshIdx = 0;
+            int keptFpsRenderers = 0;
+
+            for (int i = 0; i < existing.Length; i++)
+            {
+                Renderer r = existing[i];
+                if (r == null) continue;
+                string origName = r.name;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                r.name = origName + "_Shadow";
+
+                if (r is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    Mesh src = smr.sharedMesh;
+                    Vector3[] worldVerts = ComputeWorldVertices(r, src);
+                    Transform[] bones = smr.bones;
+                    BoneWeight[] bw = src.boneWeights;
+                    if (worldVerts.Length != src.vertexCount || bones == null || bw == null || bw.Length != src.vertexCount)
+                        continue;
+
+                    var blockFlags = new bool[bones.Length];
+                    var armFlags = new bool[bones.Length];
+                    var legFlags = new bool[bones.Length];
+                    for (int b = 0; b < bones.Length; b++)
+                    {
+                        Transform bt = bones[b];
+                        if (bt == null) continue;
+                        blockFlags[b] = upperBlockingBones.Contains(bt);
+                        armFlags[b] = keepArmBones.Contains(bt);
+                        legFlags[b] = keepLegBones.Contains(bt);
+                    }
+
+                    var keepVert = new bool[src.vertexCount];
+                    for (int v = 0; v < src.vertexCount; v++)
+                    {
+                        BoneWeight w = bw[v];
+                        float blockW = SumBoneFlagWeight(w, blockFlags);
+                        float armW = SumBoneFlagWeight(w, armFlags);
+                        float legW = SumBoneFlagWeight(w, legFlags);
+
+                        bool farFromHead = headBone == null || Vector3.Distance(worldVerts[v], headBone.position) > 0.30f;
+                        bool keepArm = armW >= 0.20f && blockW < 0.15f && farFromHead;
+                        bool keepLower = blockW < 0.15f && worldVerts[v].y <= waistY + 0.08f && (legW >= 0.20f || worldVerts[v].y <= waistY);
+                        keepVert[v] = keepArm || keepLower;
+                    }
+
+                    var newSubTris = new System.Collections.Generic.List<int[]>();
+                    int totalKeptTris = 0;
+                    for (int s = 0; s < src.subMeshCount; s++)
+                    {
+                        int[] tris = src.GetTriangles(s);
+                        var kept = new System.Collections.Generic.List<int>(tris.Length);
+                        for (int t = 0; t + 2 < tris.Length; t += 3)
+                        {
+                            int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                            if (keepVert[i0] && keepVert[i1] && keepVert[i2])
+                            {
+                                kept.Add(i0);
+                                kept.Add(i1);
+                                kept.Add(i2);
+                                totalKeptTris++;
+                            }
+                        }
+                        newSubTris.Add(kept.ToArray());
+                    }
+
+                    if (totalKeptTris == 0) continue;
+
+                    Mesh fpsMesh = Object.Instantiate(src);
+                    fpsMesh.name = $"FPS_{SanitizeAssetName(origName)}_{fpsMeshIdx++}";
+                    for (int s = 0; s < newSubTris.Count; s++)
+                        fpsMesh.SetTriangles(newSubTris[s], s, calculateBounds: s == newSubTris.Count - 1);
+                    fpsMesh.RecalculateBounds();
+
+                    string meshPath = $"{meshesFolder}/{fpsMesh.name}.asset";
+                    if (AssetDatabase.LoadAssetAtPath<Mesh>(meshPath) != null)
+                        AssetDatabase.DeleteAsset(meshPath);
+                    AssetDatabase.CreateAsset(fpsMesh, meshPath);
+
+                    Transform parentTf = r.transform == fpsInst.transform ? fpsInst.transform : r.transform.parent;
+                    var visGo = new GameObject(origName + "_FPSVisible");
+                    visGo.transform.SetParent(parentTf, false);
+                    if (r.transform != fpsInst.transform)
+                    {
+                        visGo.transform.localPosition = r.transform.localPosition;
+                        visGo.transform.localRotation = r.transform.localRotation;
+                        visGo.transform.localScale = r.transform.localScale;
+                    }
+                    var visSmr = visGo.AddComponent<SkinnedMeshRenderer>();
+                    visSmr.sharedMesh = fpsMesh;
+                    visSmr.bones = smr.bones;
+                    visSmr.rootBone = smr.rootBone;
+                    visSmr.sharedMaterials = smr.sharedMaterials;
+                    visSmr.localBounds = fpsMesh.bounds;
+                    visSmr.updateWhenOffscreen = true;
+                    visSmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    keptFpsRenderers++;
+                }
+                else if (r is MeshRenderer && (keepArmBones.Contains(r.transform) || keepLegBones.Contains(r.transform)))
+                {
+                    if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null)
+                    {
+                        Transform parentTf = r.transform == fpsInst.transform ? fpsInst.transform : r.transform.parent;
+                        var visGo = new GameObject(origName + "_FPSVisible");
+                        visGo.transform.SetParent(parentTf, false);
+                        if (r.transform != fpsInst.transform)
+                        {
+                            visGo.transform.localPosition = r.transform.localPosition;
+                            visGo.transform.localRotation = r.transform.localRotation;
+                            visGo.transform.localScale = r.transform.localScale;
+                        }
+                        visGo.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+                        var visMr = visGo.AddComponent<MeshRenderer>();
+                        visMr.sharedMaterials = r.sharedMaterials;
+                        visMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        keptFpsRenderers++;
+                    }
+                }
+            }
+
+            PrefabUtility.SaveAsPrefabAsset(fpsInst, fpsOutPrefab);
+            Debug.Log($"[TacticalAssetGenerator] Baked {fpsOutPrefab}: visibleFpsMeshes={keptFpsRenderers}, shadowMeshes={existing.Length}");
+            Object.DestroyImmediate(fpsInst);
+        }
+
+        private static void AddHierarchyBones(Transform root, System.Collections.Generic.HashSet<Transform> set)
+        {
+            if (root == null) return;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                set.Add(t);
+        }
+
+        private static void AddBoneSafe(Animator anim, HumanBodyBones bone, System.Collections.Generic.HashSet<Transform> set)
+        {
+            Transform tf = anim.GetBoneTransform(bone);
+            if (tf != null) set.Add(tf);
+        }
+
+        private static float SumBoneFlagWeight(BoneWeight w, bool[] flags)
+        {
+            float sum = 0f;
+            if (w.boneIndex0 >= 0 && w.boneIndex0 < flags.Length && flags[w.boneIndex0]) sum += w.weight0;
+            if (w.boneIndex1 >= 0 && w.boneIndex1 < flags.Length && flags[w.boneIndex1]) sum += w.weight1;
+            if (w.boneIndex2 >= 0 && w.boneIndex2 < flags.Length && flags[w.boneIndex2]) sum += w.weight2;
+            if (w.boneIndex3 >= 0 && w.boneIndex3 < flags.Length && flags[w.boneIndex3]) sum += w.weight3;
+            return sum;
         }
 
         private static bool IsJunkMeshName(string comboLower)
@@ -1046,20 +1253,8 @@ namespace GTA.Editor
             return r.bounds;
         }
 
-        private static int CleanOutlierGeometryOnRenderer(
-            Renderer r,
-            float anchorX,
-            float anchorZ,
-            float footY,
-            string meshesFolder,
-            ref int cleanMeshIdx,
-            out bool emptied)
+        private static Vector3[] ComputeWorldVertices(Renderer r, Mesh src)
         {
-            emptied = false;
-            Mesh src = GetRendererMesh(r);
-            if (src == null || src.vertexCount == 0 || src.subMeshCount == 0) return 0;
-
-            Vector3[] worldVerts;
             if (r is SkinnedMeshRenderer smr)
             {
                 bool prev = smr.updateWhenOffscreen;
@@ -1079,19 +1274,37 @@ namespace GTA.Editor
                     smr.transform.rotation,
                     applyLossyScale ? smr.transform.lossyScale : Vector3.one);
 
-                worldVerts = new Vector3[lv.Length];
+                var worldVerts = new Vector3[lv.Length];
                 for (int i = 0; i < lv.Length; i++)
                     worldVerts[i] = mtx.MultiplyPoint3x4(lv[i]);
                 Object.DestroyImmediate(baked);
+                return worldVerts;
             }
             else
             {
                 Vector3[] lv = src.vertices;
                 Matrix4x4 mtx = r.transform.localToWorldMatrix;
-                worldVerts = new Vector3[lv.Length];
+                var worldVerts = new Vector3[lv.Length];
                 for (int i = 0; i < lv.Length; i++)
                     worldVerts[i] = mtx.MultiplyPoint3x4(lv[i]);
+                return worldVerts;
             }
+        }
+
+        private static int CleanOutlierGeometryOnRenderer(
+            Renderer r,
+            float anchorX,
+            float anchorZ,
+            float footY,
+            string meshesFolder,
+            ref int cleanMeshIdx,
+            out bool emptied)
+        {
+            emptied = false;
+            Mesh src = GetRendererMesh(r);
+            if (src == null || src.vertexCount == 0 || src.subMeshCount == 0) return 0;
+
+            Vector3[] worldVerts = ComputeWorldVertices(r, src);
 
             if (worldVerts.Length != src.vertexCount) return 0;
 

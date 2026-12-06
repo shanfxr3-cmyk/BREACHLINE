@@ -162,6 +162,16 @@ namespace TacticalFPS
             CollectHierarchyTransforms(_lHand, _allowedHandBones);
 
             var renderers = animator.GetComponentsInChildren<Renderer>(true);
+            bool hasPrebakedFpsMeshes = false;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] != null && renderers[i].name.EndsWith("_FPSVisible"))
+                {
+                    hasPrebakedFpsMeshes = true;
+                    break;
+                }
+            }
+
             int visibleArmMeshes = 0;
             bool hasForearmMesh = false;
             foreach (Renderer r in renderers)
@@ -172,33 +182,54 @@ namespace TacticalFPS
                     continue;
                 }
 
+                if (hasPrebakedFpsMeshes)
+                {
+                    if (r.name.EndsWith("_FPSVisible"))
+                    {
+                        r.shadowCastingMode = ShadowCastingMode.Off;
+                        visibleArmMeshes++;
+                        hasForearmMesh = true;
+                    }
+                    else
+                    {
+                        r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                    }
+                    continue;
+                }
+
                 string n = r.name.ToLowerInvariant();
                 bool isExplicitHandOrForearmName =
                     (n.Contains("glove") || n.Contains("hand") || n.Contains("finger") ||
                      n.Contains("forearm") || n.Contains("wrist")) && r.bounds.size.y < 0.95f;
+                bool isLowerBodyName = n.Contains("leg") || n.Contains("pant") || n.Contains("trouser") ||
+                    n.Contains("boot") || n.Contains("shoe") || n.Contains("foot") || n.Contains("feet") ||
+                    n.Contains("knee") || n.Contains("belt");
 
                 bool keepVisible = false;
                 if (r is SkinnedMeshRenderer smr)
                 {
-                    keepVisible = IsHandOnlySkinnedMesh(smr, _allowedHandBones, out bool includesForearm);
-                    if (keepVisible && (includesForearm || n.Contains("forearm") || n.Contains("sleeve")))
-                        hasForearmMesh = true;
+                    bool armOnly = IsHandOnlySkinnedMesh(smr, _allowedHandBones, out bool includesForearm);
+                    if (armOnly)
+                    {
+                        keepVisible = true;
+                        visibleArmMeshes++;
+                        if (includesForearm || n.Contains("forearm") || n.Contains("sleeve"))
+                            hasForearmMesh = true;
+                    }
+                    else if (isLowerBodyName)
+                    {
+                        keepVisible = true;
+                    }
                 }
                 else
                 {
-                    keepVisible = _allowedHandBones.Contains(r.transform) || isExplicitHandOrForearmName;
+                    keepVisible = _allowedHandBones.Contains(r.transform) || isExplicitHandOrForearmName || isLowerBodyName;
+                    if (keepVisible && (_allowedHandBones.Contains(r.transform) || isExplicitHandOrForearmName))
+                        visibleArmMeshes++;
                 }
 
-                // If single combined SkinnedMeshRenderer, force ShadowsOnly so head/NVG/torso never clip camera
-                if (renderers.Length <= 2 || !keepVisible)
-                {
-                    r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
-                }
-                else
-                {
-                    r.shadowCastingMode = ShadowCastingMode.On;
-                    visibleArmMeshes++;
-                }
+                // If single combined SkinnedMeshRenderer without pre-baked FPS split, force ShadowsOnly so head/NVG/torso never clip camera
+                r.shadowCastingMode = (renderers.Length <= 2 || !keepVisible) ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
             }
 
             if (visibleArmMeshes == 0)
@@ -217,6 +248,7 @@ namespace TacticalFPS
         public static bool IsJunkCharacterRenderer(Renderer r)
         {
             if (r == null) return true;
+            if (r.name.StartsWith("FPS_")) return false;
             string n = r.name.ToLowerInvariant();
             Mesh mesh = null;
             if (r is SkinnedMeshRenderer smr) mesh = smr.sharedMesh;
@@ -287,30 +319,49 @@ namespace TacticalFPS
         {
             if (_builtFpsArms) return;
             _builtFpsArms = true;
-            Material sleeveMat = Resources.Load<Material>("Materials/Tac_WeaponBase");
+
+            Material baseMat = Resources.Load<Material>("Materials/Tac_WeaponBase");
+            Material sleeveMat = baseMat != null ? new Material(baseMat) : null;
+            if (sleeveMat != null)
+            {
+                sleeveMat.SetColor("_BaseColor", new Color(0.14f, 0.16f, 0.18f, 1f));
+                if (sleeveMat.HasProperty("_BaseMap")) sleeveMat.SetTexture("_BaseMap", null);
+                if (sleeveMat.HasProperty("_BumpMap")) sleeveMat.SetTexture("_BumpMap", null);
+                sleeveMat.DisableKeyword("_NORMALMAP");
+                if (sleeveMat.HasProperty("_Metallic")) sleeveMat.SetFloat("_Metallic", 0.05f);
+                if (sleeveMat.HasProperty("_Smoothness")) sleeveMat.SetFloat("_Smoothness", 0.28f);
+            }
+
+            Material gloveMat = baseMat != null ? new Material(baseMat) : null;
+            if (gloveMat != null)
+            {
+                gloveMat.SetColor("_BaseColor", new Color(0.08f, 0.09f, 0.10f, 1f));
+                if (gloveMat.HasProperty("_BaseMap")) gloveMat.SetTexture("_BaseMap", null);
+                if (gloveMat.HasProperty("_BumpMap")) gloveMat.SetTexture("_BumpMap", null);
+                gloveMat.DisableKeyword("_NORMALMAP");
+                if (gloveMat.HasProperty("_Metallic")) gloveMat.SetFloat("_Metallic", 0.12f);
+                if (gloveMat.HasProperty("_Smoothness")) gloveMat.SetFloat("_Smoothness", 0.40f);
+            }
+
             int playerLayer = LayerMask.NameToLayer("Player");
+            // Forearms + compact gloves only (skip UpperArms so nothing clips near cameraMount; track via WorldBoneFollower at 1:1 scale)
+            AttachSleeveSegment(transform, _rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.036f, sleeveMat, playerLayer);
+            AttachSleeveSegment(transform, _lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.036f, sleeveMat, playerLayer);
             if (!forearmsOnly)
             {
-                AttachSleeveSegment(_rUpperArm, _rLowerArm, "FPS_Sleeve_R_Upper", 0.052f, sleeveMat, playerLayer);
-                AttachSleeveSegment(_lUpperArm, _lLowerArm, "FPS_Sleeve_L_Upper", 0.052f, sleeveMat, playerLayer);
+                AttachHandGlove(transform, _rHand, "FPS_Glove_R", gloveMat, playerLayer);
+                AttachHandGlove(transform, _lHand, "FPS_Glove_L", gloveMat, playerLayer);
             }
-            AttachSleeveSegment(_rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.044f, sleeveMat, playerLayer);
-            AttachSleeveSegment(_lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.044f, sleeveMat, playerLayer);
         }
 
-        private static void AttachSleeveSegment(Transform fromBone, Transform toBone, string name, float radius, Material mat, int layer)
+        private static void AttachSleeveSegment(Transform safeRoot, Transform fromBone, Transform toBone, string name, float radius, Material mat, int layer)
         {
-            if (fromBone == null || toBone == null) return;
-            float len = Vector3.Distance(fromBone.position, toBone.position);
-            if (len < 0.05f || len > 0.65f) return;
+            if (safeRoot == null || fromBone == null || toBone == null) return;
 
             var seg = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             seg.name = name;
             Destroy(seg.GetComponent<Collider>());
-            seg.transform.SetParent(fromBone, true);
-            seg.transform.position = (fromBone.position + toBone.position) * 0.5f;
-            seg.transform.up = (toBone.position - fromBone.position).normalized;
-            seg.transform.localScale = new Vector3(radius * 2f, len * 0.52f, radius * 2f);
+            seg.transform.SetParent(safeRoot, false);
             if (layer >= 0) seg.layer = layer;
             var r = seg.GetComponent<Renderer>();
             if (r != null)
@@ -318,6 +369,25 @@ namespace TacticalFPS
                 if (mat != null) r.sharedMaterial = mat;
                 r.shadowCastingMode = ShadowCastingMode.Off;
             }
+            seg.AddComponent<WorldBoneFollower>().ConfigureSegment(fromBone, toBone, radius);
+        }
+
+        private static void AttachHandGlove(Transform safeRoot, Transform handBone, string name, Material mat, int layer)
+        {
+            if (safeRoot == null || handBone == null) return;
+            var glove = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            glove.name = name;
+            Destroy(glove.GetComponent<Collider>());
+            glove.transform.SetParent(safeRoot, false);
+            glove.transform.localScale = new Vector3(0.072f, 0.040f, 0.092f);
+            if (layer >= 0) glove.layer = layer;
+            var r = glove.GetComponent<Renderer>();
+            if (r != null)
+            {
+                if (mat != null) r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            glove.AddComponent<WorldBoneFollower>().ConfigureAttachment(handBone, new Vector3(0f, 0f, 0.03f), Quaternion.identity);
         }
 
         private void EnsureCameraAndAimRoot()
@@ -407,8 +477,14 @@ namespace TacticalFPS
                         r.enabled = false;
                         continue;
                     }
+                    // Skip pre-baked FPS meshes, gloves, hands, sleeves, or lower-body meshes already clear of head
+                    if (r.name.EndsWith("_FPSVisible") || r.name.StartsWith("FPS_Sleeve") || r.name.StartsWith("FPS_Glove"))
+                    {
+                        keptVisible++;
+                        continue;
+                    }
                     // Anything non-hand still within 0.36m of camera lens goes ShadowsOnly after pose evaluation
-                    if (r.bounds.SqrDistance(camPos) < 0.13f && !r.name.ToLowerInvariant().Contains("glove") && !r.name.ToLowerInvariant().Contains("hand") && !r.name.StartsWith("FPS_Sleeve"))
+                    if (r.bounds.SqrDistance(camPos) < 0.13f && !r.name.ToLowerInvariant().Contains("glove") && !r.name.ToLowerInvariant().Contains("hand"))
                     {
                         r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
                         continue;

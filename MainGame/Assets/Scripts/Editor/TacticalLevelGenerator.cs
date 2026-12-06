@@ -206,9 +206,9 @@ namespace GTA.Editor
             var fpsCtrl = playerGo.AddComponent<FPSController>();
             playerGo.AddComponent<PlayerHealth>();
 
-            // Full-body humanoid Operator Rig (prefers SWAT Operator in Assets/Models/External if Humanoid valid)
+            // First-person Operator Rig (pre-culled head/NVG/chest visible copy + full-body ShadowsOnly shadow caster)
             Animator playerAnim = null;
-            var rigPrefab = TacticalAssetGenerator.ResolveCharacterRigPrefab(out Avatar customAvatar);
+            var rigPrefab = TacticalAssetGenerator.ResolveFPSPlayerCharacterRigPrefab(out Avatar customAvatar);
             if (rigPrefab != null)
             {
                 var rigInst = (GameObject)PrefabUtility.InstantiatePrefab(rigPrefab);

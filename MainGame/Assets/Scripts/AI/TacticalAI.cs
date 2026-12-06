@@ -15,6 +15,11 @@ namespace TacticalFPS
     {
         public static readonly List<TacticalAI> ActiveHostiles = new List<TacticalAI>(32);
 
+        /// <summary>
+        /// Temporary visual inspection mode: every soldier stands still in idle stance and nobody deals or takes damage.
+        /// </summary>
+        public static bool CeasefireInspectMode = true;
+
         public enum AIState { Patrol, Investigate, CombatCover, Flanking, Suppressed, Dead }
 
         [Header("Stats")]
@@ -103,7 +108,7 @@ namespace TacticalFPS
             if (_animator == null) return;
             Transform propAnchor = _animator.transform.Find("challenger_RightHandProp");
             if (propAnchor == null) propAnchor = _animator.GetBoneTransform(HumanBodyBones.RightHand);
-            if (propAnchor != null && propAnchor.Find("AI_CarbineProp") == null)
+            if (propAnchor != null && transform.Find("AI_CarbineProp") == null && propAnchor.Find("AI_CarbineProp") == null)
                 WeaponViewFactory.BuildAIWeaponProp(propAnchor, isFriendly: false);
         }
 
@@ -139,6 +144,25 @@ namespace TacticalFPS
         private void Update()
         {
             if (_state == AIState.Dead) return;
+
+            if (CeasefireInspectMode)
+            {
+                EnsureOnNavMesh();
+                if (_agent != null && _agent.isOnNavMesh)
+                {
+                    _agent.isStopped = true;
+                    _agent.ResetPath();
+                    _agent.velocity = Vector3.zero;
+                }
+                if (_animator != null)
+                {
+                    _animator.SetFloat(HashForward, 0f);
+                    _animator.SetBool(HashCrouch, false);
+                    _animator.SetBool(HashOnGround, true);
+                    _animator.SetBool(HashCarrying, true);
+                }
+                return;
+            }
 
             _suppression = Mathf.Max(0f, _suppression - 0.28f * Time.deltaTime);
 
@@ -355,7 +379,7 @@ namespace TacticalFPS
 
         public void OnNoiseHeard(Vector3 position, float radius, GameObject source)
         {
-            if (_state == AIState.Dead || source == gameObject) return;
+            if (CeasefireInspectMode || _state == AIState.Dead || source == gameObject) return;
             if (source != null && source.GetComponent<TacticalAI>() != null) return;
 
             if (Time.time - _lastSightTime > 2.0f)
@@ -367,13 +391,13 @@ namespace TacticalFPS
 
         public void AddSuppression(float amount)
         {
-            if (_state == AIState.Dead) return;
+            if (CeasefireInspectMode || _state == AIState.Dead) return;
             _suppression = Mathf.Clamp01(_suppression + amount);
         }
 
         public void ApplyDamage(float damage, Vector3 hitPoint, Vector3 hitNormal, Vector3 hitDirection, HitZoneType zone, GameObject attacker)
         {
-            if (_state == AIState.Dead) return;
+            if (CeasefireInspectMode || _state == AIState.Dead) return;
 
             _health -= damage;
             if (attacker != null)

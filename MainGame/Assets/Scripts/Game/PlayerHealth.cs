@@ -46,7 +46,7 @@ namespace TacticalFPS
 
         public void ApplyDamage(float damage, Vector3 hitPoint, Vector3 hitNormal, Vector3 hitDirection, HitZoneType zone, GameObject attacker)
         {
-            if (_isDead) return;
+            if (TacticalAI.CeasefireInspectMode || _isDead) return;
             _health = Mathf.Max(0f, _health - damage);
             _flashAlpha = 1f;
             RefreshLabel();
