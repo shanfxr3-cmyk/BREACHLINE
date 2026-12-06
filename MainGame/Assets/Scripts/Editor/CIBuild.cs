@@ -42,6 +42,7 @@ namespace GTA.Editor
             }
 
             EditorUserBuildSettings.buildAppBundle = buildAppBundle;
+            CleanStaleExternalPipelineAssets();
             GTAProjectSetup.ConfigureAndAuditAll();
             TacticalLevelGenerator.EnsureBuildScenesRegistered();
 
@@ -88,6 +89,30 @@ namespace GTA.Editor
 
             double sizeMb = summary.totalSize / (1024.0 * 1024.0);
             Debug.Log($"[CIBuild] Android build succeeded: {outputPath} ({sizeMb:F2} MB) in {summary.totalTime.TotalSeconds:F1}s");
+        }
+
+        private static void CleanStaleExternalPipelineAssets()
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/ExternalPacks"))
+                return;
+
+            string[] types = { "UniversalRenderPipelineGlobalSettings", "UniversalRenderPipelineAsset", "HDRenderPipelineAsset" };
+            int removed = 0;
+            foreach (string typeName in types)
+            {
+                string[] guids = AssetDatabase.FindAssets($"t:{typeName}", new[] { "Assets/ExternalPacks" });
+                foreach (string guid in guids)
+                {
+                    string assetPath = AssetDatabase.GUIDToAssetPath(guid);
+                    if (!string.IsNullOrEmpty(assetPath) && AssetDatabase.DeleteAsset(assetPath))
+                    {
+                        removed++;
+                        Debug.Log($"[CIBuild] Removed outdated external pipeline settings asset: {assetPath}");
+                    }
+                }
+            }
+            if (removed > 0)
+                AssetDatabase.Refresh();
         }
 
         private static void ConfigureAndroidKeystore()
