@@ -248,7 +248,7 @@ namespace GTA.Editor
                     var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High };
                     var shadowCascades = new[] { 1, 2, 2 };
                     var shadowDistances = new[] { 30f, 55f, 85f };
-                    var texLimits = new[] { 1, 0, 0 };
+                    var texLimits = new[] { 0, 0, 0 };
                     var aaSamples = new[] { 0, 0, 2 };
                     var lodBiases = new[] { 0.55f, 0.85f, 1.35f };
 
@@ -336,9 +336,13 @@ namespace GTA.Editor
 
                     string lower = path.ToLowerInvariant();
                     int targetMaxSize = 2048;
-                    if (lower.Contains("/externalpacks/bookofthedead/") ||
-                        lower.Contains("/externalpacks/flooded_grounds/") ||
-                        lower.Contains("/externalpacks/unity_particlepack/"))
+                    if (lower.Contains("/externalpacks/bookofthedead/art/environment/_externalcontent/quixel/megascans/terraintextures/") ||
+                        lower.Contains("/externalpacks/bookofthedead/art/environment/cliffs/") ||
+                        lower.Contains("/externalpacks/fa_weapons/") ||
+                        lower.Contains("/externalpacks/chamferzone_"))
+                        targetMaxSize = 1024;
+                    else if (lower.Contains("/externalpacks/bookofthedead/") ||
+                             lower.Contains("/externalpacks/unity_particlepack/"))
                         targetMaxSize = 512;
                     else if (lower.Contains("/externalpacks/"))
                         targetMaxSize = 1024;

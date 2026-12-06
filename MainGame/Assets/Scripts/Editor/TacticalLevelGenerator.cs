@@ -307,6 +307,7 @@ namespace GTA.Editor
 
             // Enrich foreground valley trail with dense Book Of The Dead grass, clover, and ferns
             ScatterExtraValleyGrassAndFerns(sectorRoots, gridMinX, gridMinZ, gridCount, envLayer, prefabCache);
+            BuildValleyProbes();
             streamer.SetSectors(sectorList);
             Debug.Log($"[TacticalLevelGenerator] Spawned {placedTotal} real BookOfTheDead instances + dense valley grass across {sectorList.Count} streamed sectors.");
         }
@@ -610,6 +611,20 @@ namespace GTA.Editor
             }
         }
 
+        private static void BuildValleyProbes()
+        {
+            var probeGo = new GameObject("Valley_ReflectionProbe");
+            probeGo.transform.position = _valleyCenter + Vector3.up * 8f;
+            var rp = probeGo.AddComponent<ReflectionProbe>();
+            rp.mode = ReflectionProbeMode.Realtime;
+            rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
+            rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+            rp.resolution = 128;
+            rp.size = new Vector3(180f, 80f, 180f);
+            rp.intensity = 0.85f;
+            rp.cullingMask = ~LayerMask.GetMask("Player", "Weapon", "UI");
+        }
+
         private static void AddCoverNodesAround(GameObject obstacle, Transform parent)
         {
             Vector3 p = obstacle.transform.position;
@@ -755,6 +770,14 @@ namespace GTA.Editor
             CreateDecorativePart("IntelScreen", PrimitiveType.Cube, intelGo.transform, new Vector3(0.14f, 1.06f, 0.10f), new Vector3(0.56f, 0.36f, 0.05f), matGlow, 0, localSpace: true);
             CreateDecorativePart("IntelAntenna", PrimitiveType.Cylinder, intelGo.transform, new Vector3(-0.36f, 1.50f, -0.18f), new Vector3(0.025f, 0.28f, 0.025f), matSteel, 0, localSpace: true);
             CreateDecorativePart("IntelSkyBeacon", PrimitiveType.Cylinder, intelGo.transform, new Vector3(0f, 9f, 0f), new Vector3(0.14f, 9f, 0.14f), matGlow, 0, localSpace: true);
+            var intelLight = new GameObject("IntelCampLight").AddComponent<Light>();
+            intelLight.transform.SetParent(intelGo.transform, false);
+            intelLight.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+            intelLight.type = LightType.Point;
+            intelLight.color = new Color(0.30f, 0.85f, 1.0f, 1f);
+            intelLight.intensity = 4.0f;
+            intelLight.range = 9f;
+            intelLight.shadows = LightShadows.None;
             var mk2Prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Models/External/Prop_MK2Grenade.prefab");
             if (mk2Prefab != null)
             {
@@ -771,6 +794,14 @@ namespace GTA.Editor
             var matExfil = LoadMat("Tac_ExfilZone");
             CreateDecorativePart("ExfilPadRing", PrimitiveType.Cylinder, exfilGo.transform, Vector3.zero, new Vector3(3.2f, 0.025f, 3.2f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilSkyBeacon", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(0f, 11f, 0f), new Vector3(0.18f, 11f, 0.18f), matExfil, 0, localSpace: true);
+            var exfilLight = new GameObject("ExfilFlareLight").AddComponent<Light>();
+            exfilLight.transform.SetParent(exfilGo.transform, false);
+            exfilLight.transform.localPosition = new Vector3(0f, 1.8f, 0f);
+            exfilLight.type = LightType.Point;
+            exfilLight.color = new Color(0.25f, 1.0f, 0.45f, 1f);
+            exfilLight.intensity = 4.5f;
+            exfilLight.range = 11f;
+            exfilLight.shadows = LightShadows.None;
             CreateDecorativePart("ExfilBollard_FL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_FR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_BL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, -1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);

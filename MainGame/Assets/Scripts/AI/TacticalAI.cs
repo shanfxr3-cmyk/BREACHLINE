@@ -16,9 +16,9 @@ namespace TacticalFPS
         public static readonly List<TacticalAI> ActiveHostiles = new List<TacticalAI>(32);
 
         /// <summary>
-        /// Temporary visual inspection mode: every soldier stands still in idle stance and nobody deals or takes damage.
+        /// Temporary visual inspection mode: when true, every soldier stands still in idle stance and nobody deals or takes damage.
         /// </summary>
-        public static bool CeasefireInspectMode = true;
+        public static bool CeasefireInspectMode = false;
 
         public enum AIState { Patrol, Investigate, CombatCover, Flanking, Suppressed, Dead }
 
