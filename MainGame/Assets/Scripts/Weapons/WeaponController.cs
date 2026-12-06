@@ -249,18 +249,23 @@ namespace TacticalFPS
             TryFire();
         }
 
+        private void BeginReload()
+        {
+            if (_isReloading || CurrentConfig == null) return;
+            _isReloading = true;
+            _reloadingIndex = _equippedIndex;
+            _reloadCompleteTime = Time.time + CurrentConfig.reloadDuration;
+            audioManager?.PlayReload(transform.position);
+            TacticalHapticsManager.Instance?.TriggerReloadBeat();
+            PushHUD();
+        }
+
         private void HandleReloadPressed()
         {
             if (_isReloading || CurrentConfig == null) return;
             ref var state = ref _states[_equippedIndex];
             if (state.Mag >= CurrentConfig.magazineSize || state.Reserve <= 0) return;
-
-            _isReloading = true;
-            _reloadingIndex = _equippedIndex;
-            _reloadCompleteTime = Time.time + (CurrentConfig != null ? CurrentConfig.reloadDuration : 1.3f);
-            audioManager?.PlayReload(transform.position);
-            TacticalHapticsManager.Instance?.TriggerReloadBeat();
-            PushHUD();
+            BeginReload();
         }
 
         private void TryFire()
@@ -272,7 +277,7 @@ namespace TacticalFPS
             ref var state = ref _states[_equippedIndex];
             if (state.Mag <= 0)
             {
-                if (state.Reserve > 0) StartCoroutine(ReloadRoutine());
+                if (state.Reserve > 0) BeginReload();
                 return;
             }
 
@@ -319,7 +324,7 @@ namespace TacticalFPS
             PushHUD();
 
             if (state.Mag <= 0 && state.Reserve > 0)
-                StartCoroutine(ReloadRoutine());
+                BeginReload();
         }
 
         private void FireBallisticRay(WeaponConfig cfg, float damage, float spreadDeg)
