@@ -180,9 +180,9 @@ namespace TacticalFPS
                 : (gUp * 0.88f + gRight * 0.42f + gFwd * 0.18f).normalized;
             float lOffset = lBasis.Valid ? lBasis.WristToPalmMeters : 0.052f;
             Vector3 lWristTarget = supportPt.position
-                - lFingerDir * lOffset
-                - gUp * (isSidearm ? 0.018f : 0.024f)
-                - gRight * (isSidearm ? 0.022f : 0.016f);
+                - lFingerDir * (lOffset * 0.85f)
+                - gUp * (isSidearm ? 0.014f : 0.008f)
+                - gRight * (isSidearm ? 0.018f : 0.012f);
 
             SolveLimb(lUpper, lLower, lHand, lWristTarget, supportPt.rotation, leftPole, 1f);
             if (lHand != null && lBasis.Valid)

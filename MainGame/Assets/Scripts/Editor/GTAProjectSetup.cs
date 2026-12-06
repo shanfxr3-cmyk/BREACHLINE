@@ -325,48 +325,67 @@ namespace GTA.Editor
             if (System.IO.Directory.Exists("Assets/ExternalPacks")) roots.Add("Assets/ExternalPacks");
 
             string[] guids = AssetDatabase.FindAssets("t:Texture2D", roots.ToArray());
-            foreach (string guid in guids)
+            AssetDatabase.StartAssetEditing();
+            try
             {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                var importer = AssetImporter.GetAtPath(path) as TextureImporter;
-                if (importer == null) continue;
-
-                string lower = path.ToLowerInvariant();
-                int targetMaxSize = 2048;
-                if (lower.Contains("/externalpacks/bookofthedead/") ||
-                    lower.Contains("/externalpacks/flooded_grounds/") ||
-                    lower.Contains("/externalpacks/unity_particlepack/"))
-                    targetMaxSize = 512;
-                else if (lower.Contains("/externalpacks/"))
-                    targetMaxSize = 1024;
-
-                bool changed = false;
-                if (lower.Contains("/externalpacks/") &&
-                    (lower.Contains("_normal.") || lower.Contains("_nrm.") || lower.Contains("_bump")) &&
-                    !lower.Contains("_normal_os") &&
-                    importer.textureType != TextureImporterType.NormalMap)
+                foreach (string guid in guids)
                 {
-                    importer.textureType = TextureImporterType.NormalMap;
-                    changed = true;
+                    string path = AssetDatabase.GUIDToAssetPath(guid);
+                    var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                    if (importer == null) continue;
+
+                    string lower = path.ToLowerInvariant();
+                    int targetMaxSize = 2048;
+                    if (lower.Contains("/externalpacks/bookofthedead/") ||
+                        lower.Contains("/externalpacks/flooded_grounds/") ||
+                        lower.Contains("/externalpacks/unity_particlepack/"))
+                        targetMaxSize = 512;
+                    else if (lower.Contains("/externalpacks/"))
+                        targetMaxSize = 1024;
+
+                    bool changed = false;
+                    if (lower.Contains("/externalpacks/") &&
+                        (lower.Contains("_normal.") || lower.Contains("_nrm.") || lower.Contains("_bump")) &&
+                        !lower.Contains("_normal_os") &&
+                        importer.textureType != TextureImporterType.NormalMap)
+                    {
+                        importer.textureType = TextureImporterType.NormalMap;
+                        changed = true;
+                    }
+
+                    bool isFoliageCutout = lower.Contains("/externalpacks/bookofthedead/") &&
+                        (lower.Contains("branch") || lower.Contains("albedo_opacity") || lower.Contains("bush") ||
+                         lower.Contains("fern") || lower.Contains("grass") || lower.Contains("shrub") ||
+                         lower.Contains("clover") || lower.Contains("billboard") || lower.Contains("plant"));
+                    if (isFoliageCutout)
+                    {
+                        if (!importer.mipMapsPreserveCoverage) { importer.mipMapsPreserveCoverage = true; changed = true; }
+                        if (Mathf.Abs(importer.alphaTestReferenceValue - 0.34f) > 0.01f) { importer.alphaTestReferenceValue = 0.34f; changed = true; }
+                        if (importer.alphaIsTransparency) { importer.alphaIsTransparency = false; changed = true; }
+                    }
+
+                    if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; changed = true; }
+                    if (importer.anisoLevel != 8) { importer.anisoLevel = 8; changed = true; }
+                    if (importer.maxTextureSize > targetMaxSize) { importer.maxTextureSize = targetMaxSize; changed = true; }
+
+                    var androidSettings = importer.GetPlatformTextureSettings("Android");
+                    if (!androidSettings.overridden ||
+                        androidSettings.format != TextureImporterFormat.ASTC_6x6 ||
+                        androidSettings.maxTextureSize > targetMaxSize)
+                    {
+                        androidSettings.overridden = true;
+                        androidSettings.maxTextureSize = targetMaxSize;
+                        androidSettings.format = TextureImporterFormat.ASTC_6x6;
+                        importer.SetPlatformTextureSettings(androidSettings);
+                        changed = true;
+                    }
+
+                    if (changed) importer.SaveAndReimport();
                 }
-
-                if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; changed = true; }
-                if (importer.anisoLevel != 8) { importer.anisoLevel = 8; changed = true; }
-                if (importer.maxTextureSize > targetMaxSize) { importer.maxTextureSize = targetMaxSize; changed = true; }
-
-                var androidSettings = importer.GetPlatformTextureSettings("Android");
-                if (!androidSettings.overridden ||
-                    androidSettings.format != TextureImporterFormat.ASTC_6x6 ||
-                    androidSettings.maxTextureSize > targetMaxSize)
-                {
-                    androidSettings.overridden = true;
-                    androidSettings.maxTextureSize = targetMaxSize;
-                    androidSettings.format = TextureImporterFormat.ASTC_6x6;
-                    importer.SetPlatformTextureSettings(androidSettings);
-                    changed = true;
-                }
-
-                if (changed) importer.SaveAndReimport();
+            }
+            finally
+            {
+                AssetDatabase.StopAssetEditing();
             }
         }
 

@@ -90,12 +90,12 @@ namespace GTA.Editor
                 cfg.startSuppressed = false;
                 cfg.opticType = OpticType.Iron;
                 cfg.adsFov = 54f;
-                cfg.receiverLength = 0.17f;
-                cfg.barrelLength = 0.10f;
-                cfg.gripLocalPos = new Vector3(0f, -0.055f, -0.04f);
-                cfg.supportLocalPos = new Vector3(0f, -0.058f, -0.03f);
-                cfg.sightLocalPos = new Vector3(0f, 0.044f, -0.02f);
-                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.19f);
+                cfg.receiverLength = 0.19f;
+                cfg.barrelLength = 0.12f;
+                cfg.gripLocalPos = new Vector3(0f, -0.058f, -0.035f);
+                cfg.supportLocalPos = new Vector3(0f, -0.062f, -0.025f);
+                cfg.sightLocalPos = new Vector3(0f, 0.046f, -0.01f);
+                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.22f);
                 cfg.primaryColor = new Color(0.14f, 0.15f, 0.17f, 1f);
                 cfg.accentColor = new Color(0.24f, 0.25f, 0.26f, 1f);
             });
@@ -164,12 +164,12 @@ namespace GTA.Editor
                 cfg.startSuppressed = false;
                 cfg.opticType = OpticType.Reflex;
                 cfg.adsFov = 45f;
-                cfg.receiverLength = 0.28f;
-                cfg.barrelLength = 0.26f;
-                cfg.gripLocalPos = new Vector3(0f, -0.055f, -0.05f);
-                cfg.supportLocalPos = new Vector3(0f, -0.025f, 0.22f);
-                cfg.sightLocalPos = new Vector3(0f, 0.060f, -0.01f);
-                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.40f);
+                cfg.receiverLength = 0.44f;
+                cfg.barrelLength = 0.42f;
+                cfg.gripLocalPos = new Vector3(0f, -0.058f, -0.065f);
+                cfg.supportLocalPos = new Vector3(0f, -0.026f, 0.125f);
+                cfg.sightLocalPos = new Vector3(0f, 0.058f, 0.02f);
+                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.49f);
                 cfg.primaryColor = new Color(0.16f, 0.16f, 0.15f, 1f);
                 cfg.accentColor = new Color(0.32f, 0.29f, 0.23f, 1f);
             });
@@ -837,6 +837,64 @@ namespace GTA.Editor
             }
         }
 
+        private static Texture2D FindFolderTextureFallback(string matAssetPath, string matName, bool wantNormal)
+        {
+            string dir = Path.GetDirectoryName(matAssetPath);
+            if (string.IsNullOrEmpty(dir)) return null;
+            dir = dir.Replace('\\', '/');
+            if (!Directory.Exists(dir)) return null;
+
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { dir });
+            if (guids.Length == 0)
+            {
+                string parent = Path.GetDirectoryName(dir)?.Replace('\\', '/');
+                if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
+                    guids = AssetDatabase.FindAssets("t:Texture2D", new[] { parent });
+            }
+
+            string mn = matName.ToLowerInvariant();
+            Texture2D best = null;
+            int bestScore = -1;
+
+            foreach (string g in guids)
+            {
+                string tp = AssetDatabase.GUIDToAssetPath(g);
+                string tl = Path.GetFileNameWithoutExtension(tp).ToLowerInvariant();
+                bool isNorm = tl.Contains("normal") || tl.Contains("_nrm") || tl.EndsWith("_n");
+                bool isMask = tl.Contains("maskmap") || tl.Contains("thickness") || tl.Contains("flutter") ||
+                              tl.Contains("height") || tl.Contains("peel") || tl.Contains("ao");
+                if (wantNormal && !isNorm) continue;
+                if (!wantNormal && (isNorm || isMask)) continue;
+
+                int score = 0;
+                if (!wantNormal && (tl.Contains("albedo") || tl.Contains("diffuse") || tl.Contains("opacity"))) score += 15;
+                if (mn.Contains("billboard") && tl.Contains("billboard")) score += 40;
+                else if (!mn.Contains("billboard") && tl.Contains("billboard")) score -= 25;
+                if ((mn.Contains("branch") || mn.Contains("leaf") || mn.Contains("needle")) && (tl.Contains("branch") || tl.Contains("leaf") || tl.Contains("needle"))) score += 30;
+                if (mn.Contains("trunk") && tl.Contains("trunk")) score += 30;
+                if (mn.Contains("stump") && tl.Contains("stump")) score += 30;
+                if (mn.Contains("dead") && tl.Contains("dead")) score += 10;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = AssetDatabase.LoadAssetAtPath<Texture2D>(tp);
+                }
+            }
+            return best;
+        }
+
+        private static bool IsBotdFoliageMaterial(string lowerPath, string lowerMatName)
+        {
+            return lowerPath.Contains("bush") || lowerPath.Contains("leaf") || lowerPath.Contains("leaves") ||
+                   lowerPath.Contains("fern") || lowerPath.Contains("grass") || lowerPath.Contains("shrub") ||
+                   lowerPath.Contains("clover") || lowerPath.Contains("plant") || lowerPath.Contains("perennial") ||
+                   lowerPath.Contains("foliage") || lowerPath.Contains("scatter") || lowerPath.Contains("twig") ||
+                   lowerMatName.Contains("branch") || lowerMatName.Contains("needle") || lowerMatName.Contains("billboard") ||
+                   lowerMatName.Contains("leaf") || lowerMatName.Contains("fern") || lowerMatName.Contains("grass") ||
+                   lowerMatName.Contains("bush") || lowerMatName.Contains("shrub");
+        }
+
         private static void UpgradeExternalPackMaterialsToURP(Shader urpLit)
         {
             if (!Directory.Exists("Assets/ExternalPacks")) return;
@@ -851,104 +909,125 @@ namespace GTA.Editor
                 if (mat == null) continue;
 
                 string lower = path.ToLowerInvariant();
+                string matLower = mat.name.ToLowerInvariant();
                 bool isParticle = lower.Contains("unity_particlepack") && urpParticles != null;
+                bool isNaturePack = lower.Contains("bookofthedead") || lower.Contains("flooded_grounds");
+                bool isFoliage = isNaturePack && IsBotdFoliageMaterial(lower, matLower);
                 bool alreadyUrp = mat.shader != null && mat.shader.name.StartsWith("Universal Render Pipeline");
-                if (alreadyUrp)
-                {
-                    if (!mat.enableInstancing && !isParticle)
-                    {
-                        mat.enableInstancing = true;
-                        EditorUtility.SetDirty(mat);
-                    }
-                    continue;
-                }
 
-                // Read saved texture & color slots via SerializedObject so HDRP / broken shaders keep all textures intact
-                Texture texAlbedo = null, texNormal = null, texMetallic = null, texOcclusion = null;
+                Texture texAlbedo = alreadyUrp && mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : null;
+                Texture texNormal = alreadyUrp && mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
+                Texture texMetallic = alreadyUrp && mat.HasProperty("_MetallicGlossMap") ? mat.GetTexture("_MetallicGlossMap") : null;
+                Texture texOcclusion = alreadyUrp && mat.HasProperty("_OcclusionMap") ? mat.GetTexture("_OcclusionMap") : null;
                 Vector2 albedoScale = Vector2.one;
                 Color baseCol = Color.white;
 
-                var so = new SerializedObject(mat);
-                SerializedProperty texEnvs = so.FindProperty("m_SavedProperties.m_TexEnvs");
-                if (texEnvs != null && texEnvs.isArray)
+                if (!alreadyUrp)
                 {
-                    for (int t = 0; t < texEnvs.arraySize; t++)
+                    var so = new SerializedObject(mat);
+                    SerializedProperty texEnvs = so.FindProperty("m_SavedProperties.m_TexEnvs");
+                    if (texEnvs != null && texEnvs.isArray)
                     {
-                        SerializedProperty entry = texEnvs.GetArrayElementAtIndex(t);
-                        string propName = entry.FindPropertyRelative("first")?.stringValue ?? string.Empty;
-                        SerializedProperty sec = entry.FindPropertyRelative("second");
-                        Texture tex = sec?.FindPropertyRelative("m_Texture")?.objectReferenceValue as Texture;
-                        if (tex == null) continue;
-
-                        if (propName == "_BaseMap" || propName == "_BaseColorMap" || propName == "_MainTex")
+                        for (int t = 0; t < texEnvs.arraySize; t++)
                         {
-                            if (texAlbedo == null || propName == "_BaseColorMap" || propName == "_BaseMap")
+                            SerializedProperty entry = texEnvs.GetArrayElementAtIndex(t);
+                            string propName = entry.FindPropertyRelative("first")?.stringValue ?? string.Empty;
+                            SerializedProperty sec = entry.FindPropertyRelative("second");
+                            Texture tex = sec?.FindPropertyRelative("m_Texture")?.objectReferenceValue as Texture;
+                            if (tex == null) continue;
+
+                            if (propName == "_BaseMap" || propName == "_BaseColorMap" || propName == "_MainTex")
                             {
-                                texAlbedo = tex;
-                                SerializedProperty sc = sec.FindPropertyRelative("m_Scale");
-                                if (sc != null && sc.vector2Value.sqrMagnitude > 0.01f) albedoScale = sc.vector2Value;
+                                if (texAlbedo == null || propName == "_BaseColorMap" || propName == "_BaseMap")
+                                {
+                                    texAlbedo = tex;
+                                    SerializedProperty sc = sec.FindPropertyRelative("m_Scale");
+                                    if (sc != null && sc.vector2Value.sqrMagnitude > 0.01f) albedoScale = sc.vector2Value;
+                                }
+                            }
+                            else if (propName == "_BumpMap" || propName == "_NormalMap")
+                            {
+                                if (texNormal == null || propName == "_NormalMap") texNormal = tex;
+                            }
+                            else if (propName == "_MetallicGlossMap" || propName == "_MaskMap")
+                            {
+                                if (!isNaturePack && (texMetallic == null || propName == "_MetallicGlossMap")) texMetallic = tex;
+                            }
+                            else if (propName == "_OcclusionMap")
+                            {
+                                texOcclusion = tex;
                             }
                         }
-                        else if (propName == "_BumpMap" || propName == "_NormalMap")
-                        {
-                            if (texNormal == null || propName == "_NormalMap") texNormal = tex;
-                        }
-                        else if (propName == "_MetallicGlossMap" || propName == "_MaskMap")
-                        {
-                            if (texMetallic == null || propName == "_MetallicGlossMap") texMetallic = tex;
-                        }
-                        else if (propName == "_OcclusionMap")
-                        {
-                            texOcclusion = tex;
-                        }
                     }
-                }
 
-                SerializedProperty colors = so.FindProperty("m_SavedProperties.m_Colors");
-                if (colors != null && colors.isArray)
-                {
-                    for (int c = 0; c < colors.arraySize; c++)
+                    SerializedProperty colors = so.FindProperty("m_SavedProperties.m_Colors");
+                    if (colors != null && colors.isArray)
                     {
-                        SerializedProperty entry = colors.GetArrayElementAtIndex(c);
-                        string propName = entry.FindPropertyRelative("first")?.stringValue ?? string.Empty;
-                        if (propName == "_BaseColor" || propName == "_Color" || propName == "_TintColor")
+                        for (int c = 0; c < colors.arraySize; c++)
                         {
-                            Color col = entry.FindPropertyRelative("second").colorValue;
-                            if (col.maxColorComponent > 0.01f) baseCol = col;
+                            SerializedProperty entry = colors.GetArrayElementAtIndex(c);
+                            string propName = entry.FindPropertyRelative("first")?.stringValue ?? string.Empty;
+                            if (propName == "_BaseColor" || propName == "_Color" || propName == "_TintColor")
+                            {
+                                Color col = entry.FindPropertyRelative("second").colorValue;
+                                if (col.maxColorComponent > 0.01f) baseCol = col;
+                            }
                         }
                     }
+
+                    mat.shader = isParticle ? urpParticles : urpLit;
                 }
 
-                mat.shader = isParticle ? urpParticles : urpLit;
+                // Fallback when HDRP .srgb.dds.asset failed to load as Texture2D: match PNG in same Materials/ folder
+                if (texAlbedo == null && !isParticle)
+                    texAlbedo = FindFolderTextureFallback(path, mat.name, wantNormal: false);
+                if (texNormal == null && !isParticle && isNaturePack)
+                    texNormal = FindFolderTextureFallback(path, mat.name, wantNormal: true);
+
                 if (texAlbedo != null)
                 {
                     mat.SetTexture("_BaseMap", texAlbedo);
-                    mat.SetTextureScale("_BaseMap", albedoScale);
+                    if (!alreadyUrp) mat.SetTextureScale("_BaseMap", albedoScale);
                 }
-                mat.SetColor("_BaseColor", texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol);
 
                 if (!isParticle)
                 {
+                    mat.SetColor("_BaseColor", isNaturePack ? Color.white : (texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol));
+
                     if (texNormal != null)
                     {
                         mat.EnableKeyword("_NORMALMAP");
                         mat.SetTexture("_BumpMap", texNormal);
-                        mat.SetFloat("_BumpScale", 0.9f);
+                        mat.SetFloat("_BumpScale", 0.85f);
                     }
-                    if (texMetallic != null)
+                    if (!isNaturePack && texMetallic != null)
                     {
                         mat.EnableKeyword("_METALLICSPECGLOSSMAP");
                         mat.SetTexture("_MetallicGlossMap", texMetallic);
+                    }
+                    else if (isNaturePack)
+                    {
+                        mat.DisableKeyword("_METALLICSPECGLOSSMAP");
+                        mat.SetTexture("_MetallicGlossMap", null);
+                        mat.SetFloat("_Metallic", 0f);
+                        mat.SetFloat("_Smoothness", isFoliage ? 0.05f : 0.14f);
+                        mat.DisableKeyword("_EMISSION");
+                        mat.SetColor("_EmissionColor", Color.black);
                     }
                     if (texOcclusion != null)
                     {
                         mat.SetTexture("_OcclusionMap", texOcclusion);
                     }
-                    if (lower.Contains("bush") || lower.Contains("leaf") || lower.Contains("pine") || lower.Contains("grass") || lower.Contains("fern") || lower.Contains("foliage"))
+
+                    if (isFoliage)
                     {
+                        mat.SetFloat("_Surface", 0f);
                         mat.SetFloat("_AlphaClip", 1f);
-                        mat.SetFloat("_Cutoff", 0.40f);
+                        mat.SetFloat("_Cutoff", 0.34f);
+                        mat.SetFloat("_Cull", 0f);
+                        mat.SetOverrideTag("RenderType", "TransparentCutout");
                         mat.EnableKeyword("_ALPHATEST_ON");
+                        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
                     }
                     mat.enableInstancing = true;
                 }
@@ -958,7 +1037,7 @@ namespace GTA.Editor
             }
 
             if (upgraded > 0)
-                Debug.Log($"[TacticalAssetGenerator] Upgraded {upgraded} ExternalPacks material(s) to URP.");
+                Debug.Log($"[TacticalAssetGenerator] Upgraded/verified {upgraded} ExternalPacks material(s) to URP.");
         }
 
         private static void ExtractRemapAndBakeCharacter(
@@ -1945,16 +2024,23 @@ namespace GTA.Editor
                 aMax = Vector3.Max(aMax, ap);
             }
             Vector3 aSpan = aMax - aMin;
-            float wantLen = cfg != null ? Mathf.Max(0.24f, cfg.receiverLength + cfg.barrelLength * 0.90f) : 0.45f;
+            bool isSidearm = cfg == null || cfg.category == WeaponCategory.Sidearm;
+            float wantLen = cfg != null ? Mathf.Max(0.28f, cfg.receiverLength + cfg.barrelLength * 0.94f) : 0.45f;
             float uniScale = Mathf.Clamp(wantLen / Mathf.Max(0.02f, aSpan.z), 0.01f, 50f);
             Vector3 center = (aMin + aMax) * 0.5f;
             float sightTopY = cfg != null ? cfg.sightLocalPos.y : 0.048f;
+
+            // Anchor grip / receiver along Z instead of raw bbox center so rifle buttstocks extend behind the shoulder
+            // and the pistol grip + forend line up cleanly with GripPoint & SupportPoint.
+            float gripFraction = isSidearm ? 0.24f : 0.38f;
+            float meshGripZ = Mathf.Lerp(aMin.z, aMax.z, gripFraction);
+            float targetGripZ = cfg != null ? cfg.gripLocalPos.z : -0.05f;
 
             alignedPivot.transform.localScale = Vector3.one * uniScale;
             alignedPivot.transform.localPosition = new Vector3(
                 -center.x * uniScale,
                 sightTopY - (aMax.y * uniScale),
-                -center.z * uniScale);
+                targetGripZ - (meshGripZ * uniScale));
         }
 
         private static Vector3 AxisUnit(int axis)
