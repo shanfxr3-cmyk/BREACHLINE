@@ -175,9 +175,9 @@ namespace TacticalFPS
             // Align with DeviceTier / Unity quality levels: 0=Low, 1=Med, 2+=High
             if (q <= 0)
             {
-                alwaysActiveRadius = 36f;
-                maxViewDistance = 110f;
-                backdropMaxDistance = 240f;
+                alwaysActiveRadius = 28f;
+                maxViewDistance = 85f;
+                backdropMaxDistance = 165f;
             }
             else if (q == 1)
             {

@@ -90,12 +90,12 @@ namespace GTA.Editor
                 cfg.startSuppressed = false;
                 cfg.opticType = OpticType.Iron;
                 cfg.adsFov = 54f;
-                cfg.receiverLength = 0.19f;
-                cfg.barrelLength = 0.12f;
-                cfg.gripLocalPos = new Vector3(0f, -0.058f, -0.035f);
-                cfg.supportLocalPos = new Vector3(0f, -0.062f, -0.025f);
-                cfg.sightLocalPos = new Vector3(0f, 0.046f, -0.01f);
-                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.22f);
+                cfg.receiverLength = 0.135f;
+                cfg.barrelLength = 0.088f;
+                cfg.gripLocalPos = new Vector3(0f, -0.056f, -0.032f);
+                cfg.supportLocalPos = new Vector3(0f, -0.062f, -0.022f);
+                cfg.sightLocalPos = new Vector3(0f, 0.044f, -0.012f);
+                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.18f);
                 cfg.primaryColor = new Color(0.14f, 0.15f, 0.17f, 1f);
                 cfg.accentColor = new Color(0.24f, 0.25f, 0.26f, 1f);
             });
@@ -164,12 +164,12 @@ namespace GTA.Editor
                 cfg.startSuppressed = false;
                 cfg.opticType = OpticType.Reflex;
                 cfg.adsFov = 45f;
-                cfg.receiverLength = 0.44f;
-                cfg.barrelLength = 0.42f;
-                cfg.gripLocalPos = new Vector3(0f, -0.058f, -0.065f);
-                cfg.supportLocalPos = new Vector3(0f, -0.026f, 0.125f);
-                cfg.sightLocalPos = new Vector3(0f, 0.058f, 0.02f);
-                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.49f);
+                cfg.receiverLength = 0.40f;
+                cfg.barrelLength = 0.38f;
+                cfg.gripLocalPos = new Vector3(0f, -0.070f, -0.055f);
+                cfg.supportLocalPos = new Vector3(0f, -0.046f, 0.105f);
+                cfg.sightLocalPos = new Vector3(0f, 0.056f, 0.015f);
+                cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.46f);
                 cfg.primaryColor = new Color(0.16f, 0.16f, 0.15f, 1f);
                 cfg.accentColor = new Color(0.32f, 0.29f, 0.23f, 1f);
             });
@@ -884,12 +884,22 @@ namespace GTA.Editor
             return best;
         }
 
+        private static bool IsValidStandardTexture(Texture tex)
+        {
+            if (tex == null) return false;
+            string tp = AssetDatabase.GetAssetPath(tex);
+            if (string.IsNullOrEmpty(tp)) return true;
+            string low = tp.ToLowerInvariant();
+            return !low.EndsWith(".dds.asset") && !low.EndsWith(".dds");
+        }
+
         private static bool IsBotdFoliageMaterial(string lowerPath, string lowerMatName)
         {
             return lowerPath.Contains("bush") || lowerPath.Contains("leaf") || lowerPath.Contains("leaves") ||
                    lowerPath.Contains("fern") || lowerPath.Contains("grass") || lowerPath.Contains("shrub") ||
                    lowerPath.Contains("clover") || lowerPath.Contains("plant") || lowerPath.Contains("perennial") ||
                    lowerPath.Contains("foliage") || lowerPath.Contains("scatter") || lowerPath.Contains("twig") ||
+                   lowerPath.Contains("backdrop") ||
                    lowerMatName.Contains("branch") || lowerMatName.Contains("needle") || lowerMatName.Contains("billboard") ||
                    lowerMatName.Contains("leaf") || lowerMatName.Contains("fern") || lowerMatName.Contains("grass") ||
                    lowerMatName.Contains("bush") || lowerMatName.Contains("shrub");
@@ -978,7 +988,12 @@ namespace GTA.Editor
                     mat.shader = isParticle ? urpParticles : urpLit;
                 }
 
-                // Fallback when HDRP .srgb.dds.asset failed to load as Texture2D: match PNG in same Materials/ folder
+                // Reject PC-only DX11 .srgb.dds.asset blobs so FindFolderTextureFallback always binds real RGBA PNGs
+                if (!IsValidStandardTexture(texAlbedo)) texAlbedo = null;
+                if (!IsValidStandardTexture(texNormal)) texNormal = null;
+                if (!IsValidStandardTexture(texOcclusion)) texOcclusion = null;
+
+                // Fallback when HDRP .srgb.dds.asset failed or was white: match PNG in same Materials/ folder
                 if (texAlbedo == null && !isParticle)
                     texAlbedo = FindFolderTextureFallback(path, mat.name, wantNormal: false);
                 if (texNormal == null && !isParticle && isNaturePack)
@@ -998,7 +1013,7 @@ namespace GTA.Editor
                     {
                         mat.EnableKeyword("_NORMALMAP");
                         mat.SetTexture("_BumpMap", texNormal);
-                        mat.SetFloat("_BumpScale", 0.85f);
+                        mat.SetFloat("_BumpScale", isNaturePack ? 0.50f : 0.85f);
                     }
                     if (!isNaturePack && texMetallic != null)
                     {
@@ -1010,7 +1025,11 @@ namespace GTA.Editor
                         mat.DisableKeyword("_METALLICSPECGLOSSMAP");
                         mat.SetTexture("_MetallicGlossMap", null);
                         mat.SetFloat("_Metallic", 0f);
-                        mat.SetFloat("_Smoothness", isFoliage ? 0.05f : 0.14f);
+                        mat.SetFloat("_Smoothness", isFoliage ? 0.04f : 0.10f);
+                        mat.SetFloat("_SpecularHighlights", 0f);
+                        mat.SetFloat("_EnvironmentReflections", 0f);
+                        mat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                        mat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
                         mat.DisableKeyword("_EMISSION");
                         mat.SetColor("_EmissionColor", Color.black);
                     }

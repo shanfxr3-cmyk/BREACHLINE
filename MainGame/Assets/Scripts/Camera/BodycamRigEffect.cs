@@ -221,8 +221,8 @@ namespace TacticalFPS
             _grain.response.Override(0.8f);
 
             _colorAdj.active = true;
-            _colorAdj.contrast.Override(Mathf.Lerp(4f, 14f, intensity));
-            _colorAdj.saturation.Override(Mathf.Lerp(0f, -12f, intensity));
+            _colorAdj.contrast.Override(Mathf.Lerp(0f, 5f, intensity));
+            _colorAdj.saturation.Override(Mathf.Lerp(4f, -4f, intensity));
         }
 
         private void BuildTimestampOverlay()

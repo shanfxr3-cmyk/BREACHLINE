@@ -27,7 +27,7 @@ namespace TacticalFPS
         [SerializeField] private TacticalAudioManager audioManager;
 
         [Header("Head Camera & Body Yaw")]
-        [SerializeField] private float eyeForwardOffset = 0.14f;
+        [SerializeField] private float eyeForwardOffset = 0.04f;
         [SerializeField] private float eyeUpOffset = 0.06f;
         [SerializeField] private float minPitch = -68f;
         [SerializeField] private float maxPitch = 82f;
@@ -47,8 +47,8 @@ namespace TacticalFPS
         [SerializeField] private float jumpHeight = 1.1f;
 
         [Header("Weapon AimRoot & Wall Lowering")]
-        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.095f, -0.105f, 0.17f);
-        [SerializeField] private float adsEyeDistance = 0.17f;
+        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.135f, -0.135f, 0.24f);
+        [SerializeField] private float adsEyeDistance = 0.20f;
         [SerializeField] private float wallCheckDistance = 0.62f;
         [SerializeField] private LayerMask wallMask = ~0;
 
@@ -448,7 +448,8 @@ namespace TacticalFPS
             if (camData != null)
             {
                 camData.renderPostProcessing = true;
-                camData.antialiasing = AntialiasingMode.None;
+                camData.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+                camData.antialiasingQuality = AntialiasingQuality.Low;
             }
         }
 

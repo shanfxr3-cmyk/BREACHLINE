@@ -163,7 +163,7 @@ namespace TacticalFPS
             Vector3 rFingerDir = (gFwd * 0.42f - gRight * 0.86f - gUp * 0.28f).normalized;
             Vector3 rPalmNormal = (-gRight * 0.88f + gFwd * 0.42f - gUp * 0.20f).normalized;
             float rOffset = rBasis.Valid ? rBasis.WristToPalmMeters : 0.055f;
-            Vector3 rWristTarget = gripPt.position - rFingerDir * rOffset + gRight * 0.022f + gUp * 0.012f;
+            Vector3 rWristTarget = gripPt.position - rFingerDir * rOffset + gRight * 0.022f - gUp * 0.008f;
 
             SolveLimb(rUpper, rLower, rHand, rWristTarget, gripPt.rotation, rightPole, 1f);
             if (rHand != null && rBasis.Valid)
@@ -181,8 +181,8 @@ namespace TacticalFPS
             float lOffset = lBasis.Valid ? lBasis.WristToPalmMeters : 0.052f;
             Vector3 lWristTarget = supportPt.position
                 - lFingerDir * (lOffset * 0.85f)
-                - gUp * (isSidearm ? 0.014f : 0.008f)
-                - gRight * (isSidearm ? 0.018f : 0.012f);
+                - gUp * (isSidearm ? 0.016f : 0.036f)
+                - gRight * (isSidearm ? 0.018f : 0.016f);
 
             SolveLimb(lUpper, lLower, lHand, lWristTarget, supportPt.rotation, leftPole, 1f);
             if (lHand != null && lBasis.Valid)

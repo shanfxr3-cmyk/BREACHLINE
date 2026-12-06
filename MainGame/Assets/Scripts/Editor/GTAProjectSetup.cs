@@ -250,7 +250,7 @@ namespace GTA.Editor
                     var shadowDistances = new[] { 30f, 55f, 85f };
                     var texLimits = new[] { 1, 0, 0 };
                     var aaSamples = new[] { 0, 0, 2 };
-                    var lodBiases = new[] { 1.2f, 2.0f, 3.0f };
+                    var lodBiases = new[] { 0.55f, 0.85f, 1.35f };
 
                     for (int i = 0; i < Mathf.Min(3, levels.arraySize); i++)
                     {

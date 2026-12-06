@@ -43,10 +43,20 @@ namespace TacticalFPS
             UpdateObjectiveBanner();
         }
 
+        private float _hudWaypointTimer;
+
         private void Update()
         {
             if (!_missionEnded)
+            {
                 _elapsed += Time.deltaTime;
+                _hudWaypointTimer -= Time.deltaTime;
+                if (_hudWaypointTimer <= 0f)
+                {
+                    _hudWaypointTimer = 0.20f;
+                    UpdateObjectiveBanner();
+                }
+            }
         }
 
         public void RegisterShotFired() => _shotsFired++;
@@ -73,13 +83,66 @@ namespace TacticalFPS
         {
             if (_missionEnded) return;
 
-            string intelStatus = _intelSecured ? "[DONE] Secure Intel" : "[ ] Secure Intel Terminal";
+            string intelStatus = _intelSecured ? "[DONE] Intel" : "[ ] Secure Intel";
             string threatStatus = _eliminatedHostiles >= _totalHostiles
-                ? $"[DONE] Threats Cleared ({_eliminatedHostiles}/{_totalHostiles})"
-                : $"[ ] Clear Hostiles ({_eliminatedHostiles}/{_totalHostiles})";
-            string exfilStatus = CanExtract ? "  -->  REACH EXFIL ZONE" : "";
+                ? $"[DONE] Hostiles ({_eliminatedHostiles}/{_totalHostiles})"
+                : $"[ ] Hostiles ({_eliminatedHostiles}/{_totalHostiles})";
+            string exfilStatus = CanExtract ? "  |  EXFIL NOW" : "";
+            string navHint = BuildObjectiveDirectionHint();
 
-            FPSTouchHUD.Instance?.UpdateObjectiveText($"{intelStatus}  |  {threatStatus}{exfilStatus}");
+            FPSTouchHUD.Instance?.UpdateObjectiveText($"{intelStatus}  |  {threatStatus}{exfilStatus}{navHint}");
+        }
+
+        private string BuildObjectiveDirectionHint()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return string.Empty;
+
+            Vector3? targetPos = null;
+            string label = "INTEL";
+
+            var interactables = FindObjectsByType<ObjectiveInteractable>(FindObjectsSortMode.None);
+            ObjectiveKind wantKind = CanExtract ? ObjectiveKind.ExtractionZone : ObjectiveKind.IntelTerminal;
+            if (!_intelSecured || CanExtract)
+            {
+                label = CanExtract ? "EXFIL" : "INTEL";
+                for (int i = 0; i < interactables.Length; i++)
+                {
+                    if (interactables[i] != null && interactables[i].Kind == wantKind && !interactables[i].IsCompleted)
+                    {
+                        targetPos = interactables[i].transform.position;
+                        break;
+                    }
+                }
+            }
+            else if (TacticalAI.ActiveHostiles.Count > 0)
+            {
+                label = "HOSTILE";
+                float bestSq = float.MaxValue;
+                for (int i = 0; i < TacticalAI.ActiveHostiles.Count; i++)
+                {
+                    var h = TacticalAI.ActiveHostiles[i];
+                    if (h == null) continue;
+                    float sq = (h.transform.position - cam.transform.position).sqrMagnitude;
+                    if (sq < bestSq) { bestSq = sq; targetPos = h.transform.position; }
+                }
+            }
+
+            if (!targetPos.HasValue) return string.Empty;
+
+            Vector3 delta = targetPos.Value - cam.transform.position;
+            delta.y = 0f;
+            float dist = delta.magnitude;
+            if (dist < 1f) return $"  |  {label} HERE";
+
+            Vector3 fwd = cam.transform.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+            float angle = Vector3.SignedAngle(fwd.normalized, delta / dist, Vector3.up);
+            string arrow = Mathf.Abs(angle) <= 32f ? "^ AHEAD"
+                         : (Mathf.Abs(angle) >= 135f ? "v BEHIND"
+                         : (angle > 0f ? "> RIGHT" : "< LEFT"));
+            return $"  |  {label} {Mathf.RoundToInt(dist)}m {arrow}";
         }
 
         public void TriggerMissionSuccess()

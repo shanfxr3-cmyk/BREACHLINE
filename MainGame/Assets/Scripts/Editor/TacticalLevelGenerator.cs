@@ -79,23 +79,24 @@ namespace GTA.Editor
             if (sky != null) RenderSettings.skybox = sky;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.52f, 0.58f, 0.56f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.40f, 0.45f, 0.41f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.16f, 0.18f, 0.14f, 1f);
-            RenderSettings.ambientIntensity = 1.0f;
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.68f, 0.65f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.50f, 0.55f, 0.49f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.28f, 0.31f, 0.25f, 1f);
+            RenderSettings.ambientIntensity = 1.25f;
 
-            // Book Of The Dead misty forest fog blends distant trees & culling bounds seamlessly
+            // Book Of The Dead soft forest mist removes harsh contrast and hides streaming bounds
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.46f, 0.52f, 0.49f, 1f);
-            RenderSettings.fogDensity = 0.0095f;
+            RenderSettings.fogColor = new Color(0.50f, 0.56f, 0.53f, 1f);
+            RenderSettings.fogDensity = 0.012f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.94f, 0.82f, 1f);
-            sun.intensity = 1.85f;
+            sun.color = new Color(1.0f, 0.94f, 0.84f, 1f);
+            sun.intensity = 1.45f;
             sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.62f;
             sunGo.transform.rotation = Quaternion.Euler(34f, -38f, 0f);
             RenderSettings.sun = sun;
         }
@@ -256,12 +257,13 @@ namespace GTA.Editor
                                      low.Contains("shrub") || low.Contains("bush") || low.Contains("plant") ||
                                      low.Contains("sticks") || low.Contains("roots") || low.Contains("scatter");
                 bool isBackdrop = low.Contains("backdrop");
+                if (isBackdrop) continue; // Skip flat cardboard billboard strips; 3D pines fill the horizon cleanly
 
                 float dx = e.pos.x - centerX;
                 float dz = e.pos.z - centerZ;
                 float dist2D = Mathf.Sqrt(dx * dx + dz * dz);
 
-                bool isValleyCoverCollider = !isUndergrowth && !isBackdrop && dist2D < 78f;
+                bool isValleyCoverCollider = !isUndergrowth && dist2D < 78f;
                 Transform targetParent;
                 if (isValleyCoverCollider)
                 {
@@ -271,13 +273,13 @@ namespace GTA.Editor
                 {
                     int gx = Mathf.FloorToInt((e.pos.x - gridMinX) / SectorSize);
                     int gz = Mathf.FloorToInt((e.pos.z - gridMinZ) / SectorSize);
-                    if (gx >= 0 && gx < gridCount && gz >= 0 && gz < gridCount && !isBackdrop)
+                    if (gx >= 0 && gx < gridCount && gz >= 0 && gz < gridCount)
                         targetParent = sectorRoots[gx, gz].transform;
                     else
                         targetParent = outerBackdropGo.transform;
                 }
 
-                bool castShadows = !isUndergrowth && !isBackdrop && dist2D < 52f;
+                bool castShadows = !isUndergrowth && dist2D < 34f;
                 SurfaceMaterial surf = (low.Contains("cliff") || low.Contains("rock")) ? SurfaceMaterial.Concrete : SurfaceMaterial.Wood;
 
                 var inst = InstantiateBotdPrefab(
@@ -416,7 +418,9 @@ namespace GTA.Editor
                 for (int i = 0; i < layerCount; i++)
                 {
                     TerrainLayer orig = (origLayers != null && i < origLayers.Length) ? origLayers[i] : null;
-                    if (orig != null && orig.diffuseTexture != null)
+                    string origTexLow = orig != null && orig.diffuseTexture != null ? orig.diffuseTexture.name.ToLowerInvariant() : string.Empty;
+                    bool isWetOrStream = origTexLow.Contains("wet") || origTexLow.Contains("puddle") || origTexLow.Contains("water") || origTexLow.Contains("mud");
+                    if (orig != null && orig.diffuseTexture != null && !isWetOrStream)
                     {
                         var clone = Object.Instantiate(orig);
                         clone.maskMapTexture = null;
@@ -444,6 +448,10 @@ namespace GTA.Editor
                 ?? Shader.Find("Universal Render Pipeline/Simple Lit");
             var terrainMat = new Material(terrainShader);
             if (terrainMat.HasProperty("_Smoothness")) terrainMat.SetFloat("_Smoothness", 0f);
+            if (terrainMat.HasProperty("_SpecularHighlights")) terrainMat.SetFloat("_SpecularHighlights", 0f);
+            if (terrainMat.HasProperty("_EnvironmentReflections")) terrainMat.SetFloat("_EnvironmentReflections", 0f);
+            terrainMat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            terrainMat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
             AssetDatabase.CreateAsset(terrainMat, matPath);
 
             var terrainGo = new GameObject("OpenWorld_Terrain");
@@ -609,13 +617,28 @@ namespace GTA.Editor
             CreateCoverNode($"{obstacle.name}_CoverN", parent, new Vector3(p.x, SampleTerrainWorldY(p.x, p.z + 1.6f), p.z + 1.6f), Vector3.forward);
         }
 
-        private static Vector3 FindClearGroundPoint(float targetX, float targetZ, float yOffset)
+        private static Vector3 _intelWorldPos;
+        private static Vector3 _playerSpawnPos;
+        private static Quaternion _playerSpawnRot = Quaternion.identity;
+
+        private static bool HasHorizontalClearance(Vector3 groundPos, float radius)
+        {
+            Collider[] hits = Physics.OverlapSphere(groundPos + Vector3.up * 1.15f, radius, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i] is TerrainCollider) continue;
+                return false;
+            }
+            return true;
+        }
+
+        private static Vector3 FindClearGroundPoint(float targetX, float targetZ, float yOffset, float clearanceRadius = 1.6f)
         {
             float baseY = SampleTerrainWorldY(targetX, targetZ);
-            for (int ring = 0; ring <= 4; ring++)
+            for (int ring = 0; ring <= 8; ring++)
             {
-                float r = ring * 1.4f;
-                int steps = ring == 0 ? 1 : 8;
+                float r = ring * 1.8f;
+                int steps = ring == 0 ? 1 : 12;
                 for (int s = 0; s < steps; s++)
                 {
                     float ang = (s / (float)steps) * Mathf.PI * 2f;
@@ -624,18 +647,64 @@ namespace GTA.Editor
                     float gy = SampleTerrainWorldY(x, z);
 
                     Vector3 origin = new Vector3(x, gy + 14f, z);
-                    if (Physics.SphereCast(origin, 0.42f, Vector3.down, out RaycastHit hit, 20f, ~0, QueryTriggerInteraction.Ignore))
+                    if (Physics.SphereCast(origin, 0.45f, Vector3.down, out RaycastHit hit, 20f, ~0, QueryTriggerInteraction.Ignore))
                     {
-                        if (hit.collider is TerrainCollider || hit.point.y <= gy + 0.55f)
-                            return new Vector3(x, Mathf.Max(gy, hit.point.y) + yOffset, z);
+                        if (!(hit.collider is TerrainCollider) && hit.point.y > gy + 0.55f)
+                            continue;
                     }
-                    else
-                    {
-                        return new Vector3(x, gy + yOffset, z);
-                    }
+
+                    Vector3 candidate = new Vector3(x, gy, z);
+                    if (HasHorizontalClearance(candidate, clearanceRadius))
+                        return candidate + Vector3.up * yOffset;
                 }
             }
             return new Vector3(targetX, baseY + yOffset, targetZ);
+        }
+
+        private static void ComputeOpenPlayerSpawn(Vector3 lookTarget)
+        {
+            float bestScore = float.MinValue;
+            Vector3 bestPos = FindClearGroundPoint(_valleyCenter.x, _valleyCenter.z, 0.08f, 2.2f);
+
+            for (int ring = 0; ring <= 6; ring++)
+            {
+                float r = ring * 3.0f;
+                int steps = ring == 0 ? 1 : 10;
+                for (int s = 0; s < steps; s++)
+                {
+                    float ang = (s / (float)steps) * Mathf.PI * 2f;
+                    float x = _valleyCenter.x + Mathf.Cos(ang) * r;
+                    float z = _valleyCenter.z + Mathf.Sin(ang) * r;
+                    float gy = SampleTerrainWorldY(x, z);
+                    Vector3 pos = new Vector3(x, gy, z);
+                    if (!HasHorizontalClearance(pos, 2.2f)) continue;
+
+                    Vector3 dir = lookTarget - pos;
+                    dir.y = 0f;
+                    if (dir.sqrMagnitude < 1f) continue;
+                    dir.Normalize();
+
+                    float sightClear = 18f;
+                    if (Physics.SphereCast(pos + Vector3.up * 1.45f, 0.65f, dir, out RaycastHit hit, 18f, ~0, QueryTriggerInteraction.Ignore))
+                    {
+                        if (!(hit.collider is TerrainCollider))
+                            sightClear = hit.distance;
+                    }
+
+                    float score = sightClear - r * 0.15f;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestPos = pos + Vector3.up * 0.08f;
+                        if (sightClear >= 15f) break;
+                    }
+                }
+            }
+
+            Vector3 fwd = lookTarget - bestPos;
+            fwd.y = 0f;
+            _playerSpawnPos = bestPos;
+            _playerSpawnRot = fwd.sqrMagnitude > 0.01f ? Quaternion.LookRotation(fwd.normalized, Vector3.up) : Quaternion.identity;
         }
 
         private static void BuildAudioAndMission()
@@ -672,10 +741,10 @@ namespace GTA.Editor
             var missionGo = new GameObject("MissionManager");
             missionGo.AddComponent<MissionManager>();
 
-            // Objective 1: Field Recon Intel Case inside the forest ravine
-            Vector3 intelPos = FindClearGroundPoint(_valleyCenter.x - 10f, _valleyCenter.z + 24f, 0f);
+            // Objective 1: Field Recon Intel Case inside the forest ravine + tall sky beacon so direction is unmistakable
+            _intelWorldPos = FindClearGroundPoint(_valleyCenter.x - 10f, _valleyCenter.z + 24f, 0f, 1.8f);
             var intelGo = new GameObject("Objective_IntelTerminal");
-            intelGo.transform.position = intelPos;
+            intelGo.transform.position = _intelWorldPos;
             var colIntel = intelGo.AddComponent<BoxCollider>();
             colIntel.center = new Vector3(0f, 0.65f, 0f);
             colIntel.size = new Vector3(1.1f, 1.3f, 0.7f);
@@ -685,6 +754,7 @@ namespace GTA.Editor
             CreateDecorativePart("IntelTower", PrimitiveType.Cube, intelGo.transform, new Vector3(-0.36f, 0.96f, 0f), new Vector3(0.28f, 0.62f, 0.52f), matSteel, 0, localSpace: true);
             CreateDecorativePart("IntelScreen", PrimitiveType.Cube, intelGo.transform, new Vector3(0.14f, 1.06f, 0.10f), new Vector3(0.56f, 0.36f, 0.05f), matGlow, 0, localSpace: true);
             CreateDecorativePart("IntelAntenna", PrimitiveType.Cylinder, intelGo.transform, new Vector3(-0.36f, 1.50f, -0.18f), new Vector3(0.025f, 0.28f, 0.025f), matSteel, 0, localSpace: true);
+            CreateDecorativePart("IntelSkyBeacon", PrimitiveType.Cylinder, intelGo.transform, new Vector3(0f, 9f, 0f), new Vector3(0.14f, 9f, 0.14f), matGlow, 0, localSpace: true);
             var mk2Prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Models/External/Prop_MK2Grenade.prefab");
             if (mk2Prefab != null)
             {
@@ -695,11 +765,12 @@ namespace GTA.Editor
             intelGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.IntelTerminal, 2.8f, 2.0f);
 
             // Objective 2: Extraction Zone Beacon in North Forest Clearing
-            Vector3 exfilPos = FindClearGroundPoint(_valleyCenter.x + 8f, _valleyCenter.z + 52f, 0.03f);
+            Vector3 exfilPos = FindClearGroundPoint(_valleyCenter.x + 8f, _valleyCenter.z + 52f, 0.03f, 2.2f);
             var exfilGo = new GameObject("Objective_ExtractionZone");
             exfilGo.transform.position = exfilPos;
             var matExfil = LoadMat("Tac_ExfilZone");
             CreateDecorativePart("ExfilPadRing", PrimitiveType.Cylinder, exfilGo.transform, Vector3.zero, new Vector3(3.2f, 0.025f, 3.2f), matExfil, 0, localSpace: true);
+            CreateDecorativePart("ExfilSkyBeacon", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(0f, 11f, 0f), new Vector3(0.18f, 11f, 0.18f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_FL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_FR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_BL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, -1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
@@ -712,13 +783,12 @@ namespace GTA.Editor
             int playerLayer = LayerMask.NameToLayer("Player");
             if (playerLayer < 0) playerLayer = 0;
 
-            Vector3 spawnPos = FindClearGroundPoint(_valleyCenter.x, _valleyCenter.z, 0.08f);
+            ComputeOpenPlayerSpawn(_intelWorldPos);
 
             var playerGo = new GameObject("FPS_Player");
             playerGo.tag = "Player";
             playerGo.layer = playerLayer;
-            playerGo.transform.position = spawnPos;
-            playerGo.transform.rotation = Quaternion.Euler(0f, 15f, 0f);
+            playerGo.transform.SetPositionAndRotation(_playerSpawnPos, _playerSpawnRot);
 
             var cc = playerGo.AddComponent<CharacterController>();
             cc.height = 1.78f;
@@ -806,13 +876,18 @@ namespace GTA.Editor
 
         private static void BuildSquadMates()
         {
-            Vector3 alphaPos = FindClearGroundPoint(_valleyCenter.x - 2.3f, _valleyCenter.z + 3.2f, 0.05f);
-            var alpha = SpawnHumanoidUnit("SquadMate_Alpha", alphaPos, Quaternion.Euler(0f, 15f, 0f), isSquadMate: true);
-            alpha.GetComponent<SquadMateAI>()?.Configure(new Vector3(-2.3f, 0f, 2.8f));
+            Vector3 fwd = _playerSpawnRot * Vector3.forward;
+            Vector3 right = _playerSpawnRot * Vector3.right;
 
-            Vector3 bravoPos = FindClearGroundPoint(_valleyCenter.x + 2.3f, _valleyCenter.z + 3.2f, 0.05f);
-            var bravo = SpawnHumanoidUnit("SquadMate_Bravo", bravoPos, Quaternion.Euler(0f, 15f, 0f), isSquadMate: true);
-            bravo.GetComponent<SquadMateAI>()?.Configure(new Vector3(2.3f, 0f, 2.8f));
+            Vector3 aTarget = _playerSpawnPos + fwd * 3.4f - right * 2.2f;
+            Vector3 alphaPos = FindClearGroundPoint(aTarget.x, aTarget.z, 0.05f, 1.1f);
+            var alpha = SpawnHumanoidUnit("SquadMate_Alpha", alphaPos, _playerSpawnRot, isSquadMate: true);
+            alpha.GetComponent<SquadMateAI>()?.Configure(new Vector3(-2.2f, 0f, 3.0f));
+
+            Vector3 bTarget = _playerSpawnPos + fwd * 3.4f + right * 2.2f;
+            Vector3 bravoPos = FindClearGroundPoint(bTarget.x, bTarget.z, 0.05f, 1.1f);
+            var bravo = SpawnHumanoidUnit("SquadMate_Bravo", bravoPos, _playerSpawnRot, isSquadMate: true);
+            bravo.GetComponent<SquadMateAI>()?.Configure(new Vector3(2.2f, 0f, 3.0f));
         }
 
         private static void BuildHostiles()
