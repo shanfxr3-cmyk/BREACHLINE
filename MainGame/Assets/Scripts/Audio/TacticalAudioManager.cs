@@ -33,6 +33,7 @@ namespace TacticalFPS
         private AudioClip _fallbackImpactClip;
 
         private LayerMask _surfaceMask = ~0;
+        private Camera _cachedListenerCam;
 
         private void Awake()
         {
@@ -172,6 +173,15 @@ namespace TacticalFPS
         private void PlayAt(AudioClip clip, Vector3 pos, float volume, float pitch, float maxDist)
         {
             if (clip == null || _pool.Count == 0) return;
+
+            if (_cachedListenerCam == null) _cachedListenerCam = Camera.main;
+            if (_cachedListenerCam != null)
+            {
+                float cullDist = maxDist * 1.15f;
+                if ((_cachedListenerCam.transform.position - pos).sqrMagnitude > cullDist * cullDist)
+                    return;
+            }
+
             AudioSource src = _pool[_poolCursor];
             _poolCursor = (_poolCursor + 1) % _pool.Count;
             src.transform.position = pos;

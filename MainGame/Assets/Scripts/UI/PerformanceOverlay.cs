@@ -330,10 +330,21 @@ namespace GTA.Mobile
                 StopBenchmark(completed: true);
         }
 
+        private int _lastTenMs = -1;
+        private GraphicsTier _lastTierShown = (GraphicsTier)(-1);
+        private int _lastWidthShown = -1;
+
         private void RefreshOverlayText()
         {
             var tierCtrl = QualityTierController.Instance;
             GraphicsTier tier = tierCtrl != null ? tierCtrl.CurrentTier : GraphicsTier.Low;
+            int tenMs = Mathf.RoundToInt(_displayMs * 10f);
+            if (tenMs == _lastTenMs && tier == _lastTierShown && Screen.width == _lastWidthShown)
+                return;
+            _lastTenMs = tenMs;
+            _lastTierShown = tier;
+            _lastWidthShown = Screen.width;
+
             string tierName = QualityTierController.GetShortLabel(tier);
             int cap = tierCtrl != null ? tierCtrl.TargetFrameRate : Application.targetFrameRate;
             float scale = tierCtrl != null ? tierCtrl.CurrentRenderScale : 1f;

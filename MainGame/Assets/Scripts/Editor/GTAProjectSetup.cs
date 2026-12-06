@@ -80,53 +80,53 @@ namespace GTA.Editor
             var mediumAsset = EnsureOrLoadURPAsset(MediumUrpPath, rendererData);
             var lowAsset = EnsureOrLoadURPAsset(LowUrpPath, rendererData);
 
-            // LOW tier: Galaxy A71 4G target
+            // LOW tier: Galaxy A71 4G 30 FPS with PC-grade HDR, FSR upscaling, Bloom, Soft Shadows & Per-Pixel lighting
             ConfigureURPAsset(
                 lowAsset,
                 rendererData,
-                renderScale: 0.67f,
-                upscaling: UpscalingFilterSelection.Auto,
-                supportsHdr: false,
+                renderScale: 0.72f,
+                upscaling: UpscalingFilterSelection.FSR,
+                supportsHdr: true,
                 msaaSamples: 1,
                 shadowCascades: 1,
                 mainShadowRes: 1024,
-                shadowDistance: 30f,
-                softShadows: false,
-                additionalLightMode: LightRenderingMode.PerVertex,
-                maxAdditionalLights: 2,
-                additionalLightShadows: false,
-                requireDepth: false,
-                requireOpaque: false);
-
-            // MEDIUM tier: balanced mobile tier (adds HDR, soft shadows, per-pixel additional lights, 2 cascades)
-            ConfigureURPAsset(
-                mediumAsset,
-                rendererData,
-                renderScale: 0.85f,
-                upscaling: UpscalingFilterSelection.Auto,
-                supportsHdr: true,
-                msaaSamples: 1,
-                shadowCascades: 2,
-                mainShadowRes: 1024,
-                shadowDistance: 55f,
+                shadowDistance: 34f,
                 softShadows: true,
                 additionalLightMode: LightRenderingMode.PerPixel,
                 maxAdditionalLights: 4,
                 additionalLightShadows: false,
-                requireDepth: true,
+                requireDepth: false,
                 requireOpaque: false);
 
-            // HIGH tier: preserves original golden-hour look
+            // MEDIUM tier: balanced mobile tier (HDR, FSR, 2x MSAA, soft shadows, per-pixel lights, 2 cascades)
             ConfigureURPAsset(
-                highAsset,
+                mediumAsset,
                 rendererData,
-                renderScale: 1.0f,
-                upscaling: UpscalingFilterSelection.Auto,
+                renderScale: 0.85f,
+                upscaling: UpscalingFilterSelection.FSR,
                 supportsHdr: true,
                 msaaSamples: 2,
                 shadowCascades: 2,
                 mainShadowRes: 2048,
-                shadowDistance: 85f,
+                shadowDistance: 58f,
+                softShadows: true,
+                additionalLightMode: LightRenderingMode.PerPixel,
+                maxAdditionalLights: 6,
+                additionalLightShadows: false,
+                requireDepth: true,
+                requireOpaque: false);
+
+            // HIGH tier: full native resolution + flagship visuals
+            ConfigureURPAsset(
+                highAsset,
+                rendererData,
+                renderScale: 1.0f,
+                upscaling: UpscalingFilterSelection.FSR,
+                supportsHdr: true,
+                msaaSamples: 4,
+                shadowCascades: 2,
+                mainShadowRes: 2048,
+                shadowDistance: 90f,
                 softShadows: true,
                 additionalLightMode: LightRenderingMode.PerPixel,
                 maxAdditionalLights: 8,
@@ -243,14 +243,14 @@ namespace GTA.Editor
                 {
                     var tierAssets = new[] { lowAsset, mediumAsset, highAsset };
                     var tierNames = new[] { "Low", "Medium", "High" };
-                    var pixelLights = new[] { 1, 2, 4 };
-                    var shadowModes = new[] { (int)UnityEngine.ShadowQuality.HardOnly, (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All };
-                    var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High };
+                    var pixelLights = new[] { 2, 3, 4 };
+                    var shadowModes = new[] { (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All };
+                    var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High, (int)UnityEngine.ShadowResolution.High };
                     var shadowCascades = new[] { 1, 2, 2 };
-                    var shadowDistances = new[] { 30f, 55f, 85f };
+                    var shadowDistances = new[] { 34f, 58f, 90f };
                     var texLimits = new[] { 0, 0, 0 };
-                    var aaSamples = new[] { 0, 0, 2 };
-                    var lodBiases = new[] { 0.55f, 0.85f, 1.35f };
+                    var aaSamples = new[] { 0, 2, 4 };
+                    var lodBiases = new[] { 0.72f, 1.0f, 1.45f };
 
                     for (int i = 0; i < Mathf.Min(3, levels.arraySize); i++)
                     {
@@ -267,6 +267,9 @@ namespace GTA.Editor
                         SetRelativeInt(level, "antiAliasing", aaSamples[i]);
                         SetRelativeInt(level, "vSyncCount", 0);
                         SetRelativeFloat(level, "lodBias", lodBiases[i]);
+                        SetRelativeInt(level, "maximumLODLevel", 0);
+                        SetRelativeInt(level, "skinWeights", 2);
+                        SetRelativeInt(level, "softParticles", 1);
 
                         SerializedProperty excluded = level.FindPropertyRelative("excludedTargetPlatforms");
                         if (excluded != null && excluded.isArray)
@@ -369,7 +372,8 @@ namespace GTA.Editor
                     }
 
                     if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; changed = true; }
-                    if (importer.anisoLevel != 8) { importer.anisoLevel = 8; changed = true; }
+                    int targetAniso = isFoliageCutout ? 1 : 4;
+                    if (importer.anisoLevel != targetAniso) { importer.anisoLevel = targetAniso; changed = true; }
                     if (importer.maxTextureSize > targetMaxSize) { importer.maxTextureSize = targetMaxSize; changed = true; }
 
                     var androidSettings = importer.GetPlatformTextureSettings("Android");

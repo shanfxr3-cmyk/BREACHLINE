@@ -32,6 +32,8 @@ namespace TacticalFPS
         private float _lastSentLow;
         private float _lastSentHigh;
         private bool _motorsActive;
+        private Gamepad _cachedGamepad;
+        private bool _cachedIsStandardDual;
 
         public float GlobalIntensity => globalIntensity;
         public float LeftMotorLevel { get; private set; }
@@ -166,9 +168,14 @@ namespace TacticalFPS
                 return;
             }
 
-            string desc = ((gp.layout ?? string.Empty) + " " + (gp.description.interfaceName ?? string.Empty) + " " + (gp.description.product ?? string.Empty)).ToLowerInvariant();
-            bool isStandardDual = desc.Contains("xinput") || desc.Contains("xbox") || desc.Contains("dual") || desc.Contains("sony") || desc.Contains("switch");
-            ActiveBackend = isStandardDual ? HapticBackendMode.DualMotorGamepad : HapticBackendMode.LegacyPulse;
+            if (gp != _cachedGamepad)
+            {
+                _cachedGamepad = gp;
+                string desc = ((gp.layout ?? string.Empty) + " " + (gp.description.interfaceName ?? string.Empty) + " " + (gp.description.product ?? string.Empty)).ToLowerInvariant();
+                _cachedIsStandardDual = desc.Contains("xinput") || desc.Contains("xbox") || desc.Contains("dual") || desc.Contains("sony") || desc.Contains("switch");
+                ActiveBackend = _cachedIsStandardDual ? HapticBackendMode.DualMotorGamepad : HapticBackendMode.LegacyPulse;
+            }
+            bool isStandardDual = _cachedIsStandardDual;
 
             // Legacy pulse shaping: quantize faint levels cleanly so older wrappers trigger motors crisply
             if (!isStandardDual)

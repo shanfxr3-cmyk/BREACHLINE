@@ -837,28 +837,46 @@ namespace GTA.Editor
             }
         }
 
+        private static bool IsValidStandardTexturePath(string tp)
+        {
+            if (string.IsNullOrEmpty(tp)) return true;
+            string low = tp.ToLowerInvariant();
+            return !low.EndsWith(".dds.asset") && !low.EndsWith(".dds");
+        }
+
         private static Texture2D FindFolderTextureFallback(string matAssetPath, string matName, bool wantNormal)
         {
             string dir = Path.GetDirectoryName(matAssetPath);
             if (string.IsNullOrEmpty(dir)) return null;
             dir = dir.Replace('\\', '/');
-            if (!Directory.Exists(dir)) return null;
 
-            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { dir });
-            if (guids.Length == 0)
+            var searchFolders = new System.Collections.Generic.List<string>(3);
+            if (Directory.Exists(dir)) searchFolders.Add(dir);
+            string parent = Path.GetDirectoryName(dir)?.Replace('\\', '/');
+            if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
             {
-                string parent = Path.GetDirectoryName(dir)?.Replace('\\', '/');
-                if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
-                    guids = AssetDatabase.FindAssets("t:Texture2D", new[] { parent });
+                searchFolders.Add(parent);
+                string texSub = parent + "/Textures";
+                if (Directory.Exists(texSub)) searchFolders.Add(texSub);
             }
+            if (searchFolders.Count == 0) return null;
+
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", searchFolders.ToArray());
 
             string mn = matName.ToLowerInvariant();
+            bool wantFoliage = mn.Contains("branch") || mn.Contains("needle") || mn.Contains("leaf") ||
+                               mn.Contains("frond") || mn.Contains("canopy") || mn.Contains("crown") ||
+                               mn.Contains("fern") || mn.Contains("grass") || mn.Contains("bush");
+            bool wantBark = mn.Contains("trunk") || mn.Contains("bark") || mn.Contains("wood") || mn.Contains("stump");
+
             Texture2D best = null;
             int bestScore = -1;
 
             foreach (string g in guids)
             {
                 string tp = AssetDatabase.GUIDToAssetPath(g);
+                if (!IsValidStandardTexturePath(tp)) continue;
+
                 string tl = Path.GetFileNameWithoutExtension(tp).ToLowerInvariant();
                 bool isNorm = tl.Contains("normal") || tl.Contains("_nrm") || tl.EndsWith("_n");
                 bool isMask = tl.Contains("maskmap") || tl.Contains("thickness") || tl.Contains("flutter") ||
@@ -866,13 +884,18 @@ namespace GTA.Editor
                 if (wantNormal && !isNorm) continue;
                 if (!wantNormal && (isNorm || isMask)) continue;
 
+                bool texIsBark = tl.Contains("trunk") || tl.Contains("bark") || tl.Contains("stump");
+                bool texIsFoliage = tl.Contains("branch") || tl.Contains("leaf") || tl.Contains("needle") ||
+                                    tl.Contains("fern") || tl.Contains("grass") || tl.Contains("bush");
+                if (wantFoliage && texIsBark && !texIsFoliage) continue;
+                if (wantBark && texIsFoliage && !texIsBark) continue;
+
                 int score = 0;
                 if (!wantNormal && (tl.Contains("albedo") || tl.Contains("diffuse") || tl.Contains("opacity"))) score += 15;
                 if (mn.Contains("billboard") && tl.Contains("billboard")) score += 40;
                 else if (!mn.Contains("billboard") && tl.Contains("billboard")) score -= 25;
-                if ((mn.Contains("branch") || mn.Contains("leaf") || mn.Contains("needle")) && (tl.Contains("branch") || tl.Contains("leaf") || tl.Contains("needle"))) score += 30;
-                if (mn.Contains("trunk") && tl.Contains("trunk")) score += 30;
-                if (mn.Contains("stump") && tl.Contains("stump")) score += 30;
+                if (wantFoliage && texIsFoliage) score += 35;
+                if (wantBark && texIsBark) score += 35;
                 if (mn.Contains("dead") && tl.Contains("dead")) score += 10;
 
                 if (score > bestScore)
@@ -887,10 +910,7 @@ namespace GTA.Editor
         private static bool IsValidStandardTexture(Texture tex)
         {
             if (tex == null) return false;
-            string tp = AssetDatabase.GetAssetPath(tex);
-            if (string.IsNullOrEmpty(tp)) return true;
-            string low = tp.ToLowerInvariant();
-            return !low.EndsWith(".dds.asset") && !low.EndsWith(".dds");
+            return IsValidStandardTexturePath(AssetDatabase.GetAssetPath(tex));
         }
 
         private static bool IsBotdFoliageMaterial(string lowerPath, string lowerMatName)
@@ -902,7 +922,8 @@ namespace GTA.Editor
                    lowerPath.Contains("backdrop") ||
                    lowerMatName.Contains("branch") || lowerMatName.Contains("needle") || lowerMatName.Contains("billboard") ||
                    lowerMatName.Contains("leaf") || lowerMatName.Contains("fern") || lowerMatName.Contains("grass") ||
-                   lowerMatName.Contains("bush") || lowerMatName.Contains("shrub");
+                   lowerMatName.Contains("bush") || lowerMatName.Contains("shrub") || lowerMatName.Contains("canopy") ||
+                   lowerMatName.Contains("frond") || lowerMatName.Contains("crown") || lowerMatName.Contains("clump");
         }
 
         private static void UpgradeExternalPackMaterialsToURP(Shader urpLit)
@@ -993,9 +1014,11 @@ namespace GTA.Editor
                 if (!IsValidStandardTexture(texNormal)) texNormal = null;
                 if (!IsValidStandardTexture(texOcclusion)) texOcclusion = null;
 
-                // Fallback when HDRP .srgb.dds.asset failed or was white: match PNG in same Materials/ folder
+                // Fallback when HDRP .srgb.dds.asset failed or was white: match PNG in folder / parent / Textures/
                 if (texAlbedo == null && !isParticle)
                     texAlbedo = FindFolderTextureFallback(path, mat.name, wantNormal: false);
+                if (texAlbedo == null && !isParticle && isFoliage)
+                    texAlbedo = FindFolderTextureFallback("Assets/ExternalPacks/BookOfTheDead/Art/Environment/Vegetation/Trees/Pines/Pine_006/Materials/Pine_006.mat", "branch_needles", wantNormal: false);
                 if (texNormal == null && !isParticle && isNaturePack)
                     texNormal = FindFolderTextureFallback(path, mat.name, wantNormal: true);
 
@@ -1007,7 +1030,8 @@ namespace GTA.Editor
 
                 if (!isParticle)
                 {
-                    mat.SetColor("_BaseColor", isNaturePack ? Color.white : (texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol));
+                    Color safeNatureCol = texAlbedo == null && isFoliage ? new Color(0.24f, 0.34f, 0.19f, 1f) : Color.white;
+                    mat.SetColor("_BaseColor", isNaturePack ? safeNatureCol : (texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol));
 
                     if (texNormal != null)
                     {

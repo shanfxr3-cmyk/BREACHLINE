@@ -151,6 +151,16 @@ namespace TacticalFPS
             return cfg;
         }
 
+        private const int MaxTracers = 16;
+        private readonly LineRenderer[] _tracerPool = new LineRenderer[MaxTracers];
+        private readonly float[] _tracerEndTimes = new float[MaxTracers];
+        private int _tracerCursor;
+        private readonly GameObject[] _sparkRing = new GameObject[MaxSparks];
+        private readonly ParticleSystem[][] _sparkPsCache = new ParticleSystem[MaxSparks][];
+        private int _sparkCursor;
+        private float _reloadCompleteTime;
+        private int _reloadingIndex = -1;
+
         private void BuildArsenalViews()
         {
             Transform aimRoot = fpsController != null ? fpsController.AimRoot : transform;
@@ -176,8 +186,8 @@ namespace TacticalFPS
         public void EquipIndex(int idx)
         {
             if (_states == null || _states.Length == 0) return;
-            StopAllCoroutines();
             _isReloading = false;
+            _reloadingIndex = -1;
 
             _equippedIndex = ((idx % _states.Length) + _states.Length) % _states.Length;
             for (int i = 0; i < _states.Length; i++)
@@ -205,6 +215,12 @@ namespace TacticalFPS
         private void Update()
         {
             UpdateMuzzleFlashTimer();
+            UpdateTracerPool();
+
+            if (_isReloading && Time.time >= _reloadCompleteTime)
+            {
+                CompleteReload();
+            }
 
             var input = FPSInputHub.Instance;
             if (input == null) return;
@@ -238,7 +254,13 @@ namespace TacticalFPS
             if (_isReloading || CurrentConfig == null) return;
             ref var state = ref _states[_equippedIndex];
             if (state.Mag >= CurrentConfig.magazineSize || state.Reserve <= 0) return;
-            StartCoroutine(ReloadRoutine());
+
+            _isReloading = true;
+            _reloadingIndex = _equippedIndex;
+            _reloadCompleteTime = Time.time + (CurrentConfig != null ? CurrentConfig.reloadDuration : 1.3f);
+            audioManager?.PlayReload(transform.position);
+            TacticalHapticsManager.Instance?.TriggerReloadBeat();
+            PushHUD();
         }
 
         private void TryFire()
@@ -402,8 +424,7 @@ namespace TacticalFPS
             }
             if (view.MuzzleLight != null)
             {
-                bool allowLight = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GraphicsTier.Low;
-                view.MuzzleLight.enabled = allowLight && !suppressed;
+                view.MuzzleLight.enabled = !suppressed;
             }
         }
 
@@ -419,19 +440,56 @@ namespace TacticalFPS
             }
         }
 
+        private void UpdateTracerPool()
+        {
+            float now = Time.time;
+            for (int i = 0; i < MaxTracers; i++)
+            {
+                LineRenderer lr = _tracerPool[i];
+                if (lr == null || !lr.gameObject.activeSelf) continue;
+
+                float rem = _tracerEndTimes[i] - now;
+                if (rem <= 0f)
+                {
+                    lr.gameObject.SetActive(false);
+                }
+                else
+                {
+                    float a = Mathf.Clamp01(rem / 0.065f);
+                    Color c = new Color(1f, 0.85f, 0.55f, a);
+                    lr.startColor = c;
+                    lr.endColor = new Color(1f, 0.85f, 0.55f, a * 0.35f);
+                }
+            }
+        }
+
         private void SpawnTracer(Vector3 start, Vector3 end)
         {
-            var go = new GameObject("Tracer");
-            var lr = go.AddComponent<LineRenderer>();
-            lr.positionCount = 2;
+            LineRenderer lr = _tracerPool[_tracerCursor];
+            if (lr == null)
+            {
+                var go = new GameObject($"Tracer_{_tracerCursor}");
+                go.transform.SetParent(transform, true);
+                lr = go.AddComponent<LineRenderer>();
+                lr.positionCount = 2;
+                lr.startWidth = 0.014f;
+                lr.endWidth = 0.005f;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.useWorldSpace = true;
+                if (tracerMaterial != null) lr.sharedMaterial = tracerMaterial;
+                _tracerPool[_tracerCursor] = lr;
+            }
+
+            _tracerEndTimes[_tracerCursor] = Time.time + 0.065f;
+            _tracerCursor = (_tracerCursor + 1) % MaxTracers;
+
             lr.SetPosition(0, start);
             lr.SetPosition(1, end);
-            lr.startWidth = 0.014f;
-            lr.endWidth = 0.005f;
-            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            lr.receiveShadows = false;
-            if (tracerMaterial != null) lr.sharedMaterial = tracerMaterial;
-            go.AddComponent<GTATracerFade>();
+            lr.startColor = new Color(1f, 0.85f, 0.55f, 1f);
+            lr.endColor = new Color(1f, 0.85f, 0.55f, 0.35f);
+            if (!lr.gameObject.activeSelf)
+                lr.gameObject.SetActive(true);
         }
 
         private void SpawnDecal(Vector3 point, Vector3 normal)
@@ -461,50 +519,51 @@ namespace TacticalFPS
         private void SpawnImpactSparks(Vector3 point, Vector3 normal)
         {
             if (_sparksPrefab == null) return;
-            GameObject fx = null;
-            while (_sparkPool.Count >= MaxSparks && fx == null)
-                fx = _sparkPool.Dequeue();
+            int slot = _sparkCursor;
+            _sparkCursor = (_sparkCursor + 1) % MaxSparks;
 
+            GameObject fx = _sparkRing[slot];
             if (fx == null)
             {
                 fx = Instantiate(_sparksPrefab);
-                fx.name = "BulletSparksFX";
+                fx.name = $"BulletSparksFX_{slot}";
                 foreach (var rend in fx.GetComponentsInChildren<ParticleSystemRenderer>(true))
                     rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _sparkRing[slot] = fx;
+                _sparkPsCache[slot] = fx.GetComponentsInChildren<ParticleSystem>(true);
             }
 
-            fx.transform.position = point + normal * 0.02f;
-            fx.transform.rotation = Quaternion.LookRotation(normal);
-            fx.SetActive(true);
-            foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true))
+            fx.transform.SetPositionAndRotation(point + normal * 0.02f, Quaternion.LookRotation(normal));
+            if (!fx.activeSelf) fx.SetActive(true);
+            ParticleSystem[] systems = _sparkPsCache[slot];
+            if (systems != null)
             {
-                ps.Clear(true);
-                ps.Play(true);
+                for (int i = 0; i < systems.Length; i++)
+                {
+                    systems[i].Clear(true);
+                    systems[i].Play(true);
+                }
             }
-            _sparkPool.Enqueue(fx);
         }
 
-        private IEnumerator ReloadRoutine()
+        private void CompleteReload()
         {
-            _isReloading = true;
-            PushHUD();
-            WeaponConfig cfg = CurrentConfig;
-            int reloadingIndex = _equippedIndex;
-            audioManager?.PlayReload(transform.position);
-            TacticalHapticsManager.Instance?.TriggerReloadBeat();
-            yield return new WaitForSeconds(cfg != null ? cfg.reloadDuration : 1.3f);
-
-            if (_states != null && reloadingIndex >= 0 && reloadingIndex < _states.Length && cfg != null)
+            if (_states != null && _reloadingIndex >= 0 && _reloadingIndex < _states.Length)
             {
-                var state = _states[reloadingIndex];
-                int needed = cfg.magazineSize - state.Mag;
-                int take = Mathf.Min(needed, state.Reserve);
-                state.Mag += take;
-                state.Reserve -= take;
-                _states[reloadingIndex] = state;
+                WeaponConfig cfg = arsenal != null && _reloadingIndex < arsenal.Length ? arsenal[_reloadingIndex] : null;
+                if (cfg != null)
+                {
+                    var state = _states[_reloadingIndex];
+                    int needed = cfg.magazineSize - state.Mag;
+                    int take = Mathf.Min(needed, state.Reserve);
+                    state.Mag += take;
+                    state.Reserve -= take;
+                    _states[_reloadingIndex] = state;
+                }
             }
 
             _isReloading = false;
+            _reloadingIndex = -1;
             PushHUD();
         }
 

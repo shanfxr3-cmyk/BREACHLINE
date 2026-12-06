@@ -54,6 +54,15 @@ namespace TacticalFPS
         private static readonly int HashOnGround = Animator.StringToHash("OnGround");
         private static readonly int HashCarrying = Animator.StringToHash("Carrying");
 
+        private static Transform _sharedPlayerTarget;
+        private static TacticalAudioManager _sharedAudio;
+        private float _nextLosCheckTime;
+        private bool _cachedSeesTarget;
+        private float _lastAnimSpeed = -1f;
+        private bool _lastAnimCrouch;
+        private bool _lastAnimCarrying;
+        private Collider[] _cachedColliders;
+
         public bool IsAlive => _state != AIState.Dead;
         public AIState CurrentState => _state;
 
@@ -85,9 +94,21 @@ namespace TacticalFPS
         private void Start()
         {
             _nextFireTime = Time.time + 1.15f;
-            _audio = FindFirstObjectByType<TacticalAudioManager>();
-            var player = FindFirstObjectByType<FPSController>();
-            if (player != null) _target = player.transform;
+            _nextLosCheckTime = Time.time + (Mathf.Abs(GetInstanceID()) % 5) * 0.032f;
+            if (_sharedAudio == null) _sharedAudio = FindFirstObjectByType<TacticalAudioManager>();
+            _audio = _sharedAudio;
+            if (_sharedPlayerTarget == null)
+            {
+                var player = FindFirstObjectByType<FPSController>();
+                if (player != null) _sharedPlayerTarget = player.transform;
+            }
+            _target = _sharedPlayerTarget;
+            if (_animator != null)
+            {
+                _animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                _animator.SetBool(HashOnGround, true);
+            }
+            _cachedColliders = GetComponentsInChildren<Collider>(true);
             AttachAIWeaponProp();
             EnsureOnNavMesh();
             HideSwordProps();
@@ -111,8 +132,10 @@ namespace TacticalFPS
 
         private void LateUpdate()
         {
-            if (_state != AIState.Dead)
-                WeaponViewFactory.UpdateAIWeaponTwoHandIK(_weaponMount);
+            if (_state == AIState.Dead || _weaponMount == null) return;
+            if (_target != null && (transform.position - _target.position).sqrMagnitude > 34f * 34f)
+                return;
+            WeaponViewFactory.UpdateAIWeaponTwoHandIK(_weaponMount);
         }
 
         private void EnsureOnNavMesh()
@@ -171,11 +194,20 @@ namespace TacticalFPS
 
             if (_target == null)
             {
-                var p = FindFirstObjectByType<FPSController>();
-                if (p != null) _target = p.transform;
+                if (_sharedPlayerTarget == null)
+                {
+                    var p = FindFirstObjectByType<FPSController>();
+                    if (p != null) _sharedPlayerTarget = p.transform;
+                }
+                _target = _sharedPlayerTarget;
             }
 
-            bool seesTarget = _target != null && HasLineOfSight(_target.position + Vector3.up * 1.4f);
+            if (Time.time >= _nextLosCheckTime)
+            {
+                _nextLosCheckTime = Time.time + 0.15f;
+                _cachedSeesTarget = _target != null && HasLineOfSight(_target.position + Vector3.up * 1.4f);
+            }
+            bool seesTarget = _cachedSeesTarget;
             if (seesTarget)
             {
                 _lastSightTime = Time.time;
@@ -189,7 +221,8 @@ namespace TacticalFPS
             else if (_state == AIState.Suppressed && _suppression < 0.25f)
                 _state = _flankPreference ? AIState.Flanking : AIState.CombatCover;
 
-            EnsureOnNavMesh();
+            if (_agent != null && _agent.enabled && !_agent.isOnNavMesh)
+                EnsureOnNavMesh();
             UpdateBehavior(seesTarget);
             UpdateAnimator();
         }
@@ -264,13 +297,14 @@ namespace TacticalFPS
                 CoverNode node = CoverNode.All[i];
                 if (node == null || !node.isActiveAndEnabled || !node.IsAvailableFor(gameObject)) continue;
 
-                float distToThreat = Vector3.Distance(node.transform.position, _lastKnownThreatPos);
-                if (distToThreat < 3.5f || distToThreat > 26f) continue;
+                float distToThreatSq = (node.transform.position - _lastKnownThreatPos).sqrMagnitude;
+                if (distToThreatSq < 12.25f || distToThreatSq > 676f) continue;
 
                 Vector3 nodeToThreat = (_lastKnownThreatPos - node.transform.position).normalized;
                 // Cover normal should point away from threat (or shield behind obstacle)
                 float shieldDot = Vector3.Dot(node.CoverNormal, -nodeToThreat);
-                float score = shieldDot * 4f - Vector3.Distance(transform.position, node.transform.position) * 0.25f;
+                float distToAgent = (transform.position - node.transform.position).magnitude;
+                float score = shieldDot * 4f - distToAgent * 0.25f;
 
                 if (flank)
                 {
@@ -374,10 +408,23 @@ namespace TacticalFPS
         {
             if (_animator == null) return;
             float speedNorm = _agent.enabled ? Mathf.Clamp01(_agent.velocity.magnitude / Mathf.Max(0.1f, _agent.speed)) : 0f;
-            _animator.SetFloat(HashForward, speedNorm);
-            _animator.SetBool(HashCrouch, _state == AIState.Suppressed);
-            _animator.SetBool(HashOnGround, true);
-            _animator.SetBool(HashCarrying, _state != AIState.Patrol);
+            if (Mathf.Abs(speedNorm - _lastAnimSpeed) > 0.02f)
+            {
+                _lastAnimSpeed = speedNorm;
+                _animator.SetFloat(HashForward, speedNorm);
+            }
+            bool crouch = _state == AIState.Suppressed;
+            if (crouch != _lastAnimCrouch)
+            {
+                _lastAnimCrouch = crouch;
+                _animator.SetBool(HashCrouch, crouch);
+            }
+            bool carrying = _state != AIState.Patrol;
+            if (carrying != _lastAnimCarrying)
+            {
+                _lastAnimCarrying = carrying;
+                _animator.SetBool(HashCarrying, carrying);
+            }
         }
 
         public void OnNoiseHeard(Vector3 position, float radius, GameObject source)
@@ -423,14 +470,17 @@ namespace TacticalFPS
                 _agent.isStopped = true;
                 _agent.enabled = false;
             }
-            foreach (var col in GetComponentsInChildren<Collider>())
-                col.enabled = false;
+            if (_cachedColliders != null)
+            {
+                for (int i = 0; i < _cachedColliders.Length; i++)
+                    if (_cachedColliders[i] != null) _cachedColliders[i].enabled = false;
+            }
             if (_animator != null)
                 _animator.enabled = false;
 
             MissionManager.Instance?.RegisterHostileEliminated();
-            // Tip over cleanly so player has instant visual confirmation without breaking rig
             transform.rotation *= Quaternion.Euler(82f, 0f, 0f);
+            enabled = false;
             Destroy(gameObject, 6f);
         }
 

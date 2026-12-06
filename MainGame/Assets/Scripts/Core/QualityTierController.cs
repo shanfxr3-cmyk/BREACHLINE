@@ -136,16 +136,19 @@ namespace GTA.Mobile
             TargetFrameRate = tier == GraphicsTier.Low ? 30 : 60;
             Application.targetFrameRate = TargetFrameRate;
 
-            // Cap textures at 1024 on Low (mip limit 1 halves 2048 assets) while preserving full res on Med/High
-            QualitySettings.globalTextureMipmapLimit = tier == GraphicsTier.Low ? 1 : 0;
+            // Preserve full-resolution crisp textures across ALL tiers (ASTC 6x6 already keeps VRAM low)
+            QualitySettings.globalTextureMipmapLimit = 0;
+            QualitySettings.maximumLODLevel = 0;
+            QualitySettings.skinWeights = SkinWeights.TwoBones;
+            QualitySettings.softParticles = true;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
             int maxAniso = tier == GraphicsTier.Low ? 2 : (tier == GraphicsTier.Medium ? 4 : 8);
             int minAniso = tier == GraphicsTier.Low ? 1 : -1;
             Texture.SetGlobalAnisotropicFilteringLimits(minAniso, maxAniso);
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            bool hdr = urp != null ? urp.supportsHDR : (tier != GraphicsTier.Low);
-            bool msaa = urp != null ? urp.msaaSampleCount > 1 : (tier == GraphicsTier.High);
+            bool hdr = urp != null ? urp.supportsHDR : true;
+            bool msaa = urp != null ? urp.msaaSampleCount > 1 : (tier != GraphicsTier.Low);
 
             var cameras = FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             foreach (Camera cam in cameras)
@@ -158,13 +161,18 @@ namespace GTA.Mobile
                 if (camData != null)
                 {
                     camData.renderPostProcessing = true;
-                    camData.antialiasing = AntialiasingMode.None;
+                    camData.antialiasing = tier == GraphicsTier.High
+                        ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
+                        : AntialiasingMode.FastApproximateAntialiasing;
+                    camData.antialiasingQuality = tier == GraphicsTier.High
+                        ? AntialiasingQuality.Medium
+                        : AntialiasingQuality.Low;
                 }
             }
 
             if (RenderSettings.sun != null)
             {
-                RenderSettings.sun.shadows = tier == GraphicsTier.Low ? LightShadows.Hard : LightShadows.Soft;
+                RenderSettings.sun.shadows = LightShadows.Soft;
             }
 
             var postConfigs = FindObjectsByType<GTAPostProcessConfigurator>(FindObjectsInactive.Include, FindObjectsSortMode.None);

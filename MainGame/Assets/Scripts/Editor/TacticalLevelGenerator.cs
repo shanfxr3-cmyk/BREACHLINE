@@ -79,25 +79,27 @@ namespace GTA.Editor
             if (sky != null) RenderSettings.skybox = sky;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.68f, 0.65f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.50f, 0.55f, 0.49f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.31f, 0.25f, 1f);
-            RenderSettings.ambientIntensity = 1.25f;
+            RenderSettings.ambientSkyColor = new Color(0.56f, 0.65f, 0.68f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.49f, 0.54f, 0.46f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.24f, 0.27f, 0.21f, 1f);
+            RenderSettings.ambientIntensity = 1.22f;
 
-            // Book Of The Dead soft forest mist removes harsh contrast and hides streaming bounds
+            // Book Of The Dead atmospheric golden-forest haze + distant horizon depth
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.50f, 0.56f, 0.53f, 1f);
-            RenderSettings.fogDensity = 0.012f;
+            RenderSettings.fogColor = new Color(0.49f, 0.55f, 0.51f, 1f);
+            RenderSettings.fogDensity = 0.0115f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.94f, 0.84f, 1f);
-            sun.intensity = 1.45f;
+            sun.color = new Color(1.0f, 0.91f, 0.78f, 1f);
+            sun.intensity = 1.68f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.62f;
-            sunGo.transform.rotation = Quaternion.Euler(34f, -38f, 0f);
+            sun.shadowStrength = 0.65f;
+            sun.shadowBias = 0.03f;
+            sun.shadowNormalBias = 0.35f;
+            sunGo.transform.rotation = Quaternion.Euler(30f, -34f, 0f);
             RenderSettings.sun = sun;
         }
 
@@ -280,6 +282,7 @@ namespace GTA.Editor
                 }
 
                 bool castShadows = !isUndergrowth && dist2D < 34f;
+                int propLayer = isUndergrowth ? VolumetricAtmosphere.UndergrowthLayer : envLayer;
                 SurfaceMaterial surf = (low.Contains("cliff") || low.Contains("rock")) ? SurfaceMaterial.Concrete : SurfaceMaterial.Wood;
 
                 var inst = InstantiateBotdPrefab(
@@ -289,7 +292,7 @@ namespace GTA.Editor
                     e.pos,
                     e.rot,
                     e.scale,
-                    envLayer,
+                    propLayer,
                     keepColliders: isValleyCoverCollider,
                     castShadows: castShadows,
                     surf: surf,
@@ -306,10 +309,14 @@ namespace GTA.Editor
             }
 
             // Enrich foreground valley trail with dense Book Of The Dead grass, clover, and ferns
-            ScatterExtraValleyGrassAndFerns(sectorRoots, gridMinX, gridMinZ, gridCount, envLayer, prefabCache);
+            ScatterExtraValleyGrassAndFerns(sectorRoots, gridMinX, gridMinZ, gridCount, VolumetricAtmosphere.UndergrowthLayer, prefabCache);
             BuildValleyProbes();
+
+            var atmoGo = new GameObject("VolumetricAtmosphere");
+            atmoGo.AddComponent<VolumetricAtmosphere>().ConfigureCenter(_valleyCenter);
+
             streamer.SetSectors(sectorList);
-            Debug.Log($"[TacticalLevelGenerator] Spawned {placedTotal} real BookOfTheDead instances + dense valley grass across {sectorList.Count} streamed sectors.");
+            Debug.Log($"[TacticalLevelGenerator] Spawned {placedTotal} real BookOfTheDead instances + dense valley grass + volumetric sun/mist across {sectorList.Count} streamed sectors.");
         }
 
         private static List<PlacementEntry> ParseSceneLayout(ref Vector3 terrainOrigin, out float centerX, out float centerZ)
@@ -513,8 +520,17 @@ namespace GTA.Editor
                 inst.AddComponent<SurfaceTag>().Configure(surf, penCost);
             }
 
+            foreach (var br in inst.GetComponentsInChildren<BillboardRenderer>(true))
+                Object.DestroyImmediate(br);
+
             foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
             {
+                string rn = r.name.ToLowerInvariant();
+                if (rn.Contains("billboard") || rn.Contains("backdrop") || rn.Contains("silhouette"))
+                {
+                    r.enabled = false;
+                    continue;
+                }
                 r.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
             }
 

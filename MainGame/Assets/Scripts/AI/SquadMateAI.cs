@@ -23,6 +23,12 @@ namespace TacticalFPS
         private LayerMask _losMask = ~0;
         private WeaponViewFactory.AIWeaponMount _weaponMount;
         private readonly RaycastHit[] _losHits = new RaycastHit[8];
+        private static TacticalAudioManager _sharedAudio;
+        private static Transform _sharedLeader;
+        private float _nextScanTime;
+        private TacticalAI _cachedTarget;
+        private float _lastAnimSpeed = -1f;
+        private bool _lastAnimCarrying;
 
         private static readonly int HashForward = Animator.StringToHash("Forward");
         private static readonly int HashOnGround = Animator.StringToHash("OnGround");
@@ -41,11 +47,22 @@ namespace TacticalFPS
         private void Start()
         {
             _nextFireTime = Time.time + 1.25f;
-            _audio = FindFirstObjectByType<TacticalAudioManager>();
+            _nextScanTime = Time.time + (Mathf.Abs(GetInstanceID()) % 4) * 0.04f;
+            if (_sharedAudio == null) _sharedAudio = FindFirstObjectByType<TacticalAudioManager>();
+            _audio = _sharedAudio;
             if (followLeader == null)
             {
-                var fps = FindFirstObjectByType<FPSController>();
-                if (fps != null) followLeader = fps.transform;
+                if (_sharedLeader == null)
+                {
+                    var fps = FindFirstObjectByType<FPSController>();
+                    if (fps != null) _sharedLeader = fps.transform;
+                }
+                followLeader = _sharedLeader;
+            }
+            if (_animator != null)
+            {
+                _animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                _animator.SetBool(HashOnGround, true);
             }
             AttachAIWeaponProp();
             EnsureOnNavMesh();
@@ -70,6 +87,9 @@ namespace TacticalFPS
 
         private void LateUpdate()
         {
+            if (_weaponMount == null) return;
+            if (followLeader != null && (transform.position - followLeader.position).sqrMagnitude > 30f * 30f)
+                return;
             WeaponViewFactory.UpdateAIWeaponTwoHandIK(_weaponMount);
         }
 
@@ -84,24 +104,34 @@ namespace TacticalFPS
 
         private void Update()
         {
-            EnsureOnNavMesh();
-            if (!_agent.isOnNavMesh) return;
+            if (_agent == null || !_agent.enabled) return;
+            if (!_agent.isOnNavMesh)
+            {
+                EnsureOnNavMesh();
+                if (!_agent.isOnNavMesh) return;
+            }
 
             if (TacticalAI.CeasefireInspectMode)
             {
                 _agent.isStopped = true;
                 _agent.ResetPath();
                 _agent.velocity = Vector3.zero;
-                if (_animator != null)
+                if (_animator != null && !_lastAnimCarrying)
                 {
+                    _lastAnimSpeed = 0f;
+                    _lastAnimCarrying = true;
                     _animator.SetFloat(HashForward, 0f);
-                    _animator.SetBool(HashOnGround, true);
                     _animator.SetBool(HashCarrying, true);
                 }
                 return;
             }
 
-            TacticalAI target = FindVisibleHostile();
+            if (Time.time >= _nextScanTime || (_cachedTarget != null && !_cachedTarget.IsAlive))
+            {
+                _nextScanTime = Time.time + 0.16f;
+                _cachedTarget = FindVisibleHostile();
+            }
+            TacticalAI target = _cachedTarget;
             if (target != null)
             {
                 Vector3 toHostile = target.transform.position - transform.position;
@@ -157,9 +187,17 @@ namespace TacticalFPS
             if (_animator != null)
             {
                 float spd = Mathf.Clamp01(_agent.velocity.magnitude / Mathf.Max(0.1f, _agent.speed));
-                _animator.SetFloat(HashForward, spd);
-                _animator.SetBool(HashOnGround, true);
-                _animator.SetBool(HashCarrying, target != null);
+                if (Mathf.Abs(spd - _lastAnimSpeed) > 0.02f)
+                {
+                    _lastAnimSpeed = spd;
+                    _animator.SetFloat(HashForward, spd);
+                }
+                bool carry = target != null;
+                if (carry != _lastAnimCarrying)
+                {
+                    _lastAnimCarrying = carry;
+                    _animator.SetBool(HashCarrying, carry);
+                }
             }
         }
 

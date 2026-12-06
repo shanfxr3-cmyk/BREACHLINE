@@ -65,10 +65,10 @@ namespace GTA.Mobile
 
         public void ApplySettings()
         {
-            bool enableBloom = _activeTier != GraphicsTier.Low;
-            bool highBloom = _activeTier == GraphicsTier.High;
-            bool enableCaAndGrain = _activeTier == GraphicsTier.High;
-            bool enableVignette = _activeTier != GraphicsTier.Low;
+            bool enableBloom = true;
+            bool highBloom = _activeTier != GraphicsTier.Low;
+            bool enableCaAndGrain = true;
+            bool enableVignette = true;
 
             var volume = GetComponent<Volume>();
             if (volume != null)
@@ -124,6 +124,13 @@ namespace GTA.Mobile
                 vignette.intensity.Override(0.14f);
                 vignette.smoothness.Override(0.45f);
                 vignette.rounded.Override(true);
+
+                if (!profile.TryGet(out SplitToning split))
+                    split = profile.Add<SplitToning>(true);
+                split.active = true;
+                split.shadows.Override(new Color(0.86f, 0.92f, 0.98f, 1f));
+                split.highlights.Override(new Color(1.06f, 0.96f, 0.82f, 1f));
+                split.balance.Override(-10f);
 
                 if (!profile.TryGet(out ColorAdjustments colorAdj))
                     colorAdj = profile.Add<ColorAdjustments>(true);
