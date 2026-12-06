@@ -402,33 +402,103 @@ namespace TacticalFPS
             }
         }
 
-        public static GameObject BuildAIWeaponProp(Transform handBone, bool isFriendly)
+        public sealed class AIWeaponMount
         {
-            if (handBone == null) return null;
+            public Transform BodyRoot;
+            public Transform WeaponRoot;
+            public Transform GripPoint;
+            public Transform SupportPoint;
+            public Transform RUpper, RLower, RHand, LUpper, LLower, LHand;
+            public Quaternion RUpperBind, RLowerBind, LUpperBind, LLowerBind;
+            public TwoBoneIKSolver.HandBasis RBasis, LBasis;
+        }
+
+        public static AIWeaponMount CreateAndAttachAIWeapon(Animator anim, Transform bodyRoot, bool isFriendly)
+        {
+            if (bodyRoot == null) return null;
             if (_urpLit == null)
                 _urpLit = ResolveDefaultShader();
 
-            // Parent to unit root (unit scale) and track handBone in world space so FBX armature 100x bone scales never inflate props
-            Transform safeRoot = handBone.root;
-            var propRoot = new GameObject("AI_CarbineProp");
-            propRoot.transform.SetParent(safeRoot, false);
-            propRoot.transform.localScale = Vector3.one;
+            Transform existing = bodyRoot.Find("AI_CarbineProp");
+            GameObject propRoot = existing != null ? existing.gameObject : null;
+            Transform gripPt;
+            Transform supportPt;
 
-            Material bodyMat = CreateFlatWeaponMaterial(new Color(0.11f, 0.12f, 0.13f, 1f), 0.55f, 0.42f);
-            CreatePart("AI_Receiver", PrimitiveType.Cube, propRoot.transform, Vector3.zero, new Vector3(0.036f, 0.055f, 0.34f), bodyMat, 0);
-            CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.25f), new Vector3(0.015f, 0.13f, 0.015f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
-
-            Material iffMat = CreateFlatWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
-            if (iffMat != null)
+            if (propRoot == null)
             {
-                iffMat.EnableKeyword("_EMISSION");
-                iffMat.SetColor("_EmissionColor", isFriendly ? new Color(0.2f, 1.1f, 1.5f, 1f) : new Color(1.4f, 0.25f, 0.15f, 1f));
-            }
-            CreatePart("AI_IFFMarker", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, 0.034f, 0.02f), new Vector3(0.012f, 0.009f, 0.024f), iffMat, 0);
+                propRoot = new GameObject("AI_CarbineProp");
+                propRoot.transform.SetParent(bodyRoot, false);
+                propRoot.transform.localPosition = new Vector3(0.08f, 1.24f, 0.25f);
+                propRoot.transform.localRotation = Quaternion.Euler(6f, -24f, 0f);
+                propRoot.transform.localScale = Vector3.one;
 
-            var follower = propRoot.AddComponent<WorldBoneFollower>();
-            follower.ConfigureAttachment(handBone, new Vector3(0f, 0.03f, 0.04f), Quaternion.Euler(0f, 90f, 0f));
-            return propRoot;
+                Material bodyMat = CreateFlatWeaponMaterial(new Color(0.11f, 0.12f, 0.13f, 1f), 0.55f, 0.42f);
+                Material accentMat = CreateFlatWeaponMaterial(new Color(0.20f, 0.22f, 0.20f, 1f), 0.35f, 0.35f);
+                CreatePart("AI_Receiver", PrimitiveType.Cube, propRoot.transform, Vector3.zero, new Vector3(0.036f, 0.055f, 0.34f), bodyMat, 0);
+                CreatePart("AI_Stock", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, -0.01f, -0.20f), new Vector3(0.028f, 0.065f, 0.16f), accentMat, 0);
+                CreatePart("AI_Magazine", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, -0.065f, 0.04f), new Vector3(0.024f, 0.11f, 0.045f), accentMat, 0, Quaternion.Euler(10f, 0f, 0f));
+                CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.25f), new Vector3(0.015f, 0.13f, 0.015f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
+
+                Material iffMat = CreateFlatWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
+                if (iffMat != null)
+                {
+                    iffMat.EnableKeyword("_EMISSION");
+                    iffMat.SetColor("_EmissionColor", isFriendly ? new Color(0.2f, 1.1f, 1.5f, 1f) : new Color(1.4f, 0.25f, 0.15f, 1f));
+                }
+                CreatePart("AI_IFFMarker", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, 0.034f, 0.02f), new Vector3(0.012f, 0.009f, 0.024f), iffMat, 0);
+
+                gripPt = CreateSocket("AI_GripPoint", propRoot.transform, new Vector3(0f, -0.045f, -0.06f), Quaternion.identity);
+                supportPt = CreateSocket("AI_SupportPoint", propRoot.transform, new Vector3(0f, -0.025f, 0.14f), Quaternion.identity);
+            }
+            else
+            {
+                gripPt = propRoot.transform.Find("AI_GripPoint");
+                supportPt = propRoot.transform.Find("AI_SupportPoint");
+            }
+
+            if (anim == null) return null;
+
+            var mount = new AIWeaponMount
+            {
+                BodyRoot = bodyRoot,
+                WeaponRoot = propRoot.transform,
+                GripPoint = gripPt,
+                SupportPoint = supportPt,
+                RUpper = anim.GetBoneTransform(HumanBodyBones.RightUpperArm),
+                RLower = anim.GetBoneTransform(HumanBodyBones.RightLowerArm),
+                RHand = anim.GetBoneTransform(HumanBodyBones.RightHand),
+                LUpper = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm),
+                LLower = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm),
+                LHand = anim.GetBoneTransform(HumanBodyBones.LeftHand),
+                RBasis = TwoBoneIKSolver.ComputeHandBasis(anim, isRight: true),
+                LBasis = TwoBoneIKSolver.ComputeHandBasis(anim, isRight: false)
+            };
+            if (mount.RUpper != null) mount.RUpperBind = mount.RUpper.localRotation;
+            if (mount.RLower != null) mount.RLowerBind = mount.RLower.localRotation;
+            if (mount.LUpper != null) mount.LUpperBind = mount.LUpper.localRotation;
+            if (mount.LLower != null) mount.LLowerBind = mount.LLower.localRotation;
+            return mount;
+        }
+
+        public static void UpdateAIWeaponTwoHandIK(AIWeaponMount mount)
+        {
+            if (mount == null || mount.WeaponRoot == null || mount.BodyRoot == null || mount.RUpper == null || mount.LUpper == null)
+                return;
+
+            mount.RUpper.localRotation = mount.RUpperBind;
+            if (mount.RLower != null) mount.RLower.localRotation = mount.RLowerBind;
+            mount.LUpper.localRotation = mount.LUpperBind;
+            if (mount.LLower != null) mount.LLower.localRotation = mount.LLowerBind;
+
+            Vector3 chestCenter = mount.BodyRoot.position + Vector3.up * 1.32f;
+            Vector3 rightPole = chestCenter + mount.BodyRoot.right * 0.45f - mount.BodyRoot.up * 0.35f - mount.BodyRoot.forward * 0.15f;
+            Vector3 leftPole = chestCenter - mount.BodyRoot.right * 0.45f - mount.BodyRoot.up * 0.35f - mount.BodyRoot.forward * 0.15f;
+
+            TwoBoneIKSolver.SolveWeaponTwoHandIK(
+                mount.RUpper, mount.RLower, mount.RHand, mount.RBasis,
+                mount.LUpper, mount.LLower, mount.LHand, mount.LBasis,
+                mount.WeaponRoot, mount.GripPoint, mount.SupportPoint,
+                rightPole, leftPole, isSidearm: false);
         }
 
         private static Material CreateFlatWeaponMaterial(Color color, float metallic, float smoothness)

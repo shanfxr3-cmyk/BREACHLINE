@@ -27,9 +27,9 @@ namespace TacticalFPS
         [SerializeField] private TacticalAudioManager audioManager;
 
         [Header("Head Camera & Body Yaw")]
-        [SerializeField] private float eyeForwardOffset = 0.13f;
+        [SerializeField] private float eyeForwardOffset = 0.18f;
         [SerializeField] private float eyeUpOffset = 0.06f;
-        [SerializeField] private float minPitch = -82f;
+        [SerializeField] private float minPitch = -68f;
         [SerializeField] private float maxPitch = 82f;
         [SerializeField] private float bodyFollowThresholdDeg = 70f;
         [SerializeField] private float bodyTurnSpeed = 8f;
@@ -47,7 +47,7 @@ namespace TacticalFPS
         [SerializeField] private float jumpHeight = 1.1f;
 
         [Header("Weapon AimRoot & Wall Lowering")]
-        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.14f, -0.12f, 0.40f);
+        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.14f, -0.14f, 0.34f);
         [SerializeField] private float adsEyeDistance = 0.24f;
         [SerializeField] private float wallCheckDistance = 0.62f;
         [SerializeField] private LayerMask wallMask = ~0;
@@ -57,6 +57,10 @@ namespace TacticalFPS
         private Transform _chestBone;
         private Transform _rUpperArm, _rLowerArm, _rHand;
         private Transform _lUpperArm, _lLowerArm, _lHand;
+        private Quaternion _rUpperIdleLocalRot, _rLowerIdleLocalRot;
+        private Quaternion _lUpperIdleLocalRot, _lLowerIdleLocalRot;
+        private TwoBoneIKSolver.HandBasis _rHandBasis;
+        private TwoBoneIKSolver.HandBasis _lHandBasis;
         private bool _postPoseSanitized;
         private readonly HashSet<Transform> _allowedHandBones = new HashSet<Transform>();
         private bool _builtFpsArms;
@@ -153,6 +157,13 @@ namespace TacticalFPS
             _lUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
             _lLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             _lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+
+            if (_rUpperArm != null) _rUpperIdleLocalRot = _rUpperArm.localRotation;
+            if (_rLowerArm != null) _rLowerIdleLocalRot = _rLowerArm.localRotation;
+            if (_lUpperArm != null) _lUpperIdleLocalRot = _lUpperArm.localRotation;
+            if (_lLowerArm != null) _lLowerIdleLocalRot = _lLowerArm.localRotation;
+            _rHandBasis = TwoBoneIKSolver.ComputeHandBasis(animator, isRight: true);
+            _lHandBasis = TwoBoneIKSolver.ComputeHandBasis(animator, isRight: false);
 
             // Clean FPS camera view: ONLY forearm/hand-weighted meshes stay visible; all head/NVG/vest/torso/upper meshes become ShadowsOnly
             _allowedHandBones.Clear();
@@ -625,9 +636,8 @@ namespace TacticalFPS
             _currentLean = Mathf.Lerp(_currentLean, targetLean, 12f * Time.deltaTime);
 
             Quaternion camRot = Quaternion.Euler(_camPitch, _camYaw, -_currentLean * leanRollDeg);
-            Vector3 headWorldPos = _headBone != null
-                ? _headBone.position
-                : (transform.position + Vector3.up * (_currentHeight - 0.16f));
+            // Stable capsule eye anchor so walk/sprint head animation never jitters AimRoot or right-hand IK
+            Vector3 headWorldPos = transform.position + Vector3.up * (_currentHeight - 0.14f);
 
             Vector3 flatForward = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.forward;
             Vector3 flatRight = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.right;
@@ -714,16 +724,24 @@ namespace TacticalFPS
 
             Transform grip = weaponController.ActiveGripPoint;
             Transform support = weaponController.ActiveSupportPoint;
+            Transform weaponRoot = weaponController.ActiveWeaponRoot != null ? weaponController.ActiveWeaponRoot : aimRoot;
             if (grip == null || _rUpperArm == null || _lUpperArm == null) return;
 
-            Vector3 chestCenter = _chestBone != null ? _chestBone.position : (transform.position + Vector3.up * 1.3f);
-            Vector3 rightPole = chestCenter + transform.right * 0.48f - transform.up * 0.35f - transform.forward * 0.15f;
-            Vector3 leftPole = chestCenter - transform.right * 0.48f - transform.up * 0.35f - transform.forward * 0.15f;
+            // Reset upper/lower arm twist to standing bind pose so walk/sprint animation roll never shakes hands
+            _rUpperArm.localRotation = _rUpperIdleLocalRot;
+            if (_rLowerArm != null) _rLowerArm.localRotation = _rLowerIdleLocalRot;
+            _lUpperArm.localRotation = _lUpperIdleLocalRot;
+            if (_lLowerArm != null) _lLowerArm.localRotation = _lLowerIdleLocalRot;
 
-            TwoBoneIKSolver.SolveLimb(_rUpperArm, _rLowerArm, _rHand, grip.position, grip.rotation, rightPole, 1f);
+            Vector3 chestCenter = transform.position + Vector3.up * (_currentHeight - 0.38f);
+            Vector3 rightPole = chestCenter + transform.right * 0.45f - transform.up * 0.36f - transform.forward * 0.15f;
+            Vector3 leftPole = chestCenter - transform.right * 0.45f - transform.up * 0.36f - transform.forward * 0.15f;
+            bool isSidearm = weaponController.CurrentConfig != null && weaponController.CurrentConfig.category == WeaponCategory.Sidearm;
 
-            if (support != null)
-                TwoBoneIKSolver.SolveLimb(_lUpperArm, _lLowerArm, _lHand, support.position, support.rotation, leftPole, 1f);
+            TwoBoneIKSolver.SolveWeaponTwoHandIK(
+                _rUpperArm, _rLowerArm, _rHand, _rHandBasis,
+                _lUpperArm, _lLowerArm, _lHand, _lHandBasis,
+                weaponRoot, grip, support, rightPole, leftPole, isSidearm);
         }
 
         public void AddRecoilImpulse(Vector3 posImpulse, Vector3 rotImpulse)

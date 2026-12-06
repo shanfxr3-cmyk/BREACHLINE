@@ -21,6 +21,7 @@ namespace TacticalFPS
         private float _nextFireTime;
         private float _repathTimer;
         private LayerMask _losMask = ~0;
+        private WeaponViewFactory.AIWeaponMount _weaponMount;
         private readonly RaycastHit[] _losHits = new RaycastHit[8];
 
         private static readonly int HashForward = Animator.StringToHash("Forward");
@@ -64,11 +65,12 @@ namespace TacticalFPS
 
         private void AttachAIWeaponProp()
         {
-            if (_animator == null) return;
-            Transform propAnchor = _animator.transform.Find("challenger_RightHandProp");
-            if (propAnchor == null) propAnchor = _animator.GetBoneTransform(HumanBodyBones.RightHand);
-            if (propAnchor != null && transform.Find("AI_CarbineProp") == null && propAnchor.Find("AI_CarbineProp") == null)
-                WeaponViewFactory.BuildAIWeaponProp(propAnchor, isFriendly: true);
+            _weaponMount = WeaponViewFactory.CreateAndAttachAIWeapon(_animator, transform, isFriendly: true);
+        }
+
+        private void LateUpdate()
+        {
+            WeaponViewFactory.UpdateAIWeaponTwoHandIK(_weaponMount);
         }
 
         private void EnsureOnNavMesh()

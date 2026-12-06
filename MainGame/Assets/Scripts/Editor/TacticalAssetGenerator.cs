@@ -1048,7 +1048,7 @@ namespace GTA.Editor
             Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
             Transform neckBone = anim.GetBoneTransform(HumanBodyBones.Neck);
             Transform hipsBone = anim.GetBoneTransform(HumanBodyBones.Hips);
-            float waistY = hipsBone != null ? hipsBone.position.y + 0.14f : 1.04f;
+            float waistY = hipsBone != null ? hipsBone.position.y + 0.08f : 0.98f;
 
             var upperBlockingBones = new System.Collections.Generic.HashSet<Transform>();
             AddHierarchyBones(headBone, upperBlockingBones);
@@ -1193,6 +1193,26 @@ namespace GTA.Editor
                 }
             }
 
+            // Cap the waist cut with a solid matte dark liner so looking down never shows a hollow opening inside the pants
+            if (hipsBone != null)
+            {
+                var capGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                capGo.name = "FPS_WaistCap_FPSVisible";
+                Object.DestroyImmediate(capGo.GetComponent<Collider>());
+                capGo.transform.position = new Vector3(hipsBone.position.x, waistY - 0.025f, hipsBone.position.z);
+                capGo.transform.rotation = fpsInst.transform.rotation;
+                capGo.transform.localScale = new Vector3(0.28f, 0.035f, 0.20f);
+                capGo.transform.SetParent(hipsBone, true);
+                var capR = capGo.GetComponent<Renderer>();
+                if (capR != null)
+                {
+                    Material linerMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponDarkSteel.mat");
+                    if (linerMat != null) capR.sharedMaterial = linerMat;
+                    capR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+                keptFpsRenderers++;
+            }
+
             PrefabUtility.SaveAsPrefabAsset(fpsInst, fpsOutPrefab);
             Debug.Log($"[TacticalAssetGenerator] Baked {fpsOutPrefab}: visibleFpsMeshes={keptFpsRenderers}, shadowMeshes={existing.Length}");
             Object.DestroyImmediate(fpsInst);
@@ -1230,7 +1250,17 @@ namespace GTA.Editor
                    comboLower.Contains("cage") || comboLower.Contains("helper") || comboLower.Contains("dummy") ||
                    comboLower.Contains("widget") || comboLower.Contains("wgt") || comboLower.Contains("ctrl") ||
                    comboLower.Contains("gizmo") || comboLower.Contains("collider") || comboLower.Contains("bound") ||
-                   comboLower.Contains("icosphere") || comboLower.Contains("pedestal") || comboLower.Contains("platform");
+                   comboLower.Contains("icosphere") || comboLower.Contains("pedestal") || comboLower.Contains("platform") ||
+                   IsFloatingWeaponName(comboLower);
+        }
+
+        private static bool IsFloatingWeaponName(string comboLower)
+        {
+            if (comboLower.Contains("gunmetal")) return false;
+            return comboLower.Contains("vector") || comboLower.Contains("kriss") || comboLower.Contains("smg") ||
+                   comboLower.Contains("rifle") || comboLower.Contains("carbine") || comboLower.Contains("pistol") ||
+                   comboLower.Contains("weapon") || comboLower.Contains("firearm") ||
+                   comboLower.Contains("_gun") || comboLower.Contains("gun_") || comboLower == "gun";
         }
 
         private static Mesh GetRendererMesh(Renderer r)
