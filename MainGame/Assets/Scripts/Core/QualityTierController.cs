@@ -172,7 +172,7 @@ namespace GTA.Mobile
 
             if (RenderSettings.sun != null)
             {
-                RenderSettings.sun.shadows = LightShadows.Soft;
+                RenderSettings.sun.shadows = tier == GraphicsTier.Low ? LightShadows.Hard : LightShadows.Soft;
             }
 
             var postConfigs = FindObjectsByType<GTAPostProcessConfigurator>(FindObjectsInactive.Include, FindObjectsSortMode.None);

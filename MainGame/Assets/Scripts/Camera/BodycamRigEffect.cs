@@ -30,6 +30,7 @@ namespace TacticalFPS
         private Vignette _vignette;
         private FilmGrain _grain;
         private ColorAdjustments _colorAdj;
+        private Bloom _bloom;
 
         private float _noiseSeed;
         private float _currentExposure = 0.25f;
@@ -191,13 +192,13 @@ namespace TacticalFPS
             if (!profile.TryGet(out _grain)) _grain = profile.Add<FilmGrain>(true);
             if (!profile.TryGet(out _colorAdj)) _colorAdj = profile.Add<ColorAdjustments>(true);
 
-            if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
-            bloom.active = true;
-            bloom.threshold.Override(1.15f);
-            bloom.intensity.Override(0.20f);
-            bloom.scatter.Override(0.62f);
-            bloom.clamp.Override(1.8f);
-            bloom.highQualityFiltering.Override(QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low);
+            if (!profile.TryGet(out _bloom)) _bloom = profile.Add<Bloom>(true);
+            _bloom.active = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low;
+            _bloom.threshold.Override(1.15f);
+            _bloom.intensity.Override(0.20f);
+            _bloom.scatter.Override(0.62f);
+            _bloom.clamp.Override(1.8f);
+            _bloom.highQualityFiltering.Override(_bloom.active);
 
             if (!profile.TryGet(out SplitToning split)) split = profile.Add<SplitToning>(true);
             split.active = true;
@@ -223,8 +224,13 @@ namespace TacticalFPS
             bool active = intensity > 0.02f;
             bool isMedOrHigh = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low;
 
-            // Keep LensDistortion off so edge UVs never clamp-smear along viewport borders
             _lens.active = false;
+
+            if (_bloom != null)
+            {
+                _bloom.active = isMedOrHigh;
+                _bloom.highQualityFiltering.Override(isMedOrHigh);
+            }
 
             _vignette.active = active;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));

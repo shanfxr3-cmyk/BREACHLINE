@@ -86,28 +86,28 @@ namespace GTA.Editor
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.30f, 0.42f, 0.56f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.24f, 0.30f, 0.26f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.06f, 0.07f, 0.05f, 1f);
-            RenderSettings.ambientIntensity = 0.40f;
+            RenderSettings.ambientSkyColor = new Color(0.34f, 0.46f, 0.58f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.28f, 0.34f, 0.30f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.11f, 0.13f, 0.10f, 1f);
+            RenderSettings.ambientIntensity = 0.56f;
 
-            // Crystal-clear foreground (0-28m zero fog washout) fading cleanly into slate horizon air
+            // Crystal-clear foreground (0-26m zero fog washout) fading cleanly into slate horizon air
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.45f, 0.52f, 0.56f, 1f);
-            RenderSettings.fogStartDistance = 28f;
-            RenderSettings.fogEndDistance = 175f;
+            RenderSettings.fogStartDistance = 26f;
+            RenderSettings.fogEndDistance = 165f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.87f, 0.68f, 1f);
-            sun.intensity = 2.75f;
-            sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.86f;
+            sun.color = new Color(1.0f, 0.88f, 0.70f, 1f);
+            sun.intensity = 2.45f;
+            sun.shadows = LightShadows.Hard;
+            sun.shadowStrength = 0.80f;
             sun.shadowBias = 0.025f;
             sun.shadowNormalBias = 0.28f;
-            sunGo.transform.rotation = Quaternion.Euler(24f, -36f, 0f);
+            sunGo.transform.rotation = Quaternion.Euler(42f, -24f, 0f);
             RenderSettings.sun = sun;
         }
 
@@ -266,12 +266,14 @@ namespace GTA.Editor
                 bool isUndergrowth = low.Contains("grass") || low.Contains("fern") || low.Contains("clover") ||
                                      low.Contains("shrub") || low.Contains("bush") || low.Contains("plant") ||
                                      low.Contains("sticks") || low.Contains("roots") || low.Contains("scatter");
+                bool isTree = low.Contains("pine") || low.Contains("tree");
                 bool isBackdrop = low.Contains("backdrop");
                 if (isBackdrop) continue; // Skip flat cardboard billboard strips; 3D pines fill the horizon cleanly
 
                 float dx = e.pos.x - centerX;
                 float dz = e.pos.z - centerZ;
                 float dist2D = Mathf.Sqrt(dx * dx + dz * dz);
+                if (isTree && dist2D < 7.5f) continue; // Keep spawn clearing open so drooping boughs never block camera view
 
                 bool isValleyCoverCollider = !isUndergrowth && dist2D < 78f;
                 Transform targetParent;
@@ -289,7 +291,7 @@ namespace GTA.Editor
                         targetParent = outerBackdropGo.transform;
                 }
 
-                bool castShadows = !isUndergrowth && dist2D < 38f;
+                bool castShadows = !isUndergrowth && !isTree && dist2D < 22f;
                 int propLayer = isUndergrowth ? VolumetricAtmosphere.UndergrowthLayer : envLayer;
                 SurfaceMaterial surf = (low.Contains("cliff") || low.Contains("rock")) ? SurfaceMaterial.Concrete : SurfaceMaterial.Wood;
 
@@ -572,11 +574,11 @@ namespace GTA.Editor
             var rng = new System.Random(20261206);
             int placed = 0;
 
-            for (int attempt = 0; attempt < 520 && placed < 340; attempt++)
+            for (int attempt = 0; attempt < 240 && placed < 140; attempt++)
             {
-                float wx = _valleyCenter.x + (float)(rng.NextDouble() * 105.0 - 52.5);
-                float wz = _valleyCenter.z + (float)(rng.NextDouble() * 115.0 - 42.0);
-                if (Vector2.Distance(new Vector2(wx, wz), new Vector2(_valleyCenter.x, _valleyCenter.z)) < 1.8f)
+                float wx = _valleyCenter.x + (float)(rng.NextDouble() * 68.0 - 34.0);
+                float wz = _valleyCenter.z + (float)(rng.NextDouble() * 76.0 - 24.0);
+                if (Vector2.Distance(new Vector2(wx, wz), new Vector2(_valleyCenter.x, _valleyCenter.z)) < 3.0f)
                     continue;
 
                 string path = lushClumps[rng.Next(lushClumps.Length)];
