@@ -31,7 +31,11 @@ namespace TacticalFPS
         private Text _interactKeyPrompt;
         private Text _reloadKeyPrompt;
         private Image _crosshairReticle;
+        private Image _hitmarkerImg;
+        private RectTransform _hitmarkerRt;
         private float _hitmarkerTimer;
+        private bool _hitmarkerCritical;
+        private FPSController _fpsController;
 
         private Slider _bodycamSlider;
         private Image _sliderFillImg;
@@ -65,6 +69,7 @@ namespace TacticalFPS
         {
             if (weaponController == null) weaponController = FindFirstObjectByType<WeaponController>();
             if (bodycamEffect == null) bodycamEffect = FindFirstObjectByType<BodycamRigEffect>();
+            _fpsController = FindFirstObjectByType<FPSController>();
 
             if (_bodycamSlider != null && bodycamEffect != null)
             {
@@ -100,11 +105,30 @@ namespace TacticalFPS
             ProcessMultiTouch();
             UpdateDynamicVisibility();
 
-            if (_hitmarkerTimer > 0f)
+            if (_crosshairReticle != null)
             {
-                _hitmarkerTimer -= Time.deltaTime;
-                if (_crosshairReticle != null)
-                    _crosshairReticle.color = _hitmarkerTimer > 0f ? new Color(1f, 0.32f, 0.22f, 0.96f) : new Color(1f, 1f, 1f, 0.65f);
+                float adsHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.AdsBlend * 1.45f) : 1f;
+                float sprintHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.TacSprintBlend * 0.7f) : 1f;
+                _crosshairReticle.color = new Color(1f, 1f, 1f, 0.65f * adsHide * sprintHide);
+            }
+
+            if (_hitmarkerImg != null)
+            {
+                if (_hitmarkerTimer > 0f)
+                {
+                    _hitmarkerTimer -= Time.deltaTime;
+                    float t = Mathf.Clamp01(_hitmarkerTimer / 0.16f);
+                    if (!_hitmarkerImg.enabled) _hitmarkerImg.enabled = true;
+                    _hitmarkerImg.color = _hitmarkerCritical
+                        ? new Color(1f, 0.24f, 0.18f, t)
+                        : new Color(1f, 0.98f, 0.94f, t * 0.95f);
+                    if (_hitmarkerRt != null)
+                        _hitmarkerRt.localScale = Vector3.one * Mathf.Lerp(0.92f, 1.32f, t);
+                }
+                else if (_hitmarkerImg.enabled)
+                {
+                    _hitmarkerImg.enabled = false;
+                }
             }
         }
 
@@ -305,7 +329,11 @@ namespace TacticalFPS
             _lookTouchId = -1;
         }
 
-        public void ShowHitMarker() => _hitmarkerTimer = 0.12f;
+        public void ShowHitMarker(bool critical = false)
+        {
+            _hitmarkerTimer = 0.16f;
+            _hitmarkerCritical = critical;
+        }
 
         public void UpdateWeaponReadout(string weaponName, int mag, int reserve, bool suppressed, bool reloading, WeaponCategory category = WeaponCategory.Sidearm)
         {
@@ -377,6 +405,18 @@ namespace TacticalFPS
             _crosshairReticle.color = new Color(1f, 1f, 1f, 0.65f);
             _crosshairReticle.raycastTarget = false;
 
+            var hmGo = new GameObject("HitMarkerX", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            hmGo.transform.SetParent(canvasGo.transform, false);
+            _hitmarkerRt = hmGo.GetComponent<RectTransform>();
+            _hitmarkerRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _hitmarkerRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _hitmarkerRt.sizeDelta = new Vector2(54f, 54f);
+            _hitmarkerImg = hmGo.GetComponent<Image>();
+            _hitmarkerImg.sprite = ProceduralUISprites.HitMarkerX;
+            _hitmarkerImg.color = Color.white;
+            _hitmarkerImg.raycastTarget = false;
+            _hitmarkerImg.enabled = false;
+
             // Top-Center Hardware Bridge Status Chip (USB-C OTG / BT / Wireless)
             _hardwareChip = CreateGlassCard(canvasGo.transform, "HardwareChip", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
                 new Vector2(0f, -2f), new Vector2(360f, 20f), new Color(0.05f, 0.08f, 0.12f, 0.42f), new Color(0.36f, 0.88f, 0.90f, 0.34f), pill: true);
@@ -404,9 +444,17 @@ namespace TacticalFPS
             ikRt.sizeDelta = new Vector2(260f, 24f);
             _interactKeyPrompt.gameObject.SetActive(false);
 
-            // Top-Right Frosted Weapon Card with Silhouette + Ammo Readout
+            // Top-Right Frosted Weapon Card with Silhouette + Ammo Readout (tap to inspect weapon)
             var wepCard = CreateGlassCard(canvasGo.transform, "WeaponCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-36f, -18f), new Vector2(340f, 92f), new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.25f), pill: false);
+            var wepCardImg = wepCard.GetComponent<Image>();
+            wepCardImg.raycastTarget = true;
+            wepCard.AddComponent<FPSTouchButtonProxy>().Init(
+                wepCardImg,
+                new Color(0.05f, 0.08f, 0.12f, 0.36f),
+                new Color(0.16f, 0.28f, 0.38f, 0.52f),
+                toggle: false,
+                callback: down => { if (down) FPSInputHub.Instance?.TriggerInspect(); });
 
             var silGo = new GameObject("Silhouette", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             silGo.transform.SetParent(wepCard.transform, false);

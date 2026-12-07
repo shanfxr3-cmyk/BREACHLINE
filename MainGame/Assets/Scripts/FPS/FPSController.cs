@@ -73,6 +73,9 @@ namespace TacticalFPS
         private float _currentHeight;
         private float _currentLean;
         private float _adsBlend;
+        private float _tacSprintBlend;
+        private float _inspectTimer;
+        private float _reloadAnimEndTime;
         private bool _wasAds;
         private float _wallLowerBlend;
         private float _stepTimer;
@@ -95,6 +98,7 @@ namespace TacticalFPS
         public Camera FPSCamera => fpsCamera;
         public float NormalizedMoveSpeed { get; private set; }
         public float AdsBlend => _adsBlend;
+        public float TacSprintBlend => _tacSprintBlend;
         public bool IsWallLowered => _wallLowerBlend > 0.35f;
 
         private void Awake()
@@ -118,7 +122,10 @@ namespace TacticalFPS
         private void OnEnable()
         {
             if (FPSInputHub.Instance != null)
+            {
                 FPSInputHub.Instance.OnJumpPressed += HandleJump;
+                FPSInputHub.Instance.OnInspectPressed += TriggerInspect;
+            }
         }
 
         private void Start()
@@ -127,6 +134,8 @@ namespace TacticalFPS
             {
                 FPSInputHub.Instance.OnJumpPressed -= HandleJump;
                 FPSInputHub.Instance.OnJumpPressed += HandleJump;
+                FPSInputHub.Instance.OnInspectPressed -= TriggerInspect;
+                FPSInputHub.Instance.OnInspectPressed += TriggerInspect;
             }
             if (weaponController == null) weaponController = GetComponentInChildren<WeaponController>();
             if (bodycamEffect == null) bodycamEffect = GetComponentInChildren<BodycamRigEffect>();
@@ -137,7 +146,22 @@ namespace TacticalFPS
         private void OnDisable()
         {
             if (FPSInputHub.Instance != null)
+            {
                 FPSInputHub.Instance.OnJumpPressed -= HandleJump;
+                FPSInputHub.Instance.OnInspectPressed -= TriggerInspect;
+            }
+        }
+
+        public void TriggerInspect()
+        {
+            if (_adsBlend < 0.25f && _reloadAnimEndTime < Time.time)
+                _inspectTimer = 2.6f;
+        }
+
+        public void NotifyReloadTilt(float duration)
+        {
+            _inspectTimer = 0f;
+            _reloadAnimEndTime = Time.time + Mathf.Clamp(duration, 0.5f, 2.5f);
         }
 
         private void ResolveBonesAndMeshes()
@@ -335,33 +359,40 @@ namespace TacticalFPS
             Material sleeveMat = baseMat != null ? new Material(baseMat) : null;
             if (sleeveMat != null)
             {
-                sleeveMat.SetColor("_BaseColor", new Color(0.14f, 0.16f, 0.18f, 1f));
+                sleeveMat.SetColor("_BaseColor", new Color(0.11f, 0.13f, 0.11f, 1f));
                 if (sleeveMat.HasProperty("_BaseMap")) sleeveMat.SetTexture("_BaseMap", null);
-                if (sleeveMat.HasProperty("_BumpMap")) sleeveMat.SetTexture("_BumpMap", null);
-                sleeveMat.DisableKeyword("_NORMALMAP");
-                if (sleeveMat.HasProperty("_Metallic")) sleeveMat.SetFloat("_Metallic", 0.05f);
-                if (sleeveMat.HasProperty("_Smoothness")) sleeveMat.SetFloat("_Smoothness", 0.28f);
+                if (sleeveMat.HasProperty("_BumpScale")) sleeveMat.SetFloat("_BumpScale", 0.22f);
+                if (sleeveMat.HasProperty("_Metallic")) sleeveMat.SetFloat("_Metallic", 0.02f);
+                if (sleeveMat.HasProperty("_Smoothness")) sleeveMat.SetFloat("_Smoothness", 0.18f);
             }
 
             Material gloveMat = baseMat != null ? new Material(baseMat) : null;
             if (gloveMat != null)
             {
-                gloveMat.SetColor("_BaseColor", new Color(0.08f, 0.09f, 0.10f, 1f));
+                gloveMat.SetColor("_BaseColor", new Color(0.07f, 0.08f, 0.08f, 1f));
                 if (gloveMat.HasProperty("_BaseMap")) gloveMat.SetTexture("_BaseMap", null);
-                if (gloveMat.HasProperty("_BumpMap")) gloveMat.SetTexture("_BumpMap", null);
-                gloveMat.DisableKeyword("_NORMALMAP");
-                if (gloveMat.HasProperty("_Metallic")) gloveMat.SetFloat("_Metallic", 0.12f);
-                if (gloveMat.HasProperty("_Smoothness")) gloveMat.SetFloat("_Smoothness", 0.40f);
+                if (gloveMat.HasProperty("_BumpScale")) gloveMat.SetFloat("_BumpScale", 0.28f);
+                if (gloveMat.HasProperty("_Metallic")) gloveMat.SetFloat("_Metallic", 0.14f);
+                if (gloveMat.HasProperty("_Smoothness")) gloveMat.SetFloat("_Smoothness", 0.34f);
+            }
+
+            Material armorMat = baseMat != null ? new Material(baseMat) : null;
+            if (armorMat != null)
+            {
+                armorMat.SetColor("_BaseColor", new Color(0.04f, 0.05f, 0.05f, 1f));
+                if (armorMat.HasProperty("_BaseMap")) armorMat.SetTexture("_BaseMap", null);
+                if (armorMat.HasProperty("_Metallic")) armorMat.SetFloat("_Metallic", 0.22f);
+                if (armorMat.HasProperty("_Smoothness")) armorMat.SetFloat("_Smoothness", 0.44f);
             }
 
             int playerLayer = LayerMask.NameToLayer("Player");
-            // Forearms + compact gloves only (skip UpperArms so nothing clips near cameraMount; track via WorldBoneFollower at 1:1 scale)
-            AttachSleeveSegment(transform, _rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.036f, sleeveMat, playerLayer);
-            AttachSleeveSegment(transform, _lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.036f, sleeveMat, playerLayer);
+            // Forearms + multi-part ballistic tactical gloves (skip UpperArms so nothing clips near cameraMount)
+            AttachSleeveSegment(transform, _rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.038f, sleeveMat, playerLayer);
+            AttachSleeveSegment(transform, _lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.038f, sleeveMat, playerLayer);
             if (!forearmsOnly)
             {
-                AttachHandGlove(transform, _rHand, "FPS_Glove_R", gloveMat, playerLayer);
-                AttachHandGlove(transform, _lHand, "FPS_Glove_L", gloveMat, playerLayer);
+                AttachHandGlove(transform, _rHand, "FPS_Glove_R", gloveMat, armorMat, playerLayer);
+                AttachHandGlove(transform, _lHand, "FPS_Glove_L", gloveMat, armorMat, playerLayer);
             }
         }
 
@@ -383,22 +414,44 @@ namespace TacticalFPS
             seg.AddComponent<WorldBoneFollower>().ConfigureSegment(fromBone, toBone, radius);
         }
 
-        private static void AttachHandGlove(Transform safeRoot, Transform handBone, string name, Material mat, int layer)
+        private static void AttachHandGlove(Transform safeRoot, Transform handBone, string name, Material gloveMat, Material armorMat, int layer)
         {
             if (safeRoot == null || handBone == null) return;
-            var glove = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            var glove = GameObject.CreatePrimitive(PrimitiveType.Cube);
             glove.name = name;
             Destroy(glove.GetComponent<Collider>());
             glove.transform.SetParent(safeRoot, false);
-            glove.transform.localScale = new Vector3(0.072f, 0.040f, 0.092f);
+            glove.transform.localScale = new Vector3(0.068f, 0.030f, 0.082f);
             if (layer >= 0) glove.layer = layer;
             var r = glove.GetComponent<Renderer>();
+            if (r != null)
+            {
+                if (gloveMat != null) r.sharedMaterial = gloveMat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            // Polymer knuckle guard & ribbed wrist cuff attached cleanly inside glove space
+            CreateGloveDetail("KnuckleGuard", glove.transform, new Vector3(0f, 0.42f, 0.08f), new Vector3(0.95f, 0.36f, 0.34f), armorMat, layer);
+            CreateGloveDetail("WristCuff", glove.transform, new Vector3(0f, 0f, -0.46f), new Vector3(1.06f, 1.10f, 0.28f), armorMat, layer);
+
+            glove.AddComponent<WorldBoneFollower>().ConfigureAttachment(handBone, new Vector3(0f, 0f, 0.032f), Quaternion.identity);
+        }
+
+        private static void CreateGloveDetail(string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat, int layer)
+        {
+            var part = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            part.name = name;
+            Destroy(part.GetComponent<Collider>());
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = localPos;
+            part.transform.localScale = localScale;
+            if (layer >= 0) part.layer = layer;
+            var r = part.GetComponent<Renderer>();
             if (r != null)
             {
                 if (mat != null) r.sharedMaterial = mat;
                 r.shadowCastingMode = ShadowCastingMode.Off;
             }
-            glove.AddComponent<WorldBoneFollower>().ConfigureAttachment(handBone, new Vector3(0f, 0f, 0.03f), Quaternion.identity);
         }
 
         private void EnsureCameraAndAimRoot()
@@ -660,6 +713,7 @@ namespace TacticalFPS
             if (fpsCamera != null && weaponController != null)
             {
                 float targetFov = Mathf.Lerp(_baseFov, weaponController.CurrentAdsFov, _adsBlend);
+                targetFov += _tacSprintBlend * 5.5f;
                 fpsCamera.fieldOfView = Mathf.Lerp(fpsCamera.fieldOfView, targetFov, 14f * Time.deltaTime);
             }
         }
@@ -679,17 +733,25 @@ namespace TacticalFPS
             _wasAds = wantsAds;
             _adsBlend = Mathf.MoveTowards(_adsBlend, wantsAds ? 1f : 0f, 10f * Time.deltaTime);
 
+            bool wantsTacSprint = input != null && input.IsSprinting && !input.IsAiming && !input.IsFiring && !IsWallLowered && input.MoveInput.sqrMagnitude > 0.06f && _reloadAnimEndTime < Time.time;
+            if (wantsAds || (input != null && input.IsFiring) || wantsTacSprint)
+                _inspectTimer = 0f;
+            _tacSprintBlend = Mathf.MoveTowards(_tacSprintBlend, wantsTacSprint ? 1f : 0f, (wantsTacSprint ? 8.5f : 15f) * Time.deltaTime);
+
+            if (_inspectTimer > 0f)
+                _inspectTimer = Mathf.Max(0f, _inspectTimer - Time.deltaTime);
+
             // Check wall proximity so weapon lowers instead of clipping into walls
             bool nearWall = Physics.SphereCast(cameraMount.position, 0.08f, cameraMount.forward, out RaycastHit hit, wallCheckDistance, wallMask, QueryTriggerInteraction.Ignore);
             float targetWallBlend = nearWall ? Mathf.Clamp01(1f - (hit.distance / wallCheckDistance)) : 0f;
             _wallLowerBlend = Mathf.Lerp(_wallLowerBlend, targetWallBlend, 14f * Time.deltaTime);
 
-            // Walk / sprint bob
-            float bobAmp = Mathf.Lerp(0.012f, 0.002f, _adsBlend) * NormalizedMoveSpeed;
-            _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(7f, 12f, NormalizedMoveSpeed) : 1.5f);
+            // Walk / sprint bob (amplified energetic two-beat drive during CoD tactical sprint)
+            float bobAmp = Mathf.Lerp(0.012f, 0.002f, _adsBlend) * NormalizedMoveSpeed * (1f + _tacSprintBlend * 0.75f);
+            _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(7f, 13.5f, NormalizedMoveSpeed) : 1.5f);
             Vector3 bobOffset = new Vector3(
                 Mathf.Cos(_bobPhase * 0.5f) * bobAmp,
-                Mathf.Sin(_bobPhase) * bobAmp * 1.1f,
+                Mathf.Sin(_bobPhase) * bobAmp * 1.15f,
                 0f);
 
             // Decay spring recoil
@@ -708,6 +770,19 @@ namespace TacticalFPS
             Vector3 baseLocalPos = Vector3.Lerp(hipRootOffset, adsPos, _adsBlend);
             baseLocalPos += bobOffset + new Vector3(-_lookSway.x, -_lookSway.y, 0f) + _recoilPosOffset;
 
+            // CoD diagonal up-left across-chest Tactical Sprint cant
+            Vector3 tacSprintPos = new Vector3(-0.085f, 0.026f, -0.055f) * _tacSprintBlend;
+            Quaternion tacSprintRot = Quaternion.Euler(
+                -20f * _tacSprintBlend + Mathf.Sin(_bobPhase) * 3.5f * _tacSprintBlend,
+                -38f * _tacSprintBlend,
+                24f * _tacSprintBlend + Mathf.Cos(_bobPhase * 0.5f) * 4f * _tacSprintBlend);
+
+            // Smooth weapon inspect tilt & reload dip
+            float inspectWeight = _inspectTimer > 0f ? Mathf.Sin(Mathf.Clamp01(_inspectTimer / 2.6f) * Mathf.PI) : 0f;
+            float reloadDip = _reloadAnimEndTime > Time.time ? Mathf.Sin(Mathf.Clamp01((_reloadAnimEndTime - Time.time) / 1.4f) * Mathf.PI) : 0f;
+            Vector3 inspectPos = new Vector3(-0.02f, 0.025f, -0.045f) * inspectWeight + new Vector3(-0.03f, -0.10f, -0.04f) * reloadDip;
+            Quaternion inspectRot = Quaternion.Euler(-14f * inspectWeight + 18f * reloadDip, -48f * inspectWeight - 14f * reloadDip, -26f * inspectWeight + 22f * reloadDip);
+
             // Lower/compress when close to wall
             Vector3 wallPosOffset = new Vector3(-0.04f, -0.14f, -0.18f) * _wallLowerBlend;
             Quaternion wallRotOffset = Quaternion.Euler(34f * _wallLowerBlend, -26f * _wallLowerBlend, 12f * _wallLowerBlend);
@@ -715,8 +790,8 @@ namespace TacticalFPS
             Quaternion swayRot = Quaternion.Euler(-_lookSway.y * 140f, _lookSway.x * 160f, -_lookSway.x * 120f);
             Quaternion recoilRot = Quaternion.Euler(_recoilRotOffset);
 
-            aimRoot.localPosition = baseLocalPos + wallPosOffset;
-            aimRoot.localRotation = swayRot * recoilRot * wallRotOffset;
+            aimRoot.localPosition = baseLocalPos + tacSprintPos + inspectPos + wallPosOffset;
+            aimRoot.localRotation = swayRot * recoilRot * tacSprintRot * inspectRot * wallRotOffset;
         }
 
         private void ApplyArmTwoBoneIK()

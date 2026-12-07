@@ -74,7 +74,20 @@ namespace TacticalFPS
             _sparksPrefab = Resources.Load<GameObject>("VFX/SparksEffect");
             EnsureArsenalLoaded();
             BuildArsenalViews();
-            EquipIndex(0);
+
+            int defaultIdx = 0;
+            if (arsenal != null)
+            {
+                for (int i = 0; i < arsenal.Length; i++)
+                {
+                    if (arsenal[i] != null && arsenal[i].category == WeaponCategory.Carbine)
+                    {
+                        defaultIdx = i;
+                        break;
+                    }
+                }
+            }
+            EquipIndex(defaultIdx);
 
             if (FPSInputHub.Instance != null)
             {
@@ -160,6 +173,9 @@ namespace TacticalFPS
         private int _sparkCursor;
         private float _reloadCompleteTime;
         private int _reloadingIndex = -1;
+        private LineRenderer _peqLaserLine;
+        private GameObject _peqLaserDot;
+        private int _laserMask;
 
         private void BuildArsenalViews()
         {
@@ -255,6 +271,7 @@ namespace TacticalFPS
             _isReloading = true;
             _reloadingIndex = _equippedIndex;
             _reloadCompleteTime = Time.time + CurrentConfig.reloadDuration;
+            fpsController?.NotifyReloadTilt(CurrentConfig.reloadDuration);
             audioManager?.PlayReload(transform.position);
             TacticalHapticsManager.Instance?.TriggerReloadBeat();
             PushHUD();
@@ -374,9 +391,11 @@ namespace TacticalFPS
                 var hitZone = hit.collider.GetComponent<HitZone>();
                 if (hitZone != null && hitZone.ForwardDamage(remainingDamage, hit.point, hit.normal, dir, attacker))
                 {
-                    FPSTouchHUD.Instance?.ShowHitMarker();
-                    TacticalHapticsManager.Instance?.TriggerHitConfirm(hitZone.ZoneType == HitZoneType.Head);
-                    MissionManager.Instance?.RegisterHit(hitZone.ZoneType == HitZoneType.Head);
+                    bool crit = hitZone.ZoneType == HitZoneType.Head;
+                    FPSTouchHUD.Instance?.ShowHitMarker(crit);
+                    TacticalHapticsManager.Instance?.TriggerHitConfirm(crit);
+                    MissionManager.Instance?.RegisterHit(crit);
+                    audioManager?.PlayBulletImpact(hit.point);
                     break;
                 }
 
@@ -384,9 +403,10 @@ namespace TacticalFPS
                 if (directDamageable != null)
                 {
                     directDamageable.ApplyDamage(remainingDamage, hit.point, hit.normal, dir, HitZoneType.Torso, attacker);
-                    FPSTouchHUD.Instance?.ShowHitMarker();
+                    FPSTouchHUD.Instance?.ShowHitMarker(false);
                     TacticalHapticsManager.Instance?.TriggerHitConfirm(false);
                     MissionManager.Instance?.RegisterHit(false);
+                    audioManager?.PlayBulletImpact(hit.point);
                     break;
                 }
 
@@ -570,6 +590,104 @@ namespace TacticalFPS
             _isReloading = false;
             _reloadingIndex = -1;
             PushHUD();
+        }
+
+        private void LateUpdate()
+        {
+            UpdateTacticalLaser();
+        }
+
+        private void EnsureTacticalLaser()
+        {
+            if (_peqLaserLine != null) return;
+
+            _laserMask = hitMask;
+            Shader unlit = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var beamGo = new GameObject("PEQ_GreenLaser");
+            beamGo.transform.SetParent(transform, false);
+            _peqLaserLine = beamGo.AddComponent<LineRenderer>();
+            _peqLaserLine.positionCount = 2;
+            _peqLaserLine.startWidth = 0.0045f;
+            _peqLaserLine.endWidth = 0.0018f;
+            _peqLaserLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _peqLaserLine.receiveShadows = false;
+            _peqLaserLine.useWorldSpace = true;
+            if (unlit != null)
+            {
+                var mat = new Material(unlit);
+                mat.color = Color.white;
+                _peqLaserLine.sharedMaterial = mat;
+            }
+            _peqLaserLine.startColor = new Color(0.24f, 1.0f, 0.36f, 0.42f);
+            _peqLaserLine.endColor = new Color(0.24f, 1.0f, 0.36f, 0.08f);
+
+            _peqLaserDot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            _peqLaserDot.name = "PEQ_LaserDot";
+            Destroy(_peqLaserDot.GetComponent<Collider>());
+            _peqLaserDot.transform.SetParent(transform, false);
+            _peqLaserDot.transform.localScale = Vector3.one * 0.026f;
+            var dotRend = _peqLaserDot.GetComponent<Renderer>();
+            if (dotRend != null)
+            {
+                dotRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (unlit != null)
+                {
+                    var dMat = new Material(unlit);
+                    dMat.color = new Color(0.32f, 1.0f, 0.42f, 0.94f);
+                    dotRend.sharedMaterial = dMat;
+                }
+            }
+            beamGo.SetActive(false);
+            _peqLaserDot.SetActive(false);
+        }
+
+        private void UpdateTacticalLaser()
+        {
+            WeaponConfig cfg = CurrentConfig;
+            WeaponViewInstance view = ActiveView;
+            bool showLaser = cfg != null && view != null && view.LaserPoint != null &&
+                             cfg.category != WeaponCategory.Sidearm &&
+                             !_isReloading &&
+                             (fpsController == null || (fpsController.AdsBlend < 0.45f && fpsController.TacSprintBlend < 0.35f && !fpsController.IsWallLowered));
+
+            if (!showLaser)
+            {
+                if (_peqLaserLine != null && _peqLaserLine.gameObject.activeSelf) _peqLaserLine.gameObject.SetActive(false);
+                if (_peqLaserDot != null && _peqLaserDot.activeSelf) _peqLaserDot.SetActive(false);
+                return;
+            }
+
+            EnsureTacticalLaser();
+            Vector3 origin = view.LaserPoint.position;
+            Vector3 dir = view.LaserPoint.forward;
+            Camera cam = fpsController != null ? fpsController.FPSCamera : Camera.main;
+            if (cam != null)
+            {
+                // Align laser beam slightly toward center sightline within 32m like zeroed IR/visible PEQ
+                Vector3 aimTarget = Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit aimHit, 42f, _laserMask, QueryTriggerInteraction.Ignore)
+                    ? aimHit.point
+                    : (cam.transform.position + cam.transform.forward * 36f);
+                dir = (aimTarget - origin).normalized;
+            }
+
+            bool hitSurface = Physics.Raycast(origin, dir, out RaycastHit beamHit, 44f, _laserMask, QueryTriggerInteraction.Ignore);
+            Vector3 endPt = hitSurface ? beamHit.point : (origin + dir * 28f);
+
+            if (!_peqLaserLine.gameObject.activeSelf) _peqLaserLine.gameObject.SetActive(true);
+            _peqLaserLine.SetPosition(0, origin);
+            _peqLaserLine.SetPosition(1, endPt);
+
+            if (hitSurface)
+            {
+                if (!_peqLaserDot.activeSelf) _peqLaserDot.SetActive(true);
+                _peqLaserDot.transform.position = beamHit.point + beamHit.normal * 0.015f;
+                float pulse = Mathf.Clamp(0.020f + beamHit.distance * 0.0012f, 0.020f, 0.055f);
+                _peqLaserDot.transform.localScale = Vector3.one * pulse;
+            }
+            else if (_peqLaserDot.activeSelf)
+            {
+                _peqLaserDot.SetActive(false);
+            }
         }
 
         private void PushHUD()

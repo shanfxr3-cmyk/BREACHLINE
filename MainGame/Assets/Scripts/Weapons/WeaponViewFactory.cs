@@ -9,6 +9,7 @@ namespace TacticalFPS
         public Transform SupportPoint;
         public Transform SightPoint;
         public Transform MuzzlePoint;
+        public Transform LaserPoint;
         public GameObject SuppressorObject;
         public Renderer MuzzleFlashRenderer;
         public Light MuzzleLight;
@@ -67,9 +68,9 @@ namespace TacticalFPS
             int weaponLayer = LayerMask.NameToLayer("Weapon");
             if (weaponLayer >= 0) root.layer = weaponLayer;
 
-            Material bodyMat = bodyMatOverride != null ? bodyMatOverride : CreateWeaponMaterial(cfg.primaryColor, 0.50f, 0.48f);
-            Material accentMat = accentMatOverride != null ? accentMatOverride : CreateWeaponMaterial(cfg.accentColor, 0.72f, 0.58f);
-            Material darkSteelMat = darkSteelMatOverride != null ? darkSteelMatOverride : CreateWeaponMaterial(new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f);
+            Material bodyMat = bodyMatOverride != null ? bodyMatOverride : CreateWeaponMaterial(cfg.primaryColor, 0.28f, 0.34f);
+            Material accentMat = accentMatOverride != null ? accentMatOverride : CreateWeaponMaterial(cfg.accentColor, 0.36f, 0.36f);
+            Material darkSteelMat = darkSteelMatOverride != null ? darkSteelMatOverride : CreateWeaponMaterial(new Color(0.10f, 0.11f, 0.12f, 1f), 0.35f, 0.36f);
 
             GameObject externalPrefab = externalPrefabOverride != null
                 ? externalPrefabOverride
@@ -80,6 +81,7 @@ namespace TacticalFPS
                 inst.name = "ExternalWeaponMesh";
                 FitExternalWeaponMesh(inst, cfg);
                 SetLayerRecursive(inst, weaponLayer);
+                BuildOpticAndPeqAttachments(cfg, root.transform, bodyMat, accentMat, darkSteelMat, reticleMatOverride, weaponLayer, includePeqBody: true);
             }
             else
             {
@@ -92,9 +94,9 @@ namespace TacticalFPS
             suppGo.transform.localPosition = cfg.muzzleLocalPos + new Vector3(0f, 0f, 0.075f);
             if (weaponLayer >= 0) suppGo.layer = weaponLayer;
             CreatePart("SuppressorBody", PrimitiveType.Cylinder, suppGo.transform,
-                Vector3.zero, new Vector3(0.028f, 0.072f, 0.028f), bodyMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+                Vector3.zero, new Vector3(0.028f, 0.072f, 0.028f), darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
             CreatePart("SuppressorCollar", PrimitiveType.Cylinder, suppGo.transform,
-                new Vector3(0f, 0f, -0.055f), new Vector3(0.032f, 0.014f, 0.032f), darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
+                new Vector3(0f, 0f, -0.055f), new Vector3(0.032f, 0.014f, 0.032f), accentMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
             CreatePart("SuppressorBore", PrimitiveType.Cylinder, suppGo.transform,
                 new Vector3(0f, 0f, 0.070f), new Vector3(0.012f, 0.004f, 0.012f), darkSteelMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
             suppGo.SetActive(cfg.supportsSuppressor && cfg.startSuppressed);
@@ -104,6 +106,11 @@ namespace TacticalFPS
             Transform supportPt = CreateSocket("SupportPoint", root.transform, cfg.supportLocalPos, Quaternion.Euler(72f, 18f, 12f));
             Transform sightPt = CreateSocket("SightPoint", root.transform, cfg.sightLocalPos, Quaternion.identity);
             Transform muzzlePt = CreateSocket("MuzzlePoint", root.transform, cfg.muzzleLocalPos, Quaternion.identity);
+            float peqZ = cfg.receiverLength * 0.45f + cfg.barrelLength * 0.48f;
+            Vector3 laserLocal = cfg.category != WeaponCategory.Sidearm
+                ? new Vector3(0.032f, 0.022f, peqZ)
+                : new Vector3(0f, -0.006f, cfg.muzzleLocalPos.z - 0.02f);
+            CreateSocket("LaserPoint", root.transform, laserLocal, Quaternion.identity);
 
             // Muzzle flash quad + light (only active briefly on shot)
             Renderer flashRend = null;
@@ -134,6 +141,9 @@ namespace TacticalFPS
             Transform supportPt = root.transform.Find("SupportPoint") ?? CreateSocket("SupportPoint", root.transform, cfg.supportLocalPos, Quaternion.Euler(72f, 18f, 12f));
             Transform sightPt = root.transform.Find("SightPoint") ?? CreateSocket("SightPoint", root.transform, cfg.sightLocalPos, Quaternion.identity);
             Transform muzzlePt = root.transform.Find("MuzzlePoint") ?? CreateSocket("MuzzlePoint", root.transform, cfg.muzzleLocalPos, Quaternion.identity);
+            Transform laserPt = root.transform.Find("LaserPoint");
+            if (laserPt == null && muzzlePt != null)
+                laserPt = muzzlePt;
 
             Transform suppTf = root.transform.Find("Suppressor");
             GameObject suppGo = suppTf != null ? suppTf.gameObject : null;
@@ -175,6 +185,7 @@ namespace TacticalFPS
                 SupportPoint = supportPt,
                 SightPoint = sightPt,
                 MuzzlePoint = muzzlePt,
+                LaserPoint = laserPt,
                 SuppressorObject = suppGo,
                 MuzzleFlashRenderer = flashRend,
                 MuzzleLight = light
@@ -300,12 +311,6 @@ namespace TacticalFPS
                     new Vector3(0.006f, 0.012f, hgLen * 0.92f),
                     darkSteelMat, weaponLayer);
 
-                // Tactical PEQ laser box on right handguard
-                CreatePart("PEQLaserBody", PrimitiveType.Cube, root,
-                    new Vector3(0.028f, 0.022f, hgZ + hgLen * 0.25f),
-                    new Vector3(0.018f, 0.018f, 0.056f),
-                    darkSteelMat, weaponLayer);
-
                 // Skeletal collapsible buttstock: buffer tube + cheekpiece + rubber buttpad
                 float stockZ = -cfg.receiverLength * 0.5f - 0.11f;
                 CreatePart("BufferTube", PrimitiveType.Cylinder, root,
@@ -359,38 +364,77 @@ namespace TacticalFPS
                     accentMat, weaponLayer, Quaternion.Euler(16f, 0f, 0f));
             }
 
-            // Open-aperture optic with rounded shroud or iron posts
+            BuildOpticAndPeqAttachments(cfg, root, bodyMat, accentMat, darkSteelMat, reticleMatOverride, weaponLayer, includePeqBody: cfg.category != WeaponCategory.Sidearm);
+        }
+
+        private static void BuildOpticAndPeqAttachments(
+            WeaponConfig cfg,
+            Transform root,
+            Material bodyMat,
+            Material accentMat,
+            Material darkSteelMat,
+            Material reticleMatOverride,
+            int weaponLayer,
+            bool includePeqBody)
+        {
+            if (includePeqBody && cfg.category != WeaponCategory.Sidearm)
+            {
+                float hgZ = cfg.receiverLength * 0.45f + cfg.barrelLength * 0.30f;
+                float peqZ = hgZ + cfg.barrelLength * 0.175f;
+                CreatePart("PEQLaserBody", PrimitiveType.Cube, root,
+                    new Vector3(0.027f, 0.024f, peqZ),
+                    new Vector3(0.020f, 0.018f, 0.058f),
+                    darkSteelMat, weaponLayer);
+                CreatePart("PEQRailClamp", PrimitiveType.Cube, root,
+                    new Vector3(0.015f, 0.020f, peqZ),
+                    new Vector3(0.012f, 0.014f, 0.038f),
+                    accentMat, weaponLayer);
+            }
+
             if (cfg.opticType != OpticType.Iron)
             {
-                float opticLen = cfg.opticType == OpticType.Magnified2x ? 0.13f : 0.056f;
+                float opticLen = cfg.opticType == OpticType.Magnified2x ? 0.13f : 0.058f;
                 CreatePart("OpticBaseMount", PrimitiveType.Cube, root,
-                    cfg.sightLocalPos + new Vector3(0f, -0.017f, 0f),
-                    new Vector3(0.032f, 0.008f, opticLen),
+                    cfg.sightLocalPos + new Vector3(0f, -0.019f, 0f),
+                    new Vector3(0.032f, 0.010f, opticLen),
                     darkSteelMat, weaponLayer);
-                CreatePart("OpticPost_L", PrimitiveType.Cylinder, root,
-                    cfg.sightLocalPos + new Vector3(-0.0145f, 0f, 0f),
-                    new Vector3(0.005f, 0.013f, opticLen * 0.45f),
+                CreatePart("OpticSideL", PrimitiveType.Cube, root,
+                    cfg.sightLocalPos + new Vector3(-0.016f, -0.001f, 0f),
+                    new Vector3(0.0045f, 0.028f, opticLen * 0.72f),
                     bodyMat, weaponLayer);
-                CreatePart("OpticPost_R", PrimitiveType.Cylinder, root,
-                    cfg.sightLocalPos + new Vector3(0.0145f, 0f, 0f),
-                    new Vector3(0.005f, 0.013f, opticLen * 0.45f),
+                CreatePart("OpticSideR", PrimitiveType.Cube, root,
+                    cfg.sightLocalPos + new Vector3(0.016f, -0.001f, 0f),
+                    new Vector3(0.0045f, 0.028f, opticLen * 0.72f),
                     bodyMat, weaponLayer);
                 CreatePart("OpticHood_Top", PrimitiveType.Cube, root,
                     cfg.sightLocalPos + new Vector3(0f, 0.014f, 0f),
-                    new Vector3(0.032f, 0.004f, opticLen * 0.72f),
+                    new Vector3(0.036f, 0.0045f, opticLen * 0.74f),
                     bodyMat, weaponLayer);
 
                 Material reticleMat = reticleMatOverride != null
                     ? reticleMatOverride
-                    : CreateWeaponMaterial(new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f);
+                    : CreateWeaponMaterial(new Color(0.95f, 0.20f, 0.12f, 1f), 0f, 0.2f);
                 if (reticleMat != null && reticleMatOverride == null)
                 {
                     reticleMat.EnableKeyword("_EMISSION");
-                    reticleMat.SetColor("_EmissionColor", new Color(1.8f, 0.28f, 0.18f, 1f));
+                    reticleMat.SetColor("_EmissionColor", new Color(1.45f, 0.24f, 0.14f, 1f));
                 }
+                // Crisp open-window holographic reticle: center dot + subtle 4-way ticks inside the optic frame
                 CreatePart("OpticReticleDot", PrimitiveType.Sphere, root,
                     cfg.sightLocalPos,
-                    new Vector3(0.0024f, 0.0024f, 0.0024f),
+                    new Vector3(0.0016f, 0.0016f, 0.0016f),
+                    reticleMat, weaponLayer);
+                CreatePart("OpticTick_L", PrimitiveType.Cube, root,
+                    cfg.sightLocalPos + new Vector3(-0.0055f, 0f, 0f),
+                    new Vector3(0.0042f, 0.0006f, 0.0006f),
+                    reticleMat, weaponLayer);
+                CreatePart("OpticTick_R", PrimitiveType.Cube, root,
+                    cfg.sightLocalPos + new Vector3(0.0055f, 0f, 0f),
+                    new Vector3(0.0042f, 0.0006f, 0.0006f),
+                    reticleMat, weaponLayer);
+                CreatePart("OpticTick_B", PrimitiveType.Cube, root,
+                    cfg.sightLocalPos + new Vector3(0f, -0.0055f, 0f),
+                    new Vector3(0.0006f, 0.0042f, 0.0006f),
                     reticleMat, weaponLayer);
             }
             else

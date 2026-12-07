@@ -885,6 +885,57 @@ namespace GTA.Editor
             CreateDecorativePart("ExfilBollard_BL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.85f, 0.28f, -1.85f), new Vector3(0.18f, 0.28f, 0.18f), matBarrier, 0, localSpace: true);
             CreateDecorativePart("ExfilBollard_BR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.85f, 0.28f, -1.85f), new Vector3(0.18f, 0.28f, 0.18f), matBarrier, 0, localSpace: true);
             exfilGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.ExtractionZone, 3.0f, 0.1f);
+
+            BuildForestRangeTargets(matWood, matSteel, matBarrier);
+        }
+
+        private static void BuildForestRangeTargets(Material matWood, Material matSteel, Material matBarrier)
+        {
+            var rangeRoot = new GameObject("CQB_RangeTargets");
+            var offsets = new Vector3[]
+            {
+                new Vector3(-3.8f, 0f, 12.5f),
+                new Vector3(4.2f, 0f, 14.5f),
+                new Vector3(-7.2f, 0f, 20.5f),
+                new Vector3(1.5f, 0f, 25.0f),
+                new Vector3(-4.5f, 0f, 34.0f),
+                new Vector3(6.8f, 0f, 38.5f),
+            };
+
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                Vector3 pos = FindClearGroundPoint(_valleyCenter.x + offsets[i].x, _valleyCenter.z + offsets[i].z, 0f, 0.9f);
+                var targetGo = new GameObject($"RangeTarget_{i + 1}");
+                targetGo.transform.SetParent(rangeRoot.transform, false);
+                Vector3 faceDir = _valleyCenter - pos;
+                faceDir.y = 0f;
+                Quaternion rot = faceDir.sqrMagnitude > 0.01f
+                    ? Quaternion.LookRotation(faceDir.normalized, Vector3.up)
+                    : Quaternion.Euler(0f, 180f, 0f);
+                targetGo.transform.SetPositionAndRotation(pos, rot);
+
+                // Heavy weighted base & hinge stand (sunk -0.06m so ground never leaves gaps)
+                CreateDecorativePart("BaseStand", PrimitiveType.Cube, targetGo.transform, new Vector3(0f, 0.04f, 0f), new Vector3(0.72f, 0.14f, 0.46f), matBarrier, 0, localSpace: true);
+
+                var pivotGo = new GameObject("TargetPivot");
+                pivotGo.transform.SetParent(targetGo.transform, false);
+                pivotGo.transform.localPosition = new Vector3(0f, 0.12f, 0f);
+
+                CreateDecorativePart("PostSupport", PrimitiveType.Cube, pivotGo.transform, new Vector3(0f, 0.25f, 0f), new Vector3(0.08f, 0.50f, 0.06f), matSteel, 0, localSpace: true);
+
+                // Torso silhouette board with HitZone
+                var torsoGo = CreateDecorativePart("TorsoSilhouette", PrimitiveType.Cube, pivotGo.transform, new Vector3(0f, 0.92f, 0f), new Vector3(0.50f, 0.68f, 0.045f), matWood, 0, localSpace: true);
+                torsoGo.AddComponent<BoxCollider>();
+                torsoGo.AddComponent<HitZone>().Configure(HitZoneType.Torso, 1.0f);
+                CreateDecorativePart("TorsoBullseye", PrimitiveType.Cylinder, pivotGo.transform, new Vector3(0f, 0.96f, 0.024f), new Vector3(0.24f, 0.008f, 0.24f), matSteel, 0, Quaternion.Euler(90f, 0f, 0f), localSpace: true);
+
+                // Head plate with critical 2.0x HitZone (instant knockdown + crimson X hitmarker)
+                var headGo = CreateDecorativePart("HeadPlate", PrimitiveType.Cube, pivotGo.transform, new Vector3(0f, 1.40f, 0f), new Vector3(0.22f, 0.24f, 0.045f), matSteel, 0, localSpace: true);
+                headGo.AddComponent<BoxCollider>();
+                headGo.AddComponent<HitZone>().Configure(HitZoneType.Head, 2.0f);
+
+                targetGo.AddComponent<TacticalRangeTarget>().Configure(pivotGo.transform, 3.5f);
+            }
         }
 
         private static void BuildPlayer()

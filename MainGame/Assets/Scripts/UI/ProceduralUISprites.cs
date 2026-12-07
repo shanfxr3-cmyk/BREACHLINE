@@ -19,6 +19,7 @@ namespace TacticalFPS
         private static Sprite _doubleHaloRing;
         private static Sprite _joystickDial;
         private static Sprite _crosshairReticle;
+        private static Sprite _hitMarkerX;
         private static Sprite _cornerBracket;
 
         private static Sprite _iconBullet;
@@ -48,6 +49,7 @@ namespace TacticalFPS
         public static Sprite DoubleHaloRing => _doubleHaloRing != null ? _doubleHaloRing : (_doubleHaloRing = CreateRing("UI_DoubleHalo", 128, doubleRing: true));
         public static Sprite JoystickDial => _joystickDial != null ? _joystickDial : (_joystickDial = CreateJoystickDial("UI_JoyDial", 128));
         public static Sprite CrosshairReticle => _crosshairReticle != null ? _crosshairReticle : (_crosshairReticle = CreateReticle("UI_Reticle", 64));
+        public static Sprite HitMarkerX => _hitMarkerX != null ? _hitMarkerX : (_hitMarkerX = CreateHitMarkerX("UI_HitMarkerX", 64));
         public static Sprite CornerBracket => _cornerBracket != null ? _cornerBracket : (_cornerBracket = CreateCornerBracket("UI_CornerBracket", 64));
 
         public static Sprite IconBullet => _iconBullet != null ? _iconBullet : (_iconBullet = CreateBulletIcon());
@@ -141,6 +143,19 @@ namespace TacticalFPS
             return FinalizeSprite(name, size, size, a);
         }
 
+        private static Sprite CreateHitMarkerX(string name, int size)
+        {
+            var a = new float[size * size];
+            float c = (size - 1) * 0.5f;
+            const float inner = 7f;
+            const float outer = 20f;
+            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
+            return FinalizeSprite(name, size, size, a);
+        }
+
         private static Sprite CreateRing(string name, int size, bool doubleRing)
         {
             var a = new float[size * size];
@@ -159,6 +174,19 @@ namespace TacticalFPS
                     a[y * size + x] = Mathf.Max(r1, r2);
                 }
             }
+            return FinalizeSprite(name, size, size, a);
+        }
+
+        private static Sprite CreateHitMarkerX(string name, int size)
+        {
+            var a = new float[size * size];
+            float c = (size - 1) * 0.5f;
+            const float inner = 7f;
+            const float outer = 20f;
+            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
             return FinalizeSprite(name, size, size, a);
         }
 
@@ -185,6 +213,19 @@ namespace TacticalFPS
             return FinalizeSprite(name, size, size, a);
         }
 
+        private static Sprite CreateHitMarkerX(string name, int size)
+        {
+            var a = new float[size * size];
+            float c = (size - 1) * 0.5f;
+            const float inner = 7f;
+            const float outer = 20f;
+            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
+            return FinalizeSprite(name, size, size, a);
+        }
+
         private static Sprite CreateReticle(string name, int size)
         {
             var a = new float[size * size];
@@ -205,6 +246,19 @@ namespace TacticalFPS
             return FinalizeSprite(name, size, size, a);
         }
 
+        private static Sprite CreateHitMarkerX(string name, int size)
+        {
+            var a = new float[size * size];
+            float c = (size - 1) * 0.5f;
+            const float inner = 7f;
+            const float outer = 20f;
+            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
+            return FinalizeSprite(name, size, size, a);
+        }
+
         private static Sprite CreateCornerBracket(string name, int size)
         {
             var a = new float[size * size];
@@ -218,6 +272,19 @@ namespace TacticalFPS
                     a[y * size + x] = (topBar || leftBar) ? 0.75f : 0f;
                 }
             }
+            return FinalizeSprite(name, size, size, a);
+        }
+
+        private static Sprite CreateHitMarkerX(string name, int size)
+        {
+            var a = new float[size * size];
+            float c = (size - 1) * 0.5f;
+            const float inner = 7f;
+            const float outer = 20f;
+            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
+            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
             return FinalizeSprite(name, size, size, a);
         }
 

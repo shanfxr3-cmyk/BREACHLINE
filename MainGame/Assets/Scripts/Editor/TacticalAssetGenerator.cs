@@ -161,14 +161,14 @@ namespace GTA.Editor
                 cfg.kickbackPosZ = -0.032f;
                 cfg.kickPitchDeg = 4.2f;
                 cfg.supportsSuppressor = true;
-                cfg.startSuppressed = false;
+                cfg.startSuppressed = true;
                 cfg.opticType = OpticType.Reflex;
-                cfg.adsFov = 45f;
+                cfg.adsFov = 44f;
                 cfg.receiverLength = 0.40f;
                 cfg.barrelLength = 0.38f;
                 cfg.gripLocalPos = new Vector3(0f, -0.070f, -0.055f);
                 cfg.supportLocalPos = new Vector3(0f, -0.046f, 0.105f);
-                cfg.sightLocalPos = new Vector3(0f, 0.056f, 0.015f);
+                cfg.sightLocalPos = new Vector3(0f, 0.064f, 0.015f);
                 cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.46f);
                 cfg.primaryColor = new Color(0.16f, 0.16f, 0.15f, 1f);
                 cfg.accentColor = new Color(0.32f, 0.29f, 0.23f, 1f);
@@ -509,7 +509,7 @@ namespace GTA.Editor
         {
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponBase", Color.white, 0.28f, 0.32f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.45f);
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponDarkSteel", new Color(0.10f, 0.11f, 0.12f, 1f), 0.35f, 0.36f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.40f);
-            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponReticle", new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f, emission: new Color(1.8f, 0.28f, 0.18f, 1f));
+            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponReticle", new Color(0.95f, 0.20f, 0.12f, 1f), 0f, 0.2f, emission: new Color(1.45f, 0.24f, 0.14f, 1f));
 
             CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_SunBeam.mat", "GTA/SunBeam", new Color(1.0f, 0.88f, 0.62f, 0.14f), 2.4f, 2.8f, 2.6f, 0.14f);
             CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_ValleyMist.mat", "GTA/ValleyMist", new Color(0.56f, 0.63f, 0.60f, 0.16f), 1.35f, 2.8f, 2.2f, 0.08f);
@@ -1989,11 +1989,11 @@ namespace GTA.Editor
                 Material bodyMat = CreateOrUpdateLitMatInFolder(
                     "Assets/Resources/Materials",
                     $"Tac_WeaponBody_{cfg.weaponId}",
-                    cfg.primaryColor, 0.50f, 0.48f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
+                    cfg.primaryColor, 0.28f, 0.34f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
                 Material accentMat = CreateOrUpdateLitMatInFolder(
                     "Assets/Resources/Materials",
                     $"Tac_WeaponAccent_{cfg.weaponId}",
-                    cfg.accentColor, 0.72f, 0.58f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.30f);
+                    cfg.accentColor, 0.36f, 0.36f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.30f);
 
                 GameObject externalWeapon = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Resources/Models/External/Weapon_{cfg.weaponId}.prefab");
                 GameObject root = WeaponViewFactory.BuildBundledWeaponRoot(

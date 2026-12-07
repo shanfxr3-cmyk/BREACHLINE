@@ -63,6 +63,7 @@ namespace TacticalFPS
         public event Action OnToggleSuppressorPressed;
         public event Action OnInteractPressed;
         public event Action OnJumpPressed;
+        public event Action OnInspectPressed;
         public event Action<ActiveInputMode> OnInputModeChanged;
         public event Action OnHardwareTopologyChanged;
 
@@ -389,6 +390,7 @@ namespace TacticalFPS
                 if (kb.digit4Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(3); kbmEventThisFrame = true; }
                 if (kb.digit5Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(4); kbmEventThisFrame = true; }
                 if (kb.tKey.wasPressedThisFrame) { OnToggleSuppressorPressed?.Invoke(); kbmEventThisFrame = true; }
+                if (kb.vKey.wasPressedThisFrame || kb.iKey.wasPressedThisFrame) { OnInspectPressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.fKey.wasPressedThisFrame) { OnInteractPressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.spaceKey.wasPressedThisFrame) { OnJumpPressed?.Invoke(); kbmEventThisFrame = true; }
                 if ((!Application.isMobilePlatform && kb.escapeKey.wasPressedThisFrame) || kb.pKey.wasPressedThisFrame)
@@ -586,6 +588,7 @@ namespace TacticalFPS
         public void TriggerSuppressor() => OnToggleSuppressorPressed?.Invoke();
         public void TriggerInteract() => OnInteractPressed?.Invoke();
         public void TriggerJump() => OnJumpPressed?.Invoke();
+        public void TriggerInspect() => OnInspectPressed?.Invoke();
 
         public void SetFire(bool firing)
         {
