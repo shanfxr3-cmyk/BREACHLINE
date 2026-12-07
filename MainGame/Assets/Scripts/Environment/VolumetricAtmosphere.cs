@@ -26,6 +26,10 @@ namespace TacticalFPS
         private GameObject _mistRoot;
         private Material _sunBeamMat;
         private Material _mistMat;
+        private Material _dustMat;
+        private bool _ownsBeamMat;
+        private bool _ownsMistMat;
+        private bool _ownsDustMat;
         private Mesh _beamMesh;
         private Mesh _mistQuadMesh;
         private float _nextFollowTime;
@@ -73,8 +77,9 @@ namespace TacticalFPS
             if (_instance == this) _instance = null;
             if (QualityTierController.Instance != null)
                 QualityTierController.Instance.OnTierChanged -= ApplyTierTuning;
-            if (_sunBeamMat != null) Destroy(_sunBeamMat);
-            if (_mistMat != null) Destroy(_mistMat);
+            if (_ownsBeamMat && _sunBeamMat != null) Destroy(_sunBeamMat);
+            if (_ownsMistMat && _mistMat != null) Destroy(_mistMat);
+            if (_ownsDustMat && _dustMat != null) Destroy(_dustMat);
             if (_beamMesh != null) Destroy(_beamMesh);
             if (_mistQuadMesh != null) Destroy(_mistQuadMesh);
         }
@@ -93,19 +98,19 @@ namespace TacticalFPS
             if (_cam == null) _cam = Camera.main;
             if (_cam != null)
             {
-                float undergrowthDist = tier == GraphicsTier.Low ? 42f : (tier == GraphicsTier.Medium ? 60f : 82f);
+                float undergrowthDist = tier == GraphicsTier.Low ? 32f : (tier == GraphicsTier.Medium ? 52f : 76f);
                 for (int i = 0; i < 32; i++) _layerCulls[i] = 0f;
                 _layerCulls[UndergrowthLayer] = undergrowthDist;
                 _cam.layerCullDistances = _layerCulls;
                 _cam.layerCullSpherical = true;
-                _cam.farClipPlane = tier == GraphicsTier.Low ? 250f : (tier == GraphicsTier.Medium ? 300f : 360f);
+                _cam.farClipPlane = tier == GraphicsTier.Low ? 200f : (tier == GraphicsTier.Medium ? 275f : 350f);
             }
 
             Terrain terr = Terrain.activeTerrain;
             if (terr != null)
             {
-                terr.heightmapPixelError = tier == GraphicsTier.Low ? 16f : (tier == GraphicsTier.Medium ? 10f : 5f);
-                terr.basemapDistance = tier == GraphicsTier.Low ? 78f : (tier == GraphicsTier.Medium ? 125f : 200f);
+                terr.heightmapPixelError = tier == GraphicsTier.Low ? 18f : (tier == GraphicsTier.Medium ? 11f : 5f);
+                terr.basemapDistance = tier == GraphicsTier.Low ? 42f : (tier == GraphicsTier.Medium ? 95f : 185f);
             }
 
             // Volumetric beams & mist stay enabled on ALL tiers including Low!
@@ -113,118 +118,130 @@ namespace TacticalFPS
             if (_mistRoot != null) _mistRoot.SetActive(true);
         }
 
+        private static bool IsMaterialValid(Material mat)
+        {
+            return mat != null && mat.shader != null && mat.shader.isSupported &&
+                   mat.shader.name != "Hidden/InternalErrorShader";
+        }
+
         private void BuildVolumetricVisuals()
         {
-            Shader beamShader = Shader.Find("GTA/VolumetricBeam");
-            if (beamShader == null) return;
+            _sunBeamMat = Resources.Load<Material>("Materials/GTA_SunBeam");
+            if (!IsMaterialValid(_sunBeamMat))
+            {
+                Shader s = Shader.Find("GTA/SunBeam");
+                if (s != null && s.isSupported && s.name != "Hidden/InternalErrorShader")
+                {
+                    _sunBeamMat = new Material(s) { enableInstancing = true };
+                    _sunBeamMat.SetColor("_BaseColor", new Color(1.0f, 0.90f, 0.66f, 0.13f));
+                    _ownsBeamMat = true;
+                }
+                else
+                {
+                    _sunBeamMat = null;
+                }
+            }
 
-            _sunBeamMat = new Material(beamShader) { enableInstancing = true };
-            _sunBeamMat.SetColor("_BaseColor", new Color(1.0f, 0.90f, 0.66f, 0.115f));
-            _sunBeamMat.SetFloat("_FresnelPower", 2.4f);
-            _sunBeamMat.SetFloat("_NearFade", 2.6f);
-            _sunBeamMat.SetFloat("_NoiseScale", 2.6f);
-            _sunBeamMat.SetFloat("_ScrollSpeed", 0.14f);
-            _sunBeamMat.SetFloat("_IsMist", 0f);
-            _sunBeamMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            _sunBeamMat.SetFloat("_DstBlend", (float)BlendMode.One);
-
-            _mistMat = new Material(beamShader) { enableInstancing = true };
-            _mistMat.SetColor("_BaseColor", new Color(0.72f, 0.80f, 0.78f, 0.16f));
-            _mistMat.SetFloat("_FresnelPower", 1.35f);
-            _mistMat.SetFloat("_NearFade", 2.8f);
-            _mistMat.SetFloat("_NoiseScale", 2.2f);
-            _mistMat.SetFloat("_ScrollSpeed", 0.08f);
-            _mistMat.SetFloat("_IsMist", 1f);
-            _mistMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            _mistMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-
-            _beamMesh = CreateTaperedBeamMesh(segments: 10);
-            _mistQuadMesh = CreateQuadMesh();
+            _mistMat = Resources.Load<Material>("Materials/GTA_ValleyMist");
+            if (!IsMaterialValid(_mistMat))
+            {
+                Shader s = Shader.Find("GTA/ValleyMist");
+                if (s != null && s.isSupported && s.name != "Hidden/InternalErrorShader")
+                {
+                    _mistMat = new Material(s) { enableInstancing = true };
+                    _mistMat.SetColor("_BaseColor", new Color(0.72f, 0.80f, 0.78f, 0.16f));
+                    _ownsMistMat = true;
+                }
+                else
+                {
+                    _mistMat = null;
+                }
+            }
 
             Vector3 sunDir = RenderSettings.sun != null
                 ? RenderSettings.sun.transform.forward
-                : Quaternion.Euler(34f, -38f, 0f) * Vector3.forward;
-
-            // Align beam local -Y along sunray direction so rays stream downward through pine canopy
-            Quaternion beamRot = Quaternion.FromToRotation(Vector3.down, sunDir.normalized);
-
-            _beamsRoot = new GameObject("VolumetricSunBeams");
-            _beamsRoot.transform.SetParent(transform, false);
-
-            var rayOffsets = new[]
-            {
-                new Vector4(-14f, 0f, 10f, 1.0f),
-                new Vector4(4f, 0f, 8f, 1.25f),
-                new Vector4(-8f, 0f, 22f, 1.15f),
-                new Vector4(11f, 0f, 20f, 0.95f),
-                new Vector4(-22f, 0f, 28f, 1.10f),
-                new Vector4(0f, 0f, 34f, 1.35f),
-                new Vector4(16f, 0f, 36f, 1.05f),
-                new Vector4(-12f, 0f, 44f, 1.20f),
-                new Vector4(7f, 0f, 49f, 1.30f),
-                new Vector4(-26f, 0f, 14f, 1.00f),
-                new Vector4(21f, 0f, 28f, 1.10f),
-                new Vector4(2f, 0f, -4f, 0.95f)
-            };
-
+                : Quaternion.Euler(30f, -34f, 0f) * Vector3.forward;
             Terrain terrain = Terrain.activeTerrain;
             float baseGroundY = valleyCenter.y;
 
-            for (int i = 0; i < rayOffsets.Length; i++)
+            if (IsMaterialValid(_sunBeamMat))
             {
-                Vector4 o = rayOffsets[i];
-                float wx = valleyCenter.x + o.x;
-                float wz = valleyCenter.z + o.z;
-                float gy = terrain != null ? terrain.SampleHeight(new Vector3(wx, 0f, wz)) + terrain.transform.position.y : baseGroundY;
+                _beamMesh = CreateTaperedBeamMesh(segments: 8);
+                Quaternion beamRot = Quaternion.FromToRotation(Vector3.down, sunDir.normalized);
 
-                var beamGo = new GameObject($"SunBeam_{i}");
-                beamGo.transform.SetParent(_beamsRoot.transform, false);
-                beamGo.transform.rotation = beamRot;
-                beamGo.transform.position = new Vector3(wx, gy + 1.5f, wz) - sunDir.normalized * 13f;
-                float radius = 3.2f * o.w;
-                beamGo.transform.localScale = new Vector3(radius, 28f, radius);
+                _beamsRoot = new GameObject("VolumetricSunBeams");
+                _beamsRoot.transform.SetParent(transform, false);
 
-                beamGo.AddComponent<MeshFilter>().sharedMesh = _beamMesh;
-                var mr = beamGo.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = _sunBeamMat;
-                mr.shadowCastingMode = ShadowCastingMode.Off;
-                mr.receiveShadows = false;
+                var rayOffsets = new[]
+                {
+                    new Vector4(-12f, 0f, 9f, 1.0f),
+                    new Vector4(5f, 0f, 10f, 1.25f),
+                    new Vector4(-8f, 0f, 22f, 1.15f),
+                    new Vector4(11f, 0f, 22f, 1.00f),
+                    new Vector4(-18f, 0f, 32f, 1.15f),
+                    new Vector4(1f, 0f, 35f, 1.35f),
+                    new Vector4(-10f, 0f, 45f, 1.20f),
+                    new Vector4(8f, 0f, 49f, 1.25f)
+                };
+
+                for (int i = 0; i < rayOffsets.Length; i++)
+                {
+                    Vector4 o = rayOffsets[i];
+                    float wx = valleyCenter.x + o.x;
+                    float wz = valleyCenter.z + o.z;
+                    float gy = terrain != null ? terrain.SampleHeight(new Vector3(wx, 0f, wz)) + terrain.transform.position.y : baseGroundY;
+
+                    var beamGo = new GameObject($"SunBeam_{i}");
+                    beamGo.transform.SetParent(_beamsRoot.transform, false);
+                    beamGo.transform.rotation = beamRot;
+                    beamGo.transform.position = new Vector3(wx, gy + 1.5f, wz) - sunDir.normalized * 13f;
+                    float radius = 2.8f * o.w;
+                    beamGo.transform.localScale = new Vector3(radius, 26f, radius);
+
+                    beamGo.AddComponent<MeshFilter>().sharedMesh = _beamMesh;
+                    var mr = beamGo.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = _sunBeamMat;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                }
             }
 
-            _mistRoot = new GameObject("ValleyMistSheets");
-            _mistRoot.transform.SetParent(transform, false);
-
-            var mistOffsets = new[]
+            if (IsMaterialValid(_mistMat))
             {
-                new Vector3(-6f, 0.8f, 12f),
-                new Vector3(8f, 0.9f, 18f),
-                new Vector3(-16f, 1.1f, 26f),
-                new Vector3(2f, 0.8f, 29f),
-                new Vector3(14f, 1.0f, 38f),
-                new Vector3(-9f, 0.9f, 42f),
-                new Vector3(6f, 1.0f, 52f),
-                new Vector3(-20f, 1.2f, 16f)
-            };
+                _mistQuadMesh = CreateQuadMesh();
+                _mistRoot = new GameObject("ValleyMistSheets");
+                _mistRoot.transform.SetParent(transform, false);
 
-            for (int i = 0; i < mistOffsets.Length; i++)
-            {
-                Vector3 o = mistOffsets[i];
-                float wx = valleyCenter.x + o.x;
-                float wz = valleyCenter.z + o.z;
-                float gy = terrain != null ? terrain.SampleHeight(new Vector3(wx, 0f, wz)) + terrain.transform.position.y : baseGroundY;
+                var mistOffsets = new[]
+                {
+                    new Vector3(-5f, 0.8f, 12f),
+                    new Vector3(8f, 0.9f, 19f),
+                    new Vector3(-14f, 1.1f, 28f),
+                    new Vector3(3f, 0.8f, 32f),
+                    new Vector3(-8f, 0.9f, 43f),
+                    new Vector3(7f, 1.0f, 51f)
+                };
 
-                var mistGo = new GameObject($"MistLayer_{i}");
-                mistGo.transform.SetParent(_mistRoot.transform, false);
-                mistGo.transform.position = new Vector3(wx, gy + o.y, wz);
-                mistGo.transform.rotation = Quaternion.Euler(90f + RandomPitch(i), i * 37f, 0f);
-                float sz = 16f + (i % 3) * 4f;
-                mistGo.transform.localScale = new Vector3(sz, sz, 1f);
+                for (int i = 0; i < mistOffsets.Length; i++)
+                {
+                    Vector3 o = mistOffsets[i];
+                    float wx = valleyCenter.x + o.x;
+                    float wz = valleyCenter.z + o.z;
+                    float gy = terrain != null ? terrain.SampleHeight(new Vector3(wx, 0f, wz)) + terrain.transform.position.y : baseGroundY;
 
-                mistGo.AddComponent<MeshFilter>().sharedMesh = _mistQuadMesh;
-                var mr = mistGo.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = _mistMat;
-                mr.shadowCastingMode = ShadowCastingMode.Off;
-                mr.receiveShadows = false;
+                    var mistGo = new GameObject($"MistLayer_{i}");
+                    mistGo.transform.SetParent(_mistRoot.transform, false);
+                    mistGo.transform.position = new Vector3(wx, gy + o.y, wz);
+                    mistGo.transform.rotation = Quaternion.Euler(90f + RandomPitch(i), i * 37f, 0f);
+                    float sz = 14f + (i % 3) * 3.5f;
+                    mistGo.transform.localScale = new Vector3(sz, sz, 1f);
+
+                    mistGo.AddComponent<MeshFilter>().sharedMesh = _mistQuadMesh;
+                    var mr = mistGo.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = _mistMat;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                }
             }
 
             BuildFloatingDustParticles();
@@ -248,10 +265,10 @@ namespace TacticalFPS
             main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.065f);
             main.startColor = new ParticleSystem.MinMaxGradient(new Color(1.0f, 0.94f, 0.78f, 0.38f));
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 38;
+            main.maxParticles = 28;
 
             var emission = ps.emission;
-            emission.rateOverTime = 7f;
+            emission.rateOverTime = 5.5f;
 
             var shape = ps.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
@@ -270,31 +287,28 @@ namespace TacticalFPS
             {
                 psr.shadowCastingMode = ShadowCastingMode.Off;
                 psr.receiveShadows = false;
-                Material spark = Resources.Load<Material>("Materials/Tac_DustParticle");
-                if (spark == null)
+                _dustMat = Resources.Load<Material>("Materials/Tac_DustParticle");
+                if (!IsMaterialValid(_dustMat))
                 {
-                    Shader pShader = Shader.Find("GTA/VolumetricBeam")
+                    Shader pShader = Shader.Find("GTA/ValleyMist")
                         ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                        ?? Shader.Find("Particles/Standard Unlit");
-                    if (pShader != null)
+                        ?? Shader.Find("Universal Render Pipeline/Unlit");
+                    if (pShader != null && pShader.isSupported && pShader.name != "Hidden/InternalErrorShader")
                     {
-                        spark = new Material(pShader) { enableInstancing = true };
-                        spark.SetColor("_BaseColor", new Color(1.0f, 0.94f, 0.78f, 0.42f));
-                        if (spark.HasProperty("_IsMist"))
-                        {
-                            spark.SetFloat("_IsMist", 1f);
-                            spark.SetFloat("_FresnelPower", 1.0f);
-                            spark.SetFloat("_NearFade", 1.2f);
-                            spark.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                            spark.SetFloat("_DstBlend", (float)BlendMode.One);
-                        }
-                        else
-                        {
-                            spark.SetFloat("_Surface", 1f);
-                        }
+                        _dustMat = new Material(pShader);
+                        _dustMat.SetColor("_BaseColor", new Color(1.0f, 0.94f, 0.78f, 0.42f));
+                        if (_dustMat.HasProperty("_Surface")) _dustMat.SetFloat("_Surface", 1f);
+                        _ownsDustMat = true;
+                    }
+                    else
+                    {
+                        _dustMat = null;
                     }
                 }
-                if (spark != null) psr.sharedMaterial = spark;
+                if (IsMaterialValid(_dustMat))
+                    psr.sharedMaterial = _dustMat;
+                else
+                    psr.enabled = false;
             }
         }
 

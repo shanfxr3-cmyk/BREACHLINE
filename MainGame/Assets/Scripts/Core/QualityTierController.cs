@@ -163,7 +163,7 @@ namespace GTA.Mobile
                     camData.renderPostProcessing = true;
                     camData.antialiasing = tier == GraphicsTier.High
                         ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
-                        : AntialiasingMode.FastApproximateAntialiasing;
+                        : (tier == GraphicsTier.Medium ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None);
                     camData.antialiasingQuality = tier == GraphicsTier.High
                         ? AntialiasingQuality.Medium
                         : AntialiasingQuality.Low;

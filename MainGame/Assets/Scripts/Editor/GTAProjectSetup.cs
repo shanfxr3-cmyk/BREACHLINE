@@ -80,20 +80,20 @@ namespace GTA.Editor
             var mediumAsset = EnsureOrLoadURPAsset(MediumUrpPath, rendererData);
             var lowAsset = EnsureOrLoadURPAsset(LowUrpPath, rendererData);
 
-            // LOW tier: Galaxy A71 4G 30 FPS with PC-grade HDR, FSR upscaling, Bloom, Soft Shadows & Per-Pixel lighting
+            // LOW tier: Galaxy A71 4G 30 FPS with PC-grade HDR, FSR 1.0 upscaling, Bloom, Soft Shadows & Per-Pixel lighting
             ConfigureURPAsset(
                 lowAsset,
                 rendererData,
-                renderScale: 0.72f,
+                renderScale: 0.58f,
                 upscaling: UpscalingFilterSelection.FSR,
                 supportsHdr: true,
                 msaaSamples: 1,
                 shadowCascades: 1,
-                mainShadowRes: 1024,
-                shadowDistance: 34f,
+                mainShadowRes: 512,
+                shadowDistance: 26f,
                 softShadows: true,
                 additionalLightMode: LightRenderingMode.PerPixel,
-                maxAdditionalLights: 4,
+                maxAdditionalLights: 2,
                 additionalLightShadows: false,
                 requireDepth: false,
                 requireOpaque: false);
@@ -247,10 +247,10 @@ namespace GTA.Editor
                     var shadowModes = new[] { (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All };
                     var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High, (int)UnityEngine.ShadowResolution.High };
                     var shadowCascades = new[] { 1, 2, 2 };
-                    var shadowDistances = new[] { 34f, 58f, 90f };
+                    var shadowDistances = new[] { 26f, 58f, 90f };
                     var texLimits = new[] { 0, 0, 0 };
                     var aaSamples = new[] { 0, 2, 4 };
-                    var lodBiases = new[] { 0.72f, 1.0f, 1.45f };
+                    var lodBiases = new[] { 0.56f, 0.95f, 1.45f };
 
                     for (int i = 0; i < Mathf.Min(3, levels.arraySize); i++)
                     {

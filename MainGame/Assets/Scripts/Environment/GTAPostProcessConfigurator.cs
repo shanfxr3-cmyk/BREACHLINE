@@ -67,7 +67,7 @@ namespace GTA.Mobile
         {
             bool enableBloom = true;
             bool highBloom = _activeTier != GraphicsTier.Low;
-            bool enableCaAndGrain = true;
+            bool enableCaAndGrain = _activeTier != GraphicsTier.Low;
             bool enableVignette = true;
 
             var volume = GetComponent<Volume>();

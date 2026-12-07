@@ -221,18 +221,19 @@ namespace TacticalFPS
             if (_lens == null || _vignette == null || _grain == null || _colorAdj == null) return;
 
             bool active = intensity > 0.02f;
+            bool isMedOrHigh = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low;
 
             _lens.active = active;
-            _lens.intensity.Override(-0.24f * intensity);
-            _lens.scale.Override(Mathf.Lerp(1f, 0.94f, intensity));
+            _lens.intensity.Override(-0.10f * intensity);
+            _lens.scale.Override(Mathf.Lerp(1f, 1.045f, intensity));
 
             _vignette.active = active;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));
-            _vignette.intensity.Override(0.26f * intensity);
+            _vignette.intensity.Override(0.24f * intensity);
             _vignette.smoothness.Override(0.45f);
             _vignette.rounded.Override(true);
 
-            _grain.active = active;
+            _grain.active = isMedOrHigh && active;
             _grain.type.Override(FilmGrainLookup.Medium3);
             _grain.intensity.Override(0.24f * intensity);
             _grain.response.Override(0.8f);

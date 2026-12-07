@@ -510,6 +510,33 @@ namespace GTA.Editor
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponBase", Color.white, 0.55f, 0.48f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.40f);
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponDarkSteel", new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponReticle", new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f, emission: new Color(1.8f, 0.28f, 0.18f, 1f));
+
+            CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_SunBeam.mat", "GTA/SunBeam", new Color(1.0f, 0.90f, 0.66f, 0.13f), 2.4f, 2.8f, 2.6f, 0.14f);
+            CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_ValleyMist.mat", "GTA/ValleyMist", new Color(0.72f, 0.80f, 0.78f, 0.15f), 1.35f, 2.8f, 2.2f, 0.08f);
+            CreateOrUpdateCustomMat("Assets/Resources/Materials/Tac_DustParticle.mat", "GTA/ValleyMist", new Color(1.0f, 0.94f, 0.78f, 0.42f), 1.0f, 1.2f, 1.5f, 0.05f);
+        }
+
+        private static void CreateOrUpdateCustomMat(string path, string shaderName, Color baseCol, float fresnel, float nearFade, float noiseScale, float scroll)
+        {
+            Shader s = Shader.Find(shaderName);
+            if (s == null) return;
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(s);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != s)
+            {
+                mat.shader = s;
+            }
+            mat.SetColor("_BaseColor", baseCol);
+            mat.SetFloat("_FresnelPower", fresnel);
+            mat.SetFloat("_NearFade", nearFade);
+            mat.SetFloat("_NoiseScale", noiseScale);
+            mat.SetFloat("_ScrollSpeed", scroll);
+            mat.enableInstancing = false;
+            EditorUtility.SetDirty(mat);
         }
 
         private static Material CreateOrUpdateLitMatInFolder(
@@ -929,6 +956,7 @@ namespace GTA.Editor
         private static void UpgradeExternalPackMaterialsToURP(Shader urpLit)
         {
             if (!Directory.Exists("Assets/ExternalPacks")) return;
+            Shader urpSimpleLit = Shader.Find("Universal Render Pipeline/Simple Lit") ?? urpLit;
             Shader urpParticles = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
             string[] matGuids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/ExternalPacks" });
             int upgraded = 0;
@@ -944,7 +972,9 @@ namespace GTA.Editor
                 bool isParticle = lower.Contains("unity_particlepack") && urpParticles != null;
                 bool isNaturePack = lower.Contains("bookofthedead") || lower.Contains("flooded_grounds");
                 bool isFoliage = isNaturePack && IsBotdFoliageMaterial(lower, matLower);
+                Shader targetShader = isParticle ? urpParticles : (isFoliage ? urpSimpleLit : urpLit);
                 bool alreadyUrp = mat.shader != null && mat.shader.name.StartsWith("Universal Render Pipeline");
+                bool needsShaderSwap = mat.shader != targetShader;
 
                 Texture texAlbedo = alreadyUrp && mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : null;
                 Texture texNormal = alreadyUrp && mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
@@ -1006,7 +1036,11 @@ namespace GTA.Editor
                         }
                     }
 
-                    mat.shader = isParticle ? urpParticles : urpLit;
+                    mat.shader = targetShader;
+                }
+                else if (needsShaderSwap)
+                {
+                    mat.shader = targetShader;
                 }
 
                 // Reject PC-only DX11 .srgb.dds.asset blobs so FindFolderTextureFallback always binds real RGBA PNGs
@@ -1033,11 +1067,16 @@ namespace GTA.Editor
                     Color safeNatureCol = texAlbedo == null && isFoliage ? new Color(0.24f, 0.34f, 0.19f, 1f) : Color.white;
                     mat.SetColor("_BaseColor", isNaturePack ? safeNatureCol : (texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol));
 
-                    if (texNormal != null)
+                    if (!isFoliage && texNormal != null)
                     {
                         mat.EnableKeyword("_NORMALMAP");
                         mat.SetTexture("_BumpMap", texNormal);
                         mat.SetFloat("_BumpScale", isNaturePack ? 0.50f : 0.85f);
+                    }
+                    else if (isFoliage)
+                    {
+                        mat.DisableKeyword("_NORMALMAP");
+                        mat.SetTexture("_BumpMap", null);
                     }
                     if (!isNaturePack && texMetallic != null)
                     {

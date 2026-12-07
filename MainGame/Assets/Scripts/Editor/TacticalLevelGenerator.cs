@@ -87,8 +87,8 @@ namespace GTA.Editor
             // Book Of The Dead atmospheric golden-forest haze + distant horizon depth
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.49f, 0.55f, 0.51f, 1f);
-            RenderSettings.fogDensity = 0.0115f;
+            RenderSettings.fogColor = new Color(0.50f, 0.56f, 0.52f, 1f);
+            RenderSettings.fogDensity = 0.0145f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
@@ -281,7 +281,7 @@ namespace GTA.Editor
                         targetParent = outerBackdropGo.transform;
                 }
 
-                bool castShadows = !isUndergrowth && dist2D < 34f;
+                bool castShadows = !isUndergrowth && dist2D < 25f;
                 int propLayer = isUndergrowth ? VolumetricAtmosphere.UndergrowthLayer : envLayer;
                 SurfaceMaterial surf = (low.Contains("cliff") || low.Contains("rock")) ? SurfaceMaterial.Concrete : SurfaceMaterial.Wood;
 
@@ -432,6 +432,7 @@ namespace GTA.Editor
                     {
                         var clone = Object.Instantiate(orig);
                         clone.maskMapTexture = null;
+                        if (i >= 2) clone.normalMapTexture = null;
                         clone.smoothness = 0f;
                         clone.metallic = 0f;
                         clone.specular = Color.black;
@@ -635,7 +636,7 @@ namespace GTA.Editor
             rp.mode = ReflectionProbeMode.Realtime;
             rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
             rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
-            rp.resolution = 128;
+            rp.resolution = 64;
             rp.size = new Vector3(180f, 80f, 180f);
             rp.intensity = 0.85f;
             rp.cullingMask = ~LayerMask.GetMask("Player", "Weapon", "UI");
