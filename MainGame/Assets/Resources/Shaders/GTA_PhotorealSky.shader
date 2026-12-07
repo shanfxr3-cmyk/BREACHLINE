@@ -2,13 +2,13 @@ Shader "GTA/PhotorealSky"
 {
     Properties
     {
-        _ZenithColor ("Zenith Sky Color", Color) = (0.20, 0.29, 0.38, 1.0)
-        _HorizonColor ("Horizon Mist Color", Color) = (0.50, 0.56, 0.52, 1.0)
-        _GroundColor ("Ground Bounce Color", Color) = (0.14, 0.16, 0.13, 1.0)
-        _SunColor ("Sun Core & Halo Color", Color) = (1.65, 1.38, 0.98, 1.0)
-        _CloudColor ("Overcast Cloud Color", Color) = (0.58, 0.62, 0.60, 1.0)
-        _CloudCoverage ("Cloud Coverage", Range(0.0, 1.0)) = 0.52
-        _Exposure ("Sky Exposure", Range(0.2, 3.0)) = 1.18
+        _ZenithColor ("Zenith Sky Color", Color) = (0.18, 0.27, 0.36, 1.0)
+        _HorizonColor ("Horizon Mist Color", Color) = (0.43, 0.49, 0.46, 1.0)
+        _GroundColor ("Ground Bounce Color", Color) = (0.12, 0.14, 0.11, 1.0)
+        _SunColor ("Sun Core & Halo Color", Color) = (1.35, 1.12, 0.82, 1.0)
+        _CloudColor ("Overcast Cloud Color", Color) = (0.50, 0.54, 0.52, 1.0)
+        _CloudCoverage ("Cloud Coverage", Range(0.0, 1.0)) = 0.55
+        _Exposure ("Sky Exposure", Range(0.2, 2.5)) = 1.05
     }
 
     SubShader
@@ -45,39 +45,39 @@ Shader "GTA/PhotorealSky"
             };
 
             CBUFFER_START(UnityPerMaterial)
-                half4 _ZenithColor;
-                half4 _HorizonColor;
-                half4 _GroundColor;
-                half4 _SunColor;
-                half4 _CloudColor;
-                half _CloudCoverage;
-                half _Exposure;
+                float4 _ZenithColor;
+                float4 _HorizonColor;
+                float4 _GroundColor;
+                float4 _SunColor;
+                float4 _CloudColor;
+                float _CloudCoverage;
+                float _Exposure;
             CBUFFER_END
 
-            half Hash21(half2 p)
+            float Hash21(float2 p)
             {
-                p = frac(p * half2(127.1h, 311.7h));
-                p += dot(p, p + 34.5h);
+                p = frac(p * float2(127.1, 311.7));
+                p += dot(p, p + 34.5);
                 return frac(p.x * p.y);
             }
 
-            half ValueNoise(half2 p)
+            float ValueNoise(float2 p)
             {
-                half2 i = floor(p);
-                half2 f = frac(p);
-                f = f * f * (3.0h - 2.0h * f);
-                half a = Hash21(i);
-                half b = Hash21(i + half2(1.0h, 0.0h));
-                half c = Hash21(i + half2(0.0h, 1.0h));
-                half d = Hash21(i + half2(1.0h, 1.0h));
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float a = Hash21(i);
+                float b = Hash21(i + float2(1.0, 0.0));
+                float c = Hash21(i + float2(0.0, 1.0));
+                float d = Hash21(i + float2(1.0, 1.0));
                 return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
             }
 
-            half CloudFbm(half2 uv)
+            float CloudFbm(float2 uv)
             {
-                half v = ValueNoise(uv) * 0.55h;
-                v += ValueNoise(uv * 2.15h + half2(1.7h, -2.3h)) * 0.30h;
-                v += ValueNoise(uv * 4.40h + half2(-3.1h, 1.2h)) * 0.15h;
+                float v = ValueNoise(uv) * 0.55;
+                v += ValueNoise(uv * 2.15 + float2(1.7, -2.3)) * 0.30;
+                v += ValueNoise(uv * 4.40 + float2(-3.1, 1.2)) * 0.15;
                 return v;
             }
 
@@ -91,40 +91,44 @@ Shader "GTA/PhotorealSky"
 
             half4 frag(Varyings input) : SV_Target
             {
-                half3 dir = normalize((half3)input.dirWS);
-                half up = dir.y;
+                float dirLenSq = dot(input.dirWS, input.dirWS);
+                float3 dir = dirLenSq > 0.0001 ? normalize(input.dirWS) : float3(0.0, 1.0, 0.0);
+                float up = dir.y;
 
                 // Rayleigh + horizon mist band
-                half upperLerp = pow(saturate(up), 0.55h);
-                half3 sky = lerp(_HorizonColor.rgb, _ZenithColor.rgb, upperLerp);
-                half lowerMask = saturate(-up * 4.0h);
+                float upperLerp = pow(saturate(up), 0.55);
+                float3 sky = lerp(_HorizonColor.rgb, _ZenithColor.rgb, upperLerp);
+                float lowerMask = saturate(-up * 4.0);
                 sky = lerp(sky, _GroundColor.rgb, lowerMask);
 
-                // Mie forward scattering halo + crisp HDR solar core
-                half3 sunDir = normalize((half3)_MainLightPosition.xyz);
-                half sunDot = max(dot(dir, sunDir), 0.001h);
-                half mieWide = pow(sunDot, 5.0h) * 0.32h;
-                half mieTight = pow(sunDot, 48.0h) * 0.85h;
-                half sunDisc = smoothstep(0.9990h, 0.9997h, sunDot) * 4.0h;
-                sky += _SunColor.rgb * (mieWide + mieTight + sunDisc) * saturate(up * 3.0h + 0.35h);
+                // Safe main light direction (never normalize zero vector -> zero NaNs on probe capture)
+                float3 rawSun = _MainLightPosition.xyz;
+                float3 sunDir = dot(rawSun, rawSun) > 0.0001 ? normalize(rawSun) : normalize(float3(0.45, 0.45, 0.76));
+                float sunDot = saturate(dot(dir, sunDir));
+                float mieWide = pow(max(sunDot, 0.001), 5.0) * 0.28;
+                float mieTight = pow(max(sunDot, 0.001), 32.0) * 0.65;
+                float sunDisc = smoothstep(0.9990, 0.9997, sunDot) * 1.6;
+                sky += _SunColor.rgb * (mieWide + mieTight + sunDisc) * saturate(up * 3.0 + 0.35);
 
                 // Drifting procedural forest sky clouds above horizon
-                if (up > 0.015h)
+                if (up > 0.02)
                 {
-                    half2 cloudUv = dir.xz / (up + 0.16h) * 0.95h;
-                    cloudUv += half2((half)_Time.y * 0.008h, (half)_Time.y * 0.004h);
-                    half n = CloudFbm(cloudUv);
-                    half threshold = 1.0h - _CloudCoverage * 0.62h;
-                    half cloudMask = smoothstep(threshold - 0.18h, threshold + 0.22h, n) * saturate(up * 4.0h);
-                    half3 litCloud = lerp(_CloudColor.rgb, _SunColor.rgb * 0.85h, pow(sunDot, 6.0h) * 0.65h);
-                    sky = lerp(sky, litCloud, cloudMask * 0.68h);
+                    float2 cloudUv = dir.xz / (up + 0.18) * 0.92;
+                    cloudUv += float2(_Time.y * 0.006, _Time.y * 0.003);
+                    float n = CloudFbm(cloudUv);
+                    float threshold = 1.0 - _CloudCoverage * 0.60;
+                    float cloudMask = smoothstep(threshold - 0.18, threshold + 0.22, n) * saturate(up * 4.0);
+                    float3 litCloud = lerp(_CloudColor.rgb, _SunColor.rgb * 0.78, pow(max(sunDot, 0.001), 6.0) * 0.55);
+                    sky = lerp(sky, litCloud, cloudMask * 0.68);
                 }
 
                 // Exact horizon mist blend so far mountains dissolve seamlessly into fog
-                half horizonBand = exp(-abs(up) * 14.0h);
-                sky = lerp(sky, _HorizonColor.rgb, horizonBand * 0.72h);
+                float horizonBand = exp(-abs(up) * 13.0);
+                sky = lerp(sky, _HorizonColor.rgb, horizonBand * 0.78);
 
-                return half4(sky * _Exposure, 1.0h);
+                // Strict upper clamp prevents FP16 Inf/NaN fireflies in HDR Bloom & ReflectionProbes
+                sky = clamp(sky * _Exposure, float3(0.0, 0.0, 0.0), float3(2.2, 2.2, 2.2));
+                return half4((half3)sky, 1.0h);
             }
             ENDHLSL
         }

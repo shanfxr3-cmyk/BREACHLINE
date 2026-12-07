@@ -92,7 +92,8 @@ Shader "GTA/SunBeam"
                 float3 viewVec = _WorldSpaceCameraPos - input.positionWS;
                 float dist = sqrt(max(dot(viewVec, viewVec), 0.0001));
                 half3 viewDirWS = (half3)(viewVec / dist);
-                half3 normalWS = normalize((half3)input.normalWS);
+                float nLenSq = dot(input.normalWS, input.normalWS);
+                half3 normalWS = nLenSq > 0.0001 ? (half3)(input.normalWS * rsqrt(nLenSq)) : half3(0.0h, 0.0h, 1.0h);
 
                 half ndv = max(abs(dot(normalWS, viewDirWS)), 0.001h);
                 half fresnel = pow(saturate(ndv), _FresnelPower);
@@ -104,11 +105,11 @@ Shader "GTA/SunBeam"
                 half vTop = smoothstep(0.0h, 0.28h, uv.y);
                 half vBot = 1.0h - smoothstep(0.15h, 1.0h, uv.y);
 
-                half t = (half)_Time.y * _ScrollSpeed;
+                half t = (half)fmod((float)_Time.y * (float)_ScrollSpeed, 64.0);
                 half n1 = ValueNoise(uv * _NoiseScale + half2(t * 0.35h, -t * 0.65h));
                 half noiseMod = lerp(0.65h, 1.30h, n1);
 
-                half alpha = saturate(_BaseColor.a * vTop * vBot * fresnel * nearFade * farFade * noiseMod);
+                half alpha = clamp(_BaseColor.a * vTop * vBot * fresnel * nearFade * farFade * noiseMod, 0.0h, 0.35h);
                 return half4(_BaseColor.rgb, alpha);
             }
             ENDHLSL

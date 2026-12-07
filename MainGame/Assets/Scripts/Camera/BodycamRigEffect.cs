@@ -119,17 +119,17 @@ namespace TacticalFPS
                 if (cam != null)
                 {
                     // Estimate brightness from forward ray + indoor/outdoor sun exposure without GPU readback cost
-                    float baseExp = 0.25f;
+                    float baseExp = 0.04f;
                     if (Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit hit, 14f, ~0, QueryTriggerInteraction.Ignore))
                     {
                         float distFactor = 1f - Mathf.Clamp01(hit.distance / 14f);
-                        baseExp = Mathf.Lerp(0.10f, 0.45f, distFactor);
+                        baseExp = Mathf.Lerp(-0.06f, 0.14f, distFactor);
                     }
                     else
                     {
-                        baseExp = -0.10f; // bright open sky compresses iris slightly
+                        baseExp = -0.14f; // bright open sky compresses iris slightly
                     }
-                    _targetExposure = Mathf.Lerp(0.20f, baseExp, intensity);
+                    _targetExposure = Mathf.Lerp(0.04f, baseExp, intensity);
                 }
             }
 
@@ -193,10 +193,10 @@ namespace TacticalFPS
 
             if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
             bloom.active = true;
-            bloom.threshold.Override(0.88f);
-            bloom.intensity.Override(0.50f);
-            bloom.scatter.Override(0.72f);
-            bloom.clamp.Override(5.0f);
+            bloom.threshold.Override(1.08f);
+            bloom.intensity.Override(0.28f);
+            bloom.scatter.Override(0.65f);
+            bloom.clamp.Override(2.0f);
             bloom.highQualityFiltering.Override(QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low);
 
             if (!profile.TryGet(out SplitToning split)) split = profile.Add<SplitToning>(true);
@@ -239,9 +239,9 @@ namespace TacticalFPS
             _grain.response.Override(0.8f);
 
             _colorAdj.active = true;
-            _colorAdj.postExposure.Override(0.16f);
-            _colorAdj.contrast.Override(Mathf.Lerp(10f, 18f, intensity));
-            _colorAdj.saturation.Override(Mathf.Lerp(-8f, -15f, intensity));
+            _colorAdj.postExposure.Override(0.06f);
+            _colorAdj.contrast.Override(Mathf.Lerp(10f, 16f, intensity));
+            _colorAdj.saturation.Override(Mathf.Lerp(-6f, -12f, intensity));
         }
 
         private void BuildTimestampOverlay()

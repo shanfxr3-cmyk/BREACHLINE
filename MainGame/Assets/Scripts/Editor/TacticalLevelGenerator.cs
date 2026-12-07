@@ -83,21 +83,21 @@ namespace GTA.Editor
             RenderSettings.ambientSkyColor = new Color(0.36f, 0.45f, 0.54f, 1f);
             RenderSettings.ambientEquatorColor = new Color(0.30f, 0.36f, 0.34f, 1f);
             RenderSettings.ambientGroundColor = new Color(0.11f, 0.13f, 0.10f, 1f);
-            RenderSettings.ambientIntensity = 0.52f;
+            RenderSettings.ambientIntensity = 0.48f;
 
             // Photoreal cool slate valley haze matching sky horizon seamlessly
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.46f, 0.52f, 0.49f, 1f);
-            RenderSettings.fogDensity = 0.0135f;
+            RenderSettings.fogColor = new Color(0.43f, 0.49f, 0.46f, 1f);
+            RenderSettings.fogDensity = 0.0155f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
             sun.color = new Color(1.0f, 0.89f, 0.72f, 1f);
-            sun.intensity = 2.45f;
+            sun.intensity = 2.25f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.82f;
+            sun.shadowStrength = 0.80f;
             sun.shadowBias = 0.028f;
             sun.shadowNormalBias = 0.32f;
             sunGo.transform.rotation = Quaternion.Euler(27f, -32f, 0f);
@@ -407,13 +407,13 @@ namespace GTA.Editor
                 "BOTD_LushGrass",
                 "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_pe1jvwp0/Grass_pe1jvwp0_Albedo.png",
                 "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_pe1jvwp0/Grass_pe1jvwp0_normal.png",
-                new Vector2(8f, 8f));
+                new Vector2(3.8f, 3.8f));
 
             var driedForest = BuildMatteTerrainLayer(
                 "BOTD_DriedForest",
                 "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_Dried_omgra0/Grass_Dried_omgra0_Albedo.png",
                 "Assets/ExternalPacks/BookOfTheDead/Art/Environment/_ExternalContent/Quixel/Megascans/TerrainTextures/Grass_Dried_omgra0/Grass_Dried_omgra0_normal.png",
-                new Vector2(8f, 8f));
+                new Vector2(3.8f, 3.8f));
 
             // Preserve original splatmap channels cleanly while replacing broken HDRP/missing TerrainLayers
             int layerCount = td.alphamapLayers;
@@ -434,6 +434,8 @@ namespace GTA.Editor
                     {
                         var clone = Object.Instantiate(orig);
                         clone.maskMapTexture = null;
+                        clone.normalScale = 1.10f;
+                        clone.tileSize = new Vector2(Mathf.Min(clone.tileSize.x, 4.2f), Mathf.Min(clone.tileSize.y, 4.2f));
                         if (i >= 2) clone.normalMapTexture = null;
                         clone.smoothness = 0f;
                         clone.metallic = 0f;
@@ -681,10 +683,12 @@ namespace GTA.Editor
             rp.mode = ReflectionProbeMode.Realtime;
             rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
             rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
-            rp.resolution = 128;
+            rp.hdr = false;
+            rp.resolution = 64;
             rp.size = new Vector3(180f, 80f, 180f);
-            rp.intensity = 1.05f;
-            rp.cullingMask = ~LayerMask.GetMask("Player", "Weapon", "UI");
+            rp.intensity = 0.55f;
+            rp.backgroundColor = new Color(0.28f, 0.34f, 0.36f, 1f);
+            rp.cullingMask = ~LayerMask.GetMask("Player", "Weapon", "UI", "Water");
         }
 
         private static void AddCoverNodesAround(GameObject obstacle, Transform parent)
@@ -818,56 +822,68 @@ namespace GTA.Editor
             var missionGo = new GameObject("MissionManager");
             missionGo.AddComponent<MissionManager>();
 
-            // Objective 1: Field Recon Intel Case inside the forest ravine + tall sky beacon so direction is unmistakable
+            // Objective 1: Grounded AAA Tactical Recon Comms Post (military crates, jersey barriers, Pelican laptop, warm worklamp)
             _intelWorldPos = FindClearGroundPoint(_valleyCenter.x - 10f, _valleyCenter.z + 24f, 0f, 1.8f);
             var intelGo = new GameObject("Objective_IntelTerminal");
             intelGo.transform.position = _intelWorldPos;
             var colIntel = intelGo.AddComponent<BoxCollider>();
-            colIntel.center = new Vector3(0f, 0.65f, 0f);
-            colIntel.size = new Vector3(1.1f, 1.3f, 0.7f);
+            colIntel.center = new Vector3(0f, 0.60f, 0f);
+            colIntel.size = new Vector3(1.4f, 1.2f, 1.0f);
             var matSteel = LoadMat("Tac_SteelDark");
+            var matCrate = LoadMat("Tac_MetalCrate");
+            var matWood = LoadMat("Tac_WoodCover");
+            var matBarrier = LoadMat("Tac_ConcreteBarrier");
             var matGlow = LoadMat("Tac_ObjectiveGlow");
-            CreateDecorativePart("IntelDesk", PrimitiveType.Cube, intelGo.transform, new Vector3(0f, 0.42f, 0f), new Vector3(1.1f, 0.84f, 0.68f), matSteel, 0, localSpace: true);
-            CreateDecorativePart("IntelTower", PrimitiveType.Cube, intelGo.transform, new Vector3(-0.36f, 0.96f, 0f), new Vector3(0.28f, 0.62f, 0.52f), matSteel, 0, localSpace: true);
-            CreateDecorativePart("IntelScreen", PrimitiveType.Cube, intelGo.transform, new Vector3(0.14f, 1.06f, 0.10f), new Vector3(0.56f, 0.36f, 0.05f), matGlow, 0, localSpace: true);
-            CreateDecorativePart("IntelAntenna", PrimitiveType.Cylinder, intelGo.transform, new Vector3(-0.36f, 1.50f, -0.18f), new Vector3(0.025f, 0.28f, 0.025f), matSteel, 0, localSpace: true);
-            CreateDecorativePart("IntelSkyBeacon", PrimitiveType.Cylinder, intelGo.transform, new Vector3(0f, 9f, 0f), new Vector3(0.14f, 9f, 0.14f), matGlow, 0, localSpace: true);
+
+            // Main equipment crate & rugged laptop case (slight -0.10m skirt so sloped ravine soil never reveals gaps)
+            CreateDecorativePart("IntelSupplyBase", PrimitiveType.Cube, intelGo.transform, new Vector3(0f, 0.31f, 0f), new Vector3(1.25f, 0.82f, 0.78f), matCrate, 0, localSpace: true);
+            CreateDecorativePart("IntelPelicanCase", PrimitiveType.Cube, intelGo.transform, new Vector3(-0.08f, 0.79f, 0.04f), new Vector3(0.76f, 0.14f, 0.52f), matSteel, 0, localSpace: true);
+            CreateDecorativePart("IntelScreenLid", PrimitiveType.Cube, intelGo.transform, new Vector3(-0.08f, 1.04f, -0.18f), new Vector3(0.68f, 0.42f, 0.04f), matSteel, 0, Quaternion.Euler(-16f, 0f, 0f), localSpace: true);
+            CreateDecorativePart("IntelScreen", PrimitiveType.Cube, intelGo.transform, new Vector3(-0.08f, 1.04f, -0.155f), new Vector3(0.58f, 0.32f, 0.015f), matGlow, 0, Quaternion.Euler(-16f, 0f, 0f), localSpace: true);
+            CreateDecorativePart("IntelCommsMast", PrimitiveType.Cylinder, intelGo.transform, new Vector3(0.46f, 1.15f, -0.22f), new Vector3(0.03f, 0.48f, 0.03f), matSteel, 0, localSpace: true);
+            // Flanking tactical cover & ammo boxes around comms table
+            CreateDecorativePart("IntelAmmoBoxL", PrimitiveType.Cube, intelGo.transform, new Vector3(-0.92f, 0.16f, 0.18f), new Vector3(0.48f, 0.48f, 0.38f), matWood, 0, Quaternion.Euler(0f, 18f, 0f), localSpace: true);
+            CreateDecorativePart("IntelSideCrateR", PrimitiveType.Cube, intelGo.transform, new Vector3(0.95f, 0.20f, -0.24f), new Vector3(0.56f, 0.58f, 0.54f), matCrate, 0, Quaternion.Euler(0f, -24f, 0f), localSpace: true);
+            var jersey = CreateDecorativePart("IntelJerseyFront", PrimitiveType.Cube, intelGo.transform, new Vector3(0.15f, 0.28f, 1.45f), new Vector3(2.10f, 0.94f, 0.46f), matBarrier, 0, Quaternion.Euler(0f, -12f, 0f), localSpace: true);
+            jersey.AddComponent<BoxCollider>();
+            jersey.AddComponent<SurfaceTag>().Configure(SurfaceMaterial.Concrete, 3);
+
             var intelLight = new GameObject("IntelCampLight").AddComponent<Light>();
             intelLight.transform.SetParent(intelGo.transform, false);
-            intelLight.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+            intelLight.transform.localPosition = new Vector3(0.15f, 1.35f, 0.10f);
             intelLight.type = LightType.Point;
-            intelLight.color = new Color(0.30f, 0.85f, 1.0f, 1f);
-            intelLight.intensity = 4.0f;
-            intelLight.range = 9f;
+            intelLight.color = new Color(1.0f, 0.72f, 0.38f, 1f);
+            intelLight.intensity = 1.9f;
+            intelLight.range = 6.5f;
             intelLight.shadows = LightShadows.None;
             var mk2Prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Models/External/Prop_MK2Grenade.prefab");
             if (mk2Prefab != null)
             {
                 var gInst = (GameObject)PrefabUtility.InstantiatePrefab(mk2Prefab, intelGo.transform);
-                gInst.transform.localPosition = new Vector3(0.38f, 0.89f, -0.15f);
+                gInst.transform.localPosition = new Vector3(0.42f, 0.78f, 0.16f);
                 gInst.transform.localScale = Vector3.one * 0.8f;
             }
             intelGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.IntelTerminal, 2.8f, 2.0f);
 
-            // Objective 2: Extraction Zone Beacon in North Forest Clearing
+            // Objective 2: Grounded Tactical EVAC Perimeter (concrete bollards + compact green flare canister)
             Vector3 exfilPos = FindClearGroundPoint(_valleyCenter.x + 8f, _valleyCenter.z + 52f, 0.03f, 2.2f);
             var exfilGo = new GameObject("Objective_ExtractionZone");
             exfilGo.transform.position = exfilPos;
             var matExfil = LoadMat("Tac_ExfilZone");
-            CreateDecorativePart("ExfilPadRing", PrimitiveType.Cylinder, exfilGo.transform, Vector3.zero, new Vector3(3.2f, 0.025f, 3.2f), matExfil, 0, localSpace: true);
-            CreateDecorativePart("ExfilSkyBeacon", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(0f, 11f, 0f), new Vector3(0.18f, 11f, 0.18f), matExfil, 0, localSpace: true);
+            CreateDecorativePart("ExfilFlareCanister", PrimitiveType.Cylinder, exfilGo.transform, Vector3.zero, new Vector3(0.18f, 0.14f, 0.18f), matSteel, 0, localSpace: true);
+            CreateDecorativePart("ExfilFlareStrobe", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(0f, 0.16f, 0f), new Vector3(0.14f, 0.04f, 0.14f), matExfil, 0, localSpace: true);
             var exfilLight = new GameObject("ExfilFlareLight").AddComponent<Light>();
             exfilLight.transform.SetParent(exfilGo.transform, false);
-            exfilLight.transform.localPosition = new Vector3(0f, 1.8f, 0f);
+            exfilLight.transform.localPosition = new Vector3(0f, 0.85f, 0f);
             exfilLight.type = LightType.Point;
-            exfilLight.color = new Color(0.25f, 1.0f, 0.45f, 1f);
-            exfilLight.intensity = 4.5f;
-            exfilLight.range = 11f;
+            exfilLight.color = new Color(0.28f, 0.95f, 0.45f, 1f);
+            exfilLight.intensity = 2.0f;
+            exfilLight.range = 7.5f;
             exfilLight.shadows = LightShadows.None;
-            CreateDecorativePart("ExfilBollard_FL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
-            CreateDecorativePart("ExfilBollard_FR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.55f, 0.22f, 1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
-            CreateDecorativePart("ExfilBollard_BL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.55f, 0.22f, -1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
-            CreateDecorativePart("ExfilBollard_BR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.55f, 0.22f, -1.55f), new Vector3(0.12f, 0.22f, 0.12f), matExfil, 0, localSpace: true);
+            CreateDecorativePart("ExfilBollard_FL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.85f, 0.28f, 1.85f), new Vector3(0.18f, 0.28f, 0.18f), matBarrier, 0, localSpace: true);
+            CreateDecorativePart("ExfilBollard_FR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.85f, 0.28f, 1.85f), new Vector3(0.18f, 0.28f, 0.18f), matBarrier, 0, localSpace: true);
+            CreateDecorativePart("ExfilBollard_BL", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(-1.85f, 0.28f, -1.85f), new Vector3(0.18f, 0.28f, 0.18f), matBarrier, 0, localSpace: true);
+            CreateDecorativePart("ExfilBollard_BR", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(1.85f, 0.28f, -1.85f), new Vector3(0.18f, 0.28f, 0.18f), matBarrier, 0, localSpace: true);
             exfilGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.ExtractionZone, 3.0f, 0.1f);
         }
 

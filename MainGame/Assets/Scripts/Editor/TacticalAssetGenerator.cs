@@ -382,14 +382,14 @@ namespace GTA.Editor
             CreateOrUpdateLitMat("Tac_ConcreteFloor", new Color(0.42f, 0.43f, 0.44f, 1f), 0.04f, 0.26f, texKey: "Concrete", tiling: new Vector2(8f, 8f), bumpScale: 0.45f);
             CreateOrUpdateLitMat("Tac_WallExterior", new Color(0.56f, 0.57f, 0.58f, 1f), 0.02f, 0.20f, texKey: "Wall", tiling: new Vector2(5f, 1.5f), bumpScale: 0.55f);
             CreateOrUpdateLitMat("Tac_DrywallPartition", new Color(0.66f, 0.67f, 0.65f, 1f), 0.0f, 0.16f, texKey: "Concrete", tiling: new Vector2(3f, 1.5f), bumpScale: 0.28f);
-            CreateOrUpdateLitMat("Tac_MetalCrate", new Color(0.24f, 0.30f, 0.35f, 1f), 0.70f, 0.48f, texKey: "Metal", tiling: new Vector2(2f, 1f), bumpScale: 0.70f);
-            CreateOrUpdateLitMat("Tac_ContainerRust", new Color(0.26f, 0.31f, 0.24f, 1f), 0.55f, 0.40f, texKey: "Metal", tiling: new Vector2(3f, 1f), bumpScale: 0.75f);
+            CreateOrUpdateLitMat("Tac_MetalCrate", new Color(0.22f, 0.26f, 0.22f, 1f), 0.38f, 0.32f, texKey: "Metal", tiling: new Vector2(2f, 1f), bumpScale: 0.70f);
+            CreateOrUpdateLitMat("Tac_ContainerRust", new Color(0.24f, 0.28f, 0.21f, 1f), 0.32f, 0.28f, texKey: "Metal", tiling: new Vector2(3f, 1f), bumpScale: 0.75f);
             CreateOrUpdateLitMat("Tac_WoodCover", new Color(0.46f, 0.36f, 0.25f, 1f), 0.0f, 0.22f, texKey: "Wood", tiling: new Vector2(2f, 2f), bumpScale: 0.65f);
             CreateOrUpdateLitMat("Tac_GravelFloor", new Color(0.32f, 0.33f, 0.34f, 1f), 0.0f, 0.16f, texKey: "Gravel", tiling: new Vector2(10f, 5f), bumpScale: 0.70f);
-            CreateOrUpdateLitMat("Tac_SteelDark", new Color(0.22f, 0.24f, 0.27f, 1f), 0.72f, 0.46f, texKey: "Metal", tiling: new Vector2(1f, 1f), bumpScale: 0.38f);
-            CreateOrUpdateLitMat("Tac_ConcreteBarrier", new Color(0.55f, 0.56f, 0.57f, 1f), 0.0f, 0.20f, texKey: "Concrete", tiling: new Vector2(2f, 1f), bumpScale: 0.55f);
-            CreateOrUpdateLitMat("Tac_ObjectiveGlow", new Color(0.15f, 0.78f, 0.95f, 1f), 0.2f, 0.6f, new Color(0.2f, 0.9f, 1.1f, 1f));
-            CreateOrUpdateLitMat("Tac_ExfilZone", new Color(0.18f, 0.85f, 0.38f, 1f), 0.1f, 0.4f, new Color(0.15f, 0.8f, 0.3f, 1f));
+            CreateOrUpdateLitMat("Tac_SteelDark", new Color(0.18f, 0.20f, 0.22f, 1f), 0.42f, 0.34f, texKey: "Metal", tiling: new Vector2(1f, 1f), bumpScale: 0.38f);
+            CreateOrUpdateLitMat("Tac_ConcreteBarrier", new Color(0.50f, 0.51f, 0.50f, 1f), 0.0f, 0.18f, texKey: "Concrete", tiling: new Vector2(2f, 1f), bumpScale: 0.65f);
+            CreateOrUpdateLitMat("Tac_ObjectiveGlow", new Color(0.14f, 0.62f, 0.72f, 1f), 0.1f, 0.45f, new Color(0.12f, 0.52f, 0.65f, 1f));
+            CreateOrUpdateLitMat("Tac_ExfilZone", new Color(0.16f, 0.68f, 0.32f, 1f), 0.1f, 0.35f, new Color(0.12f, 0.55f, 0.24f, 1f));
         }
 
         private static void CreateOrUpdateLitMat(
@@ -507,8 +507,8 @@ namespace GTA.Editor
 
         private static void EnsureSharedResourceMaterials()
         {
-            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponBase", Color.white, 0.55f, 0.48f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.40f);
-            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponDarkSteel", new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
+            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponBase", Color.white, 0.28f, 0.32f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.45f);
+            CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponDarkSteel", new Color(0.10f, 0.11f, 0.12f, 1f), 0.35f, 0.36f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.40f);
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponReticle", new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f, emission: new Color(1.8f, 0.28f, 0.18f, 1f));
 
             CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_SunBeam.mat", "GTA/SunBeam", new Color(1.0f, 0.88f, 0.62f, 0.14f), 2.4f, 2.8f, 2.6f, 0.14f);
@@ -1212,13 +1212,13 @@ namespace GTA.Editor
                     {
                         dstMat.EnableKeyword("_METALLICSPECGLOSSMAP");
                         dstMat.SetTexture("_MetallicGlossMap", matchedMet);
-                        dstMat.SetFloat("_Metallic", 0.65f);
-                        dstMat.SetFloat("_Smoothness", 0.45f);
+                        dstMat.SetFloat("_Metallic", 0.42f);
+                        dstMat.SetFloat("_Smoothness", 0.28f);
                     }
                     else
                     {
-                        dstMat.SetFloat("_Metallic", isGlass ? 0.25f : 0.12f);
-                        dstMat.SetFloat("_Smoothness", isGlass ? 0.85f : 0.36f);
+                        dstMat.SetFloat("_Metallic", isGlass ? 0.25f : 0.08f);
+                        dstMat.SetFloat("_Smoothness", isGlass ? 0.80f : 0.24f);
                     }
 
                     dstMat.enableInstancing = true;
