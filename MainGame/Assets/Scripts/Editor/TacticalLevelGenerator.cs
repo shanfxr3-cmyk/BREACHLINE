@@ -75,31 +75,32 @@ namespace GTA.Editor
 
         private static void ConfigureEnvironmentLighting()
         {
-            var sky = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/GTA_GoldenHourSky.mat");
+            var sky = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/GTA_PhotorealSky.mat")
+                ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/GTA_GoldenHourSky.mat");
             if (sky != null) RenderSettings.skybox = sky;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.56f, 0.65f, 0.68f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.49f, 0.54f, 0.46f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.24f, 0.27f, 0.21f, 1f);
-            RenderSettings.ambientIntensity = 1.22f;
+            RenderSettings.ambientSkyColor = new Color(0.36f, 0.45f, 0.54f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.30f, 0.36f, 0.34f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.11f, 0.13f, 0.10f, 1f);
+            RenderSettings.ambientIntensity = 0.52f;
 
-            // Book Of The Dead atmospheric golden-forest haze + distant horizon depth
+            // Photoreal cool slate valley haze matching sky horizon seamlessly
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.50f, 0.56f, 0.52f, 1f);
-            RenderSettings.fogDensity = 0.0145f;
+            RenderSettings.fogColor = new Color(0.46f, 0.52f, 0.49f, 1f);
+            RenderSettings.fogDensity = 0.0135f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.91f, 0.78f, 1f);
-            sun.intensity = 1.68f;
+            sun.color = new Color(1.0f, 0.89f, 0.72f, 1f);
+            sun.intensity = 2.45f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.65f;
-            sun.shadowBias = 0.03f;
-            sun.shadowNormalBias = 0.35f;
-            sunGo.transform.rotation = Quaternion.Euler(30f, -34f, 0f);
+            sun.shadowStrength = 0.82f;
+            sun.shadowBias = 0.028f;
+            sun.shadowNormalBias = 0.32f;
+            sunGo.transform.rotation = Quaternion.Euler(27f, -32f, 0f);
             RenderSettings.sun = sun;
         }
 
@@ -310,6 +311,7 @@ namespace GTA.Editor
 
             // Enrich foreground valley trail with dense Book Of The Dead grass, clover, and ferns
             ScatterExtraValleyGrassAndFerns(sectorRoots, gridMinX, gridMinZ, gridCount, VolumetricAtmosphere.UndergrowthLayer, prefabCache);
+            BuildRavineCreekWater();
             BuildValleyProbes();
 
             var atmoGo = new GameObject("VolumetricAtmosphere");
@@ -628,6 +630,49 @@ namespace GTA.Editor
             }
         }
 
+        private static void BuildRavineCreekWater()
+        {
+            Material waterMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/GTA_CreekWater.mat");
+            if (waterMat == null || _activeTerrain == null) return;
+
+            float minY = float.MaxValue;
+            float minX = _valleyCenter.x;
+            float minZ = _valleyCenter.z + 18f;
+
+            for (float dx = -24f; dx <= 24f; dx += 4f)
+            {
+                for (float dz = -4f; dz <= 44f; dz += 4f)
+                {
+                    float wx = _valleyCenter.x + dx;
+                    float wz = _valleyCenter.z + dz;
+                    float h = SampleTerrainWorldY(wx, wz);
+                    if (h < minY)
+                    {
+                        minY = h;
+                        minX = wx;
+                        minZ = wz;
+                    }
+                }
+            }
+
+            if (minY > 1e6f) return;
+            float creekWaterY = Mathf.Min(minY + 0.36f, _valleyCenter.y - 0.45f);
+
+            var waterGo = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            waterGo.name = "Valley_CreekWater";
+            waterGo.layer = LayerMask.NameToLayer("Water") >= 0 ? LayerMask.NameToLayer("Water") : 0;
+            Object.DestroyImmediate(waterGo.GetComponent<Collider>());
+            waterGo.transform.position = new Vector3(minX, creekWaterY, minZ);
+            waterGo.transform.localScale = new Vector3(5.5f, 1f, 7.5f); // 55m x 75m nestled inside rocky creek gully
+            var rend = waterGo.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                rend.sharedMaterial = waterMat;
+                rend.shadowCastingMode = ShadowCastingMode.Off;
+                rend.receiveShadows = true;
+            }
+        }
+
         private static void BuildValleyProbes()
         {
             var probeGo = new GameObject("Valley_ReflectionProbe");
@@ -636,9 +681,9 @@ namespace GTA.Editor
             rp.mode = ReflectionProbeMode.Realtime;
             rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
             rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
-            rp.resolution = 64;
+            rp.resolution = 128;
             rp.size = new Vector3(180f, 80f, 180f);
-            rp.intensity = 0.85f;
+            rp.intensity = 1.05f;
             rp.cullingMask = ~LayerMask.GetMask("Player", "Weapon", "UI");
         }
 

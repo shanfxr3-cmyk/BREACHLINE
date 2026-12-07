@@ -152,6 +152,14 @@ namespace TacticalFPS
                 }
             }
 
+            foreach (var rend in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (rend == null || rend == flashRend) continue;
+                string rn = rend.name.ToLowerInvariant();
+                if (rn.Contains("bullet") || rn.Contains("cartridge") || rn.Contains("casing") || rn.Contains("shell") || rn.Contains("ammo"))
+                    rend.enabled = false;
+            }
+
             Light light = null;
             Transform lightTf = muzzlePt != null ? muzzlePt.Find("MuzzleLight") : null;
             if (lightTf != null)

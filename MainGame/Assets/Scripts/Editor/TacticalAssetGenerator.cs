@@ -511,9 +511,28 @@ namespace GTA.Editor
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponDarkSteel", new Color(0.10f, 0.11f, 0.12f, 1f), 0.85f, 0.62f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
             CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_WeaponReticle", new Color(0.95f, 0.22f, 0.15f, 1f), 0f, 0.2f, emission: new Color(1.8f, 0.28f, 0.18f, 1f));
 
-            CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_SunBeam.mat", "GTA/SunBeam", new Color(1.0f, 0.90f, 0.66f, 0.13f), 2.4f, 2.8f, 2.6f, 0.14f);
-            CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_ValleyMist.mat", "GTA/ValleyMist", new Color(0.72f, 0.80f, 0.78f, 0.15f), 1.35f, 2.8f, 2.2f, 0.08f);
-            CreateOrUpdateCustomMat("Assets/Resources/Materials/Tac_DustParticle.mat", "GTA/ValleyMist", new Color(1.0f, 0.94f, 0.78f, 0.42f), 1.0f, 1.2f, 1.5f, 0.05f);
+            CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_SunBeam.mat", "GTA/SunBeam", new Color(1.0f, 0.88f, 0.62f, 0.14f), 2.4f, 2.8f, 2.6f, 0.14f);
+            CreateOrUpdateCustomMat("Assets/Resources/Materials/GTA_ValleyMist.mat", "GTA/ValleyMist", new Color(0.56f, 0.63f, 0.60f, 0.16f), 1.35f, 2.8f, 2.2f, 0.08f);
+            CreateOrUpdateCustomMat("Assets/Resources/Materials/Tac_DustParticle.mat", "GTA/ValleyMist", new Color(1.0f, 0.92f, 0.74f, 0.42f), 1.0f, 1.2f, 1.5f, 0.05f);
+            CreateOrUpdateShaderAssetMat("Assets/Resources/Materials/GTA_PhotorealSky.mat", "GTA/PhotorealSky");
+            CreateOrUpdateShaderAssetMat("Assets/Resources/Materials/GTA_CreekWater.mat", "GTA/CreekWater");
+        }
+
+        private static void CreateOrUpdateShaderAssetMat(string path, string shaderName)
+        {
+            Shader s = Shader.Find(shaderName);
+            if (s == null) return;
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(s);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != s)
+            {
+                mat.shader = s;
+            }
+            EditorUtility.SetDirty(mat);
         }
 
         private static void CreateOrUpdateCustomMat(string path, string shaderName, Color baseCol, float fresnel, float nearFade, float noiseScale, float scroll)
@@ -1064,7 +1083,9 @@ namespace GTA.Editor
 
                 if (!isParticle)
                 {
-                    Color safeNatureCol = texAlbedo == null && isFoliage ? new Color(0.24f, 0.34f, 0.19f, 1f) : Color.white;
+                    Color safeNatureCol = isFoliage
+                        ? (texAlbedo == null ? new Color(0.20f, 0.28f, 0.15f, 1f) : new Color(0.76f, 0.78f, 0.72f, 1f))
+                        : Color.white;
                     mat.SetColor("_BaseColor", isNaturePack ? safeNatureCol : (texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol));
 
                     if (!isFoliage && texNormal != null)

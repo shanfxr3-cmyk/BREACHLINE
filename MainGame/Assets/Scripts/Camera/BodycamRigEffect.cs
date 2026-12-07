@@ -193,23 +193,23 @@ namespace TacticalFPS
 
             if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
             bloom.active = true;
-            bloom.threshold.Override(0.86f);
-            bloom.intensity.Override(0.42f);
-            bloom.scatter.Override(0.70f);
-            bloom.clamp.Override(4.5f);
+            bloom.threshold.Override(0.88f);
+            bloom.intensity.Override(0.50f);
+            bloom.scatter.Override(0.72f);
+            bloom.clamp.Override(5.0f);
             bloom.highQualityFiltering.Override(QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low);
 
             if (!profile.TryGet(out SplitToning split)) split = profile.Add<SplitToning>(true);
             split.active = true;
-            split.shadows.Override(new Color(0.86f, 0.92f, 0.98f, 1f));
-            split.highlights.Override(new Color(1.06f, 0.96f, 0.82f, 1f));
-            split.balance.Override(-10f);
+            split.shadows.Override(new Color(0.76f, 0.85f, 0.95f, 1f));
+            split.highlights.Override(new Color(1.08f, 0.95f, 0.78f, 1f));
+            split.balance.Override(-14f);
 
             if (!profile.TryGet(out LiftGammaGain lgg)) lgg = profile.Add<LiftGammaGain>(true);
             lgg.active = true;
-            lgg.lift.Override(new Vector4(0.99f, 1.00f, 1.02f, 0f));
+            lgg.lift.Override(new Vector4(0.98f, 0.99f, 1.01f, -0.02f));
             lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0f));
-            lgg.gain.Override(new Vector4(1.02f, 1.00f, 0.97f, 0f));
+            lgg.gain.Override(new Vector4(1.03f, 1.00f, 0.96f, 0.02f));
 
             if (!profile.TryGet(out Tonemapping tone)) tone = profile.Add<Tonemapping>(true);
             tone.active = true;
@@ -239,8 +239,9 @@ namespace TacticalFPS
             _grain.response.Override(0.8f);
 
             _colorAdj.active = true;
-            _colorAdj.contrast.Override(Mathf.Lerp(0f, 5f, intensity));
-            _colorAdj.saturation.Override(Mathf.Lerp(4f, -4f, intensity));
+            _colorAdj.postExposure.Override(0.16f);
+            _colorAdj.contrast.Override(Mathf.Lerp(10f, 18f, intensity));
+            _colorAdj.saturation.Override(Mathf.Lerp(-8f, -15f, intensity));
         }
 
         private void BuildTimestampOverlay()

@@ -80,17 +80,17 @@ namespace GTA.Editor
             var mediumAsset = EnsureOrLoadURPAsset(MediumUrpPath, rendererData);
             var lowAsset = EnsureOrLoadURPAsset(LowUrpPath, rendererData);
 
-            // LOW tier: Galaxy A71 4G 30 FPS with PC-grade HDR, FSR 1.0 upscaling, Bloom, Soft Shadows & Per-Pixel lighting
+            // LOW tier: Galaxy A71 4G 30 FPS with PC-grade HDR, FSR 1.0 upscaling, Bloom, 1024 Soft Shadows & Per-Pixel lighting
             ConfigureURPAsset(
                 lowAsset,
                 rendererData,
-                renderScale: 0.58f,
+                renderScale: 0.64f,
                 upscaling: UpscalingFilterSelection.FSR,
                 supportsHdr: true,
                 msaaSamples: 1,
                 shadowCascades: 1,
-                mainShadowRes: 512,
-                shadowDistance: 26f,
+                mainShadowRes: 1024,
+                shadowDistance: 32f,
                 softShadows: true,
                 additionalLightMode: LightRenderingMode.PerPixel,
                 maxAdditionalLights: 2,
@@ -162,7 +162,68 @@ namespace GTA.Editor
             if (dirty)
                 EditorUtility.SetDirty(rendererData);
 
+            EnsureMobileSSAOFeature(rendererData);
             return rendererData;
+        }
+
+        private static void EnsureMobileSSAOFeature(UniversalRendererData rendererData)
+        {
+            if (rendererData == null) return;
+            Type ssaoType = Type.GetType("UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion, Unity.RenderPipelines.Universal.Runtime");
+            if (ssaoType == null) return;
+
+            ScriptableRendererFeature existing = null;
+            if (rendererData.rendererFeatures != null)
+            {
+                for (int i = 0; i < rendererData.rendererFeatures.Count; i++)
+                {
+                    if (rendererData.rendererFeatures[i] != null && rendererData.rendererFeatures[i].GetType() == ssaoType)
+                    {
+                        existing = rendererData.rendererFeatures[i];
+                        break;
+                    }
+                }
+            }
+
+            if (existing == null)
+            {
+                existing = ScriptableObject.CreateInstance(ssaoType) as ScriptableRendererFeature;
+                if (existing == null) return;
+                existing.name = "ScreenSpaceAmbientOcclusion";
+                AssetDatabase.AddObjectToAsset(existing, rendererData);
+                AssetDatabase.SaveAssets();
+
+                if (AssetDatabase.TryGetGUIDAndLocalFileIdentifier(existing, out _, out long localId) && localId != 0)
+                {
+                    var rSo = new SerializedObject(rendererData);
+                    var feats = rSo.FindProperty("m_RendererFeatures");
+                    var map = rSo.FindProperty("m_RendererFeatureMap");
+                    if (feats != null && map != null && feats.isArray && map.isArray)
+                    {
+                        int idx = feats.arraySize;
+                        feats.InsertArrayElementAtIndex(idx);
+                        feats.GetArrayElementAtIndex(idx).objectReferenceValue = existing;
+                        map.InsertArrayElementAtIndex(idx);
+                        map.GetArrayElementAtIndex(idx).longValue = localId;
+                        rSo.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                }
+            }
+
+            var fSo = new SerializedObject(existing);
+            SetBool(fSo, "m_Settings.Downsample", true);
+            SetBool(fSo, "m_Settings.AfterOpaque", true);
+            SetInt(fSo, "m_Settings.Source", 0); // Depth only (avoids expensive DepthNormals pass on mobile)
+            SetInt(fSo, "m_Settings.Samples", 0); // Low sample count for fast half-res Adreno 618 SSAO
+            var intProp = fSo.FindProperty("m_Settings.Intensity");
+            if (intProp != null) intProp.floatValue = 0.85f;
+            var radProp = fSo.FindProperty("m_Settings.Radius");
+            if (radProp != null) radProp.floatValue = 0.38f;
+            var dirProp = fSo.FindProperty("m_Settings.DirectLightingStrength");
+            if (dirProp != null) dirProp.floatValue = 0.35f;
+            fSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(existing);
+            EditorUtility.SetDirty(rendererData);
         }
 
         private static UniversalRenderPipelineAsset EnsureOrLoadURPAsset(string path, UniversalRendererData rendererData)
@@ -247,10 +308,10 @@ namespace GTA.Editor
                     var shadowModes = new[] { (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All };
                     var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High, (int)UnityEngine.ShadowResolution.High };
                     var shadowCascades = new[] { 1, 2, 2 };
-                    var shadowDistances = new[] { 26f, 58f, 90f };
+                    var shadowDistances = new[] { 32f, 58f, 90f };
                     var texLimits = new[] { 0, 0, 0 };
                     var aaSamples = new[] { 0, 2, 4 };
-                    var lodBiases = new[] { 0.56f, 0.95f, 1.45f };
+                    var lodBiases = new[] { 0.68f, 1.0f, 1.45f };
 
                     for (int i = 0; i < Mathf.Min(3, levels.arraySize); i++)
                     {
