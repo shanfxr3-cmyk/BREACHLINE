@@ -27,6 +27,8 @@ namespace TacticalFPS
         private Text _endTitleText;
         private Text _endStatsText;
         private TacticalSaveData _saveData;
+        private ObjectiveInteractable[] _cachedInteractables;
+        private string _lastBannerText = string.Empty;
 
         public bool CanExtract => _intelSecured && _eliminatedHostiles >= _totalHostiles;
 
@@ -39,6 +41,7 @@ namespace TacticalFPS
 
         private void Start()
         {
+            _cachedInteractables = FindObjectsByType<ObjectiveInteractable>(FindObjectsSortMode.None);
             _totalHostiles = TacticalAI.ActiveHostiles.Count;
             UpdateObjectiveBanner();
         }
@@ -90,7 +93,12 @@ namespace TacticalFPS
             string exfilStatus = CanExtract ? "  |  EXFIL NOW" : "";
             string navHint = BuildObjectiveDirectionHint();
 
-            FPSTouchHUD.Instance?.UpdateObjectiveText($"{intelStatus}  |  {threatStatus}{exfilStatus}{navHint}");
+            string banner = $"{intelStatus}  |  {threatStatus}{exfilStatus}{navHint}";
+            if (banner != _lastBannerText)
+            {
+                _lastBannerText = banner;
+                FPSTouchHUD.Instance?.UpdateObjectiveText(banner);
+            }
         }
 
         private string BuildObjectiveDirectionHint()
@@ -101,9 +109,9 @@ namespace TacticalFPS
             Vector3? targetPos = null;
             string label = "INTEL";
 
-            var interactables = FindObjectsByType<ObjectiveInteractable>(FindObjectsSortMode.None);
+            ObjectiveInteractable[] interactables = _cachedInteractables;
             ObjectiveKind wantKind = CanExtract ? ObjectiveKind.ExtractionZone : ObjectiveKind.IntelTerminal;
-            if (!_intelSecured || CanExtract)
+            if ((!_intelSecured || CanExtract) && interactables != null)
             {
                 label = CanExtract ? "EXFIL" : "INTEL";
                 for (int i = 0; i < interactables.Length; i++)

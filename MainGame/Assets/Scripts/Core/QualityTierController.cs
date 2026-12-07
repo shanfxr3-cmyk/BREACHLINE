@@ -141,9 +141,9 @@ namespace GTA.Mobile
             QualitySettings.maximumLODLevel = 0;
             QualitySettings.skinWeights = SkinWeights.TwoBones;
             QualitySettings.softParticles = true;
-            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
-            int maxAniso = tier == GraphicsTier.Low ? 2 : (tier == GraphicsTier.Medium ? 4 : 8);
-            int minAniso = tier == GraphicsTier.Low ? 1 : -1;
+            QualitySettings.anisotropicFiltering = tier == GraphicsTier.Low ? AnisotropicFiltering.Disable : AnisotropicFiltering.Enable;
+            int maxAniso = tier == GraphicsTier.Low ? 0 : (tier == GraphicsTier.Medium ? 4 : 8);
+            int minAniso = tier == GraphicsTier.Low ? 0 : -1;
             Texture.SetGlobalAnisotropicFilteringLimits(minAniso, maxAniso);
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;

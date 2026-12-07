@@ -98,19 +98,19 @@ namespace TacticalFPS
             if (_cam == null) _cam = Camera.main;
             if (_cam != null)
             {
-                float undergrowthDist = tier == GraphicsTier.Low ? 22f : (tier == GraphicsTier.Medium ? 48f : 72f);
+                float undergrowthDist = tier == GraphicsTier.Low ? 17f : (tier == GraphicsTier.Medium ? 48f : 72f);
                 for (int i = 0; i < 32; i++) _layerCulls[i] = 0f;
                 _layerCulls[UndergrowthLayer] = undergrowthDist;
                 _cam.layerCullDistances = _layerCulls;
                 _cam.layerCullSpherical = true;
-                _cam.farClipPlane = tier == GraphicsTier.Low ? 165f : (tier == GraphicsTier.Medium ? 260f : 350f);
+                _cam.farClipPlane = tier == GraphicsTier.Low ? 150f : (tier == GraphicsTier.Medium ? 260f : 350f);
             }
 
             Terrain terr = Terrain.activeTerrain;
             if (terr != null)
             {
-                terr.heightmapPixelError = tier == GraphicsTier.Low ? 14f : (tier == GraphicsTier.Medium ? 10f : 5f);
-                terr.basemapDistance = tier == GraphicsTier.Low ? 58f : (tier == GraphicsTier.Medium ? 105f : 185f);
+                terr.heightmapPixelError = tier == GraphicsTier.Low ? 22f : (tier == GraphicsTier.Medium ? 10f : 5f);
+                terr.basemapDistance = tier == GraphicsTier.Low ? 42f : (tier == GraphicsTier.Medium ? 105f : 185f);
             }
 
             bool isLow = tier == GraphicsTier.Low;
@@ -122,19 +122,9 @@ namespace TacticalFPS
                     bt.GetChild(i).gameObject.SetActive(!isLow || (i % 3 == 0));
             }
             if (_mistRoot != null)
-            {
-                _mistRoot.SetActive(true);
-                Transform mt = _mistRoot.transform;
-                for (int i = 0; i < mt.childCount; i++)
-                    mt.GetChild(i).gameObject.SetActive(!isLow || (i % 2 == 0));
-            }
-            if (_dustAnchor != null && _dustAnchor.TryGetComponent(out ParticleSystem dustPs))
-            {
-                var main = dustPs.main;
-                main.maxParticles = isLow ? 12 : 28;
-                var em = dustPs.emission;
-                em.rateOverTime = isLow ? 2.5f : 5.5f;
-            }
+                _mistRoot.SetActive(!isLow);
+            if (_dustAnchor != null)
+                _dustAnchor.gameObject.SetActive(!isLow);
         }
 
         private static bool IsMaterialValid(Material mat)

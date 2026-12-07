@@ -19,6 +19,7 @@ namespace TacticalFPS
         private Text _hpText;
         private readonly Image[] _segments = new Image[SegmentCount];
         private float _flashAlpha;
+        private FPSController _fpsController;
 
         public float CurrentHealth => _health;
         public bool IsDead => _isDead;
@@ -26,6 +27,7 @@ namespace TacticalFPS
         private void Awake()
         {
             _health = maxHealth;
+            _fpsController = GetComponent<FPSController>();
             BuildHealthUI();
             RefreshLabel();
         }
@@ -50,6 +52,9 @@ namespace TacticalFPS
             _health = Mathf.Max(0f, _health - damage);
             _flashAlpha = 1f;
             RefreshLabel();
+            _fpsController?.AddRecoilImpulse(
+                new Vector3(0f, -0.012f, -0.022f),
+                new Vector3(Random.Range(1.8f, 3.6f), Random.Range(-2.5f, 2.5f), Random.Range(-3.2f, 3.2f)));
             TacticalHapticsManager.Instance?.SetHealthNormalized(_health / Mathf.Max(1f, maxHealth));
             TacticalHapticsManager.Instance?.TriggerLandingOrExplosion(Mathf.Clamp01(damage / 45f));
 

@@ -95,8 +95,8 @@ namespace GTA.Editor
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.45f, 0.52f, 0.56f, 1f);
-            RenderSettings.fogStartDistance = 26f;
-            RenderSettings.fogEndDistance = 165f;
+            RenderSettings.fogStartDistance = 24f;
+            RenderSettings.fogEndDistance = 150f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
@@ -275,7 +275,7 @@ namespace GTA.Editor
                 float dist2D = Mathf.Sqrt(dx * dx + dz * dz);
                 if (isTree && dist2D < 7.5f) continue; // Keep spawn clearing open so drooping boughs never block camera view
 
-                bool isValleyCoverCollider = !isUndergrowth && dist2D < 78f;
+                bool isValleyCoverCollider = !isUndergrowth && !isTree && dist2D < 62f;
                 Transform targetParent;
                 if (isValleyCoverCollider)
                 {
@@ -1057,15 +1057,15 @@ namespace GTA.Editor
             Vector3 fwd = _playerSpawnRot * Vector3.forward;
             Vector3 right = _playerSpawnRot * Vector3.right;
 
-            Vector3 aTarget = _playerSpawnPos + fwd * 3.4f - right * 2.2f;
+            Vector3 aTarget = _playerSpawnPos + fwd * 1.4f - right * 3.0f;
             Vector3 alphaPos = FindClearGroundPoint(aTarget.x, aTarget.z, 0.05f, 1.1f);
             var alpha = SpawnHumanoidUnit("SquadMate_Alpha", alphaPos, _playerSpawnRot, isSquadMate: true);
-            alpha.GetComponent<SquadMateAI>()?.Configure(new Vector3(-2.2f, 0f, 3.0f));
+            alpha.GetComponent<SquadMateAI>()?.Configure(new Vector3(-3.0f, 0f, 1.4f));
 
-            Vector3 bTarget = _playerSpawnPos + fwd * 3.4f + right * 2.2f;
+            Vector3 bTarget = _playerSpawnPos + fwd * 1.4f + right * 3.0f;
             Vector3 bravoPos = FindClearGroundPoint(bTarget.x, bTarget.z, 0.05f, 1.1f);
             var bravo = SpawnHumanoidUnit("SquadMate_Bravo", bravoPos, _playerSpawnRot, isSquadMate: true);
-            bravo.GetComponent<SquadMateAI>()?.Configure(new Vector3(2.2f, 0f, 3.0f));
+            bravo.GetComponent<SquadMateAI>()?.Configure(new Vector3(3.0f, 0f, 1.4f));
         }
 
         private static void BuildHostiles()

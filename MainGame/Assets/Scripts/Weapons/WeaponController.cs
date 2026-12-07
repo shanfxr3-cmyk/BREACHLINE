@@ -59,10 +59,31 @@ namespace TacticalFPS
         public Transform ActiveSightPoint => ActiveView?.SightPoint;
         public float CurrentAdsFov => CurrentConfig != null ? CurrentConfig.adsFov : 52f;
 
+        private static WeaponController _activeInstance;
+
         private void Awake()
         {
+            _activeInstance = this;
             int exclude = LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
             hitMask &= ~exclude;
+        }
+
+        private void OnDestroy()
+        {
+            if (_activeInstance == this) _activeInstance = null;
+            if (FPSInputHub.Instance != null)
+            {
+                FPSInputHub.Instance.OnFirePressed -= HandleFirePressed;
+                FPSInputHub.Instance.OnReloadPressed -= HandleReloadPressed;
+                FPSInputHub.Instance.OnSwapWeaponPressed -= CycleWeapon;
+                FPSInputHub.Instance.OnSelectWeaponIndex -= EquipIndex;
+                FPSInputHub.Instance.OnToggleSuppressorPressed -= ToggleSuppressor;
+            }
+        }
+
+        public static void SpawnWorldTracer(Vector3 start, Vector3 end, Color startColor, Color endColor)
+        {
+            _activeInstance?.SpawnTracer(start, end, startColor, endColor);
         }
 
         private void Start()
@@ -103,18 +124,6 @@ namespace TacticalFPS
         {
             StopAllCoroutines();
             _isReloading = false;
-        }
-
-        private void OnDestroy()
-        {
-            if (FPSInputHub.Instance != null)
-            {
-                FPSInputHub.Instance.OnFirePressed -= HandleFirePressed;
-                FPSInputHub.Instance.OnReloadPressed -= HandleReloadPressed;
-                FPSInputHub.Instance.OnSwapWeaponPressed -= CycleWeapon;
-                FPSInputHub.Instance.OnSelectWeaponIndex -= EquipIndex;
-                FPSInputHub.Instance.OnToggleSuppressorPressed -= ToggleSuppressor;
-            }
         }
 
         private void EnsureArsenalLoaded()
@@ -167,6 +176,8 @@ namespace TacticalFPS
         private const int MaxTracers = 16;
         private readonly LineRenderer[] _tracerPool = new LineRenderer[MaxTracers];
         private readonly float[] _tracerEndTimes = new float[MaxTracers];
+        private readonly Color[] _tracerStartCols = new Color[MaxTracers];
+        private readonly Color[] _tracerEndCols = new Color[MaxTracers];
         private int _tracerCursor;
         private readonly GameObject[] _sparkRing = new GameObject[MaxSparks];
         private readonly ParticleSystem[][] _sparkPsCache = new ParticleSystem[MaxSparks][];
@@ -212,6 +223,7 @@ namespace TacticalFPS
                     _states[i].View.Root.SetActive(i == _equippedIndex);
             }
             _recoilStep = 0;
+            fpsController?.NotifyDrawTilt();
             PushHUD();
         }
 
@@ -481,14 +493,18 @@ namespace TacticalFPS
                 else
                 {
                     float a = Mathf.Clamp01(rem / 0.065f);
-                    Color c = new Color(1f, 0.85f, 0.55f, a);
-                    lr.startColor = c;
-                    lr.endColor = new Color(1f, 0.85f, 0.55f, a * 0.35f);
+                    Color sc = _tracerStartCols[i];
+                    Color ec = _tracerEndCols[i];
+                    lr.startColor = new Color(sc.r, sc.g, sc.b, sc.a * a);
+                    lr.endColor = new Color(ec.r, ec.g, ec.b, ec.a * a);
                 }
             }
         }
 
         private void SpawnTracer(Vector3 start, Vector3 end)
+            => SpawnTracer(start, end, new Color(1f, 0.85f, 0.55f, 1f), new Color(1f, 0.85f, 0.55f, 0.35f));
+
+        private void SpawnTracer(Vector3 start, Vector3 end, Color startCol, Color endCol)
         {
             LineRenderer lr = _tracerPool[_tracerCursor];
             if (lr == null)
@@ -507,12 +523,14 @@ namespace TacticalFPS
             }
 
             _tracerEndTimes[_tracerCursor] = Time.time + 0.065f;
+            _tracerStartCols[_tracerCursor] = startCol;
+            _tracerEndCols[_tracerCursor] = endCol;
             _tracerCursor = (_tracerCursor + 1) % MaxTracers;
 
             lr.SetPosition(0, start);
             lr.SetPosition(1, end);
-            lr.startColor = new Color(1f, 0.85f, 0.55f, 1f);
-            lr.endColor = new Color(1f, 0.85f, 0.55f, 0.35f);
+            lr.startColor = startCol;
+            lr.endColor = endCol;
             if (!lr.gameObject.activeSelf)
                 lr.gameObject.SetActive(true);
         }

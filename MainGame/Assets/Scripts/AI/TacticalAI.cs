@@ -76,6 +76,7 @@ namespace TacticalFPS
             _losMask &= ~LayerMask.GetMask("Ignore Raycast", "UI", "Weapon");
             HideSwordProps();
             EnsureHitZones();
+            _cachedColliders = GetComponentsInChildren<Collider>(true);
         }
 
         private void OnEnable()
@@ -290,26 +291,27 @@ namespace TacticalFPS
         {
             CoverNode best = null;
             float bestScore = float.MinValue;
-            Vector3 threatDir = (_lastKnownThreatPos - transform.position).normalized;
+            Vector3 threatVec = _lastKnownThreatPos - transform.position;
+            Vector3 threatDir = threatVec.sqrMagnitude > 0.001f ? threatVec.normalized : Vector3.forward;
 
             for (int i = 0; i < CoverNode.All.Count; i++)
             {
                 CoverNode node = CoverNode.All[i];
                 if (node == null || !node.isActiveAndEnabled || !node.IsAvailableFor(gameObject)) continue;
 
-                float distToThreatSq = (node.transform.position - _lastKnownThreatPos).sqrMagnitude;
+                Vector3 nodeToThreat = _lastKnownThreatPos - node.transform.position;
+                float distToThreatSq = nodeToThreat.sqrMagnitude;
                 if (distToThreatSq < 12.25f || distToThreatSq > 676f) continue;
 
-                Vector3 nodeToThreat = (_lastKnownThreatPos - node.transform.position).normalized;
-                // Cover normal should point away from threat (or shield behind obstacle)
-                float shieldDot = Vector3.Dot(node.CoverNormal, -nodeToThreat);
-                float distToAgent = (transform.position - node.transform.position).magnitude;
-                float score = shieldDot * 4f - distToAgent * 0.25f;
+                Vector3 nodeDir = nodeToThreat * (1f / Mathf.Sqrt(distToThreatSq));
+                float shieldDot = Vector3.Dot(node.CoverNormal, -nodeDir);
+                float distToAgentSq = (transform.position - node.transform.position).sqrMagnitude;
+                float score = shieldDot * 4f - distToAgentSq * 0.018f;
 
                 if (flank)
                 {
-                    float angle = Vector3.Angle(threatDir, (node.transform.position - _lastKnownThreatPos).normalized);
-                    if (angle > 45f && angle < 135f) score += 6f;
+                    float flankDot = Mathf.Abs(Vector3.Dot(threatDir, nodeDir));
+                    if (flankDot < 0.70f) score += 6f;
                 }
 
                 if (score > bestScore)
@@ -359,6 +361,10 @@ namespace TacticalFPS
                     foundHit = true;
                 }
             }
+
+            Vector3 tracerStart = _weaponMount != null && _weaponMount.WeaponRoot != null ? _weaponMount.WeaponRoot.position + dir * 0.32f : eye;
+            Vector3 tracerEnd = foundHit ? nearestHit.point : (eye + dir * 32f);
+            WeaponController.SpawnWorldTracer(tracerStart, tracerEnd, new Color(1.0f, 0.44f, 0.16f, 0.92f), new Color(1.0f, 0.28f, 0.10f, 0.18f));
 
             if (foundHit)
             {
@@ -450,6 +456,9 @@ namespace TacticalFPS
             if (CeasefireInspectMode || _state == AIState.Dead) return;
 
             _health -= damage;
+            AddSuppression(0.32f);
+            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+                _agent.Move(hitDirection * 0.08f);
             if (attacker != null)
             {
                 _lastKnownThreatPos = attacker.transform.position;

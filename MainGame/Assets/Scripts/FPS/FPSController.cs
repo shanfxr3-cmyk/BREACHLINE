@@ -76,6 +76,7 @@ namespace TacticalFPS
         private float _tacSprintBlend;
         private float _inspectTimer;
         private float _reloadAnimEndTime;
+        private float _drawAnimEndTime;
         private bool _wasAds;
         private float _wallLowerBlend;
         private float _stepTimer;
@@ -162,6 +163,12 @@ namespace TacticalFPS
         {
             _inspectTimer = 0f;
             _reloadAnimEndTime = Time.time + Mathf.Clamp(duration, 0.5f, 2.5f);
+        }
+
+        public void NotifyDrawTilt()
+        {
+            _inspectTimer = 0f;
+            _drawAnimEndTime = Time.time + 0.28f;
         }
 
         private void ResolveBonesAndMeshes()
@@ -714,10 +721,14 @@ namespace TacticalFPS
             float targetWallBlend = nearWall ? Mathf.Clamp01(1f - (hit.distance / wallCheckDistance)) : 0f;
             _wallLowerBlend = Mathf.Lerp(_wallLowerBlend, targetWallBlend, 14f * Time.deltaTime);
 
-            // Walk / sprint bob (amplified energetic two-beat drive during CoD tactical sprint)
+            // Organic idle breathing + walk/sprint bob
+            float breathGain = Mathf.Lerp(1f, 0.25f, _adsBlend) * (1f - NormalizedMoveSpeed * 0.6f);
+            float breathPhase = Time.time * 1.45f;
+            Vector3 breathOffset = new Vector3(Mathf.Cos(breathPhase * 0.5f) * 0.0022f, Mathf.Sin(breathPhase) * 0.0032f, 0f) * breathGain;
+
             float bobAmp = Mathf.Lerp(0.012f, 0.002f, _adsBlend) * NormalizedMoveSpeed * (1f + _tacSprintBlend * 0.75f);
             _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(7f, 13.5f, NormalizedMoveSpeed) : 1.5f);
-            Vector3 bobOffset = new Vector3(
+            Vector3 bobOffset = breathOffset + new Vector3(
                 Mathf.Cos(_bobPhase * 0.5f) * bobAmp,
                 Mathf.Sin(_bobPhase) * bobAmp * 1.15f,
                 0f);
@@ -745,11 +756,17 @@ namespace TacticalFPS
                 -38f * _tacSprintBlend,
                 24f * _tacSprintBlend + Mathf.Cos(_bobPhase * 0.5f) * 4f * _tacSprintBlend);
 
-            // Smooth weapon inspect tilt & reload dip
+            // Smooth weapon inspect tilt, reload dip & swap draw rise
             float inspectWeight = _inspectTimer > 0f ? Mathf.Sin(Mathf.Clamp01(_inspectTimer / 2.6f) * Mathf.PI) : 0f;
             float reloadDip = _reloadAnimEndTime > Time.time ? Mathf.Sin(Mathf.Clamp01((_reloadAnimEndTime - Time.time) / 1.4f) * Mathf.PI) : 0f;
-            Vector3 inspectPos = new Vector3(-0.02f, 0.025f, -0.045f) * inspectWeight + new Vector3(-0.03f, -0.10f, -0.04f) * reloadDip;
-            Quaternion inspectRot = Quaternion.Euler(-14f * inspectWeight + 18f * reloadDip, -48f * inspectWeight - 14f * reloadDip, -26f * inspectWeight + 22f * reloadDip);
+            float drawDrop = _drawAnimEndTime > Time.time ? Mathf.Clamp01((_drawAnimEndTime - Time.time) / 0.28f) : 0f;
+            drawDrop *= drawDrop;
+            Vector3 inspectPos = new Vector3(-0.02f, 0.025f, -0.045f) * inspectWeight
+                               + new Vector3(-0.03f, -0.10f, -0.04f) * (reloadDip + drawDrop * 0.9f);
+            Quaternion inspectRot = Quaternion.Euler(
+                -14f * inspectWeight + 18f * reloadDip + 24f * drawDrop,
+                -48f * inspectWeight - 14f * reloadDip,
+                -26f * inspectWeight + 22f * reloadDip);
 
             // Lower/compress when close to wall
             Vector3 wallPosOffset = new Vector3(-0.04f, -0.14f, -0.18f) * _wallLowerBlend;

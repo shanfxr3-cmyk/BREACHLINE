@@ -82,20 +82,20 @@ namespace GTA.Editor
             var mediumAsset = EnsureOrLoadURPAsset(MediumUrpPath, rendererData);
             var lowAsset = EnsureOrLoadURPAsset(LowUrpPath, lowRendererData);
 
-            // LOW tier: Galaxy A71 4G 30 FPS (No SSAO, Hard 512 shadows @ 24m, 0.60x FSR, ACES without Bloom passes)
+            // LOW tier: Galaxy A71 4G 30 FPS (No SSAO, Hardware Bilinear blit, PerVertex point lights, Hard 512 shadows @ 20m)
             ConfigureURPAsset(
                 lowAsset,
                 lowRendererData,
-                renderScale: 0.60f,
-                upscaling: UpscalingFilterSelection.FSR,
+                renderScale: 0.56f,
+                upscaling: UpscalingFilterSelection.Auto,
                 supportsHdr: true,
                 msaaSamples: 1,
                 shadowCascades: 1,
                 mainShadowRes: 512,
-                shadowDistance: 24f,
+                shadowDistance: 20f,
                 softShadows: false,
-                additionalLightMode: LightRenderingMode.PerPixel,
-                maxAdditionalLights: 2,
+                additionalLightMode: LightRenderingMode.PerVertex,
+                maxAdditionalLights: 1,
                 additionalLightShadows: false,
                 requireDepth: false,
                 requireOpaque: false);
@@ -307,14 +307,14 @@ namespace GTA.Editor
                 {
                     var tierAssets = new[] { lowAsset, mediumAsset, highAsset };
                     var tierNames = new[] { "Low", "Medium", "High" };
-                    var pixelLights = new[] { 2, 3, 4 };
+                    var pixelLights = new[] { 1, 3, 4 };
                     var shadowModes = new[] { (int)UnityEngine.ShadowQuality.HardOnly, (int)UnityEngine.ShadowQuality.All, (int)UnityEngine.ShadowQuality.All };
                     var shadowRes = new[] { (int)UnityEngine.ShadowResolution.Medium, (int)UnityEngine.ShadowResolution.High, (int)UnityEngine.ShadowResolution.High };
                     var shadowCascades = new[] { 1, 2, 2 };
-                    var shadowDistances = new[] { 24f, 58f, 90f };
+                    var shadowDistances = new[] { 20f, 58f, 90f };
                     var texLimits = new[] { 0, 0, 0 };
                     var aaSamples = new[] { 0, 2, 4 };
-                    var lodBiases = new[] { 0.64f, 1.0f, 1.45f };
+                    var lodBiases = new[] { 0.58f, 1.0f, 1.45f };
 
                     for (int i = 0; i < Mathf.Min(3, levels.arraySize); i++)
                     {
