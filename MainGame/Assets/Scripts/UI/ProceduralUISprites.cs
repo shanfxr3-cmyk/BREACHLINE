@@ -143,19 +143,6 @@ namespace TacticalFPS
             return FinalizeSprite(name, size, size, a);
         }
 
-        private static Sprite CreateHitMarkerX(string name, int size)
-        {
-            var a = new float[size * size];
-            float c = (size - 1) * 0.5f;
-            const float inner = 7f;
-            const float outer = 20f;
-            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
-            return FinalizeSprite(name, size, size, a);
-        }
-
         private static Sprite CreateRing(string name, int size, bool doubleRing)
         {
             var a = new float[size * size];
@@ -174,19 +161,6 @@ namespace TacticalFPS
                     a[y * size + x] = Mathf.Max(r1, r2);
                 }
             }
-            return FinalizeSprite(name, size, size, a);
-        }
-
-        private static Sprite CreateHitMarkerX(string name, int size)
-        {
-            var a = new float[size * size];
-            float c = (size - 1) * 0.5f;
-            const float inner = 7f;
-            const float outer = 20f;
-            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
             return FinalizeSprite(name, size, size, a);
         }
 
@@ -210,19 +184,6 @@ namespace TacticalFPS
                     a[y * size + x] = Mathf.Max(disc, Mathf.Max(outerRim, Mathf.Max(innerGuide, tick)));
                 }
             }
-            return FinalizeSprite(name, size, size, a);
-        }
-
-        private static Sprite CreateHitMarkerX(string name, int size)
-        {
-            var a = new float[size * size];
-            float c = (size - 1) * 0.5f;
-            const float inner = 7f;
-            const float outer = 20f;
-            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
             return FinalizeSprite(name, size, size, a);
         }
 
@@ -272,19 +233,6 @@ namespace TacticalFPS
                     a[y * size + x] = (topBar || leftBar) ? 0.75f : 0f;
                 }
             }
-            return FinalizeSprite(name, size, size, a);
-        }
-
-        private static Sprite CreateHitMarkerX(string name, int size)
-        {
-            var a = new float[size * size];
-            float c = (size - 1) * 0.5f;
-            const float inner = 7f;
-            const float outer = 20f;
-            DrawCapsule(a, size, size, new Vector2(c - outer, c - outer), new Vector2(c - inner, c - inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c + outer), new Vector2(c + inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c - outer, c + outer), new Vector2(c - inner, c + inner), 1.55f);
-            DrawCapsule(a, size, size, new Vector2(c + outer, c - outer), new Vector2(c + inner, c - inner), 1.55f);
             return FinalizeSprite(name, size, size, a);
         }
 
