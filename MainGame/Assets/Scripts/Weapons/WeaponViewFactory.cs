@@ -81,7 +81,6 @@ namespace TacticalFPS
                 inst.name = "ExternalWeaponMesh";
                 FitExternalWeaponMesh(inst, cfg);
                 SetLayerRecursive(inst, weaponLayer);
-                BuildOpticAndPeqAttachments(cfg, root.transform, bodyMat, accentMat, darkSteelMat, reticleMatOverride, weaponLayer, includePeqBody: true);
             }
             else
             {
@@ -166,7 +165,7 @@ namespace TacticalFPS
             {
                 if (rend == null || rend == flashRend) continue;
                 string rn = rend.name.ToLowerInvariant();
-                if (rn.Contains("bullet") || rn.Contains("cartridge") || rn.Contains("casing") || rn.Contains("shell") || rn.Contains("ammo"))
+                if (rn.Contains("bullet") || rn.Contains("cartridge") || rn.Contains("casing") || rn.Contains("shell") || rn.Contains("ammo") || rn.Contains("round") || rn.Contains("projectile"))
                     rend.enabled = false;
             }
 
@@ -398,18 +397,18 @@ namespace TacticalFPS
                     cfg.sightLocalPos + new Vector3(0f, -0.019f, 0f),
                     new Vector3(0.032f, 0.010f, opticLen),
                     darkSteelMat, weaponLayer);
-                CreatePart("OpticSideL", PrimitiveType.Cube, root,
-                    cfg.sightLocalPos + new Vector3(-0.016f, -0.001f, 0f),
-                    new Vector3(0.0045f, 0.028f, opticLen * 0.72f),
+                CreatePart("OpticPost_L", PrimitiveType.Cylinder, root,
+                    cfg.sightLocalPos + new Vector3(-0.0145f, 0f, 0f),
+                    new Vector3(0.005f, 0.013f, opticLen * 0.45f),
                     bodyMat, weaponLayer);
-                CreatePart("OpticSideR", PrimitiveType.Cube, root,
-                    cfg.sightLocalPos + new Vector3(0.016f, -0.001f, 0f),
-                    new Vector3(0.0045f, 0.028f, opticLen * 0.72f),
+                CreatePart("OpticPost_R", PrimitiveType.Cylinder, root,
+                    cfg.sightLocalPos + new Vector3(0.0145f, 0f, 0f),
+                    new Vector3(0.005f, 0.013f, opticLen * 0.45f),
                     bodyMat, weaponLayer);
-                CreatePart("OpticHood_Top", PrimitiveType.Cube, root,
-                    cfg.sightLocalPos + new Vector3(0f, 0.014f, 0f),
-                    new Vector3(0.036f, 0.0045f, opticLen * 0.74f),
-                    bodyMat, weaponLayer);
+                CreatePart("OpticHood_Top", PrimitiveType.Cylinder, root,
+                    cfg.sightLocalPos + new Vector3(0f, 0.013f, 0f),
+                    new Vector3(0.030f, opticLen * 0.36f, 0.004f),
+                    bodyMat, weaponLayer, Quaternion.Euler(90f, 0f, 0f));
 
                 Material reticleMat = reticleMatOverride != null
                     ? reticleMatOverride
@@ -419,22 +418,9 @@ namespace TacticalFPS
                     reticleMat.EnableKeyword("_EMISSION");
                     reticleMat.SetColor("_EmissionColor", new Color(1.45f, 0.24f, 0.14f, 1f));
                 }
-                // Crisp open-window holographic reticle: center dot + subtle 4-way ticks inside the optic frame
                 CreatePart("OpticReticleDot", PrimitiveType.Sphere, root,
                     cfg.sightLocalPos,
-                    new Vector3(0.0016f, 0.0016f, 0.0016f),
-                    reticleMat, weaponLayer);
-                CreatePart("OpticTick_L", PrimitiveType.Cube, root,
-                    cfg.sightLocalPos + new Vector3(-0.0055f, 0f, 0f),
-                    new Vector3(0.0042f, 0.0006f, 0.0006f),
-                    reticleMat, weaponLayer);
-                CreatePart("OpticTick_R", PrimitiveType.Cube, root,
-                    cfg.sightLocalPos + new Vector3(0.0055f, 0f, 0f),
-                    new Vector3(0.0042f, 0.0006f, 0.0006f),
-                    reticleMat, weaponLayer);
-                CreatePart("OpticTick_B", PrimitiveType.Cube, root,
-                    cfg.sightLocalPos + new Vector3(0f, -0.0055f, 0f),
-                    new Vector3(0.0006f, 0.0042f, 0.0006f),
+                    new Vector3(0.0020f, 0.0020f, 0.0020f),
                     reticleMat, weaponLayer);
             }
             else
@@ -502,14 +488,6 @@ namespace TacticalFPS
                     CreatePart("AI_Magazine", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, -0.065f, 0.04f), new Vector3(0.024f, 0.11f, 0.045f), accentMat, 0, Quaternion.Euler(10f, 0f, 0f));
                     CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.25f), new Vector3(0.015f, 0.13f, 0.015f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
                 }
-
-                Material iffMat = CreateFlatWeaponMaterial(isFriendly ? new Color(0.15f, 0.8f, 1f, 1f) : new Color(0.95f, 0.24f, 0.15f, 1f), 0f, 0.2f);
-                if (iffMat != null)
-                {
-                    iffMat.EnableKeyword("_EMISSION");
-                    iffMat.SetColor("_EmissionColor", isFriendly ? new Color(0.2f, 1.1f, 1.5f, 1f) : new Color(1.4f, 0.25f, 0.15f, 1f));
-                }
-                CreatePart("AI_IFFMarker", PrimitiveType.Cube, propRoot.transform, new Vector3(0f, 0.034f, 0.02f), new Vector3(0.012f, 0.009f, 0.024f), iffMat, 0);
 
                 gripPt = CreateSocket("AI_GripPoint", propRoot.transform, new Vector3(0f, -0.045f, -0.06f), Quaternion.identity);
                 supportPt = CreateSocket("AI_SupportPoint", propRoot.transform, new Vector3(0f, -0.025f, 0.14f), Quaternion.identity);

@@ -162,13 +162,13 @@ namespace GTA.Editor
                 cfg.kickPitchDeg = 4.2f;
                 cfg.supportsSuppressor = true;
                 cfg.startSuppressed = true;
-                cfg.opticType = OpticType.Reflex;
-                cfg.adsFov = 44f;
+                cfg.opticType = OpticType.Iron;
+                cfg.adsFov = 48f;
                 cfg.receiverLength = 0.40f;
                 cfg.barrelLength = 0.38f;
                 cfg.gripLocalPos = new Vector3(0f, -0.070f, -0.055f);
                 cfg.supportLocalPos = new Vector3(0f, -0.046f, 0.105f);
-                cfg.sightLocalPos = new Vector3(0f, 0.064f, 0.015f);
+                cfg.sightLocalPos = new Vector3(0f, 0.048f, 0.015f);
                 cfg.muzzleLocalPos = new Vector3(0f, 0.02f, 0.46f);
                 cfg.primaryColor = new Color(0.16f, 0.16f, 0.15f, 1f);
                 cfg.accentColor = new Color(0.32f, 0.29f, 0.23f, 1f);

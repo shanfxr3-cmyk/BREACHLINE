@@ -118,18 +118,18 @@ namespace TacticalFPS
                 Camera cam = fpsController != null ? fpsController.FPSCamera : Camera.main;
                 if (cam != null)
                 {
-                    // Estimate brightness from forward ray + indoor/outdoor sun exposure without GPU readback cost
-                    float baseExp = 0.04f;
+                    // Subtle bodycam iris adaptation without blowing out sunlit highlights
+                    float baseExp = 0.0f;
                     if (Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit hit, 14f, ~0, QueryTriggerInteraction.Ignore))
                     {
                         float distFactor = 1f - Mathf.Clamp01(hit.distance / 14f);
-                        baseExp = Mathf.Lerp(-0.06f, 0.14f, distFactor);
+                        baseExp = Mathf.Lerp(-0.04f, 0.06f, distFactor);
                     }
                     else
                     {
-                        baseExp = -0.14f; // bright open sky compresses iris slightly
+                        baseExp = -0.08f;
                     }
-                    _targetExposure = Mathf.Lerp(0.04f, baseExp, intensity);
+                    _targetExposure = Mathf.Lerp(0.0f, baseExp, intensity);
                 }
             }
 
@@ -193,23 +193,23 @@ namespace TacticalFPS
 
             if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
             bloom.active = true;
-            bloom.threshold.Override(1.08f);
-            bloom.intensity.Override(0.28f);
-            bloom.scatter.Override(0.65f);
-            bloom.clamp.Override(2.0f);
+            bloom.threshold.Override(1.15f);
+            bloom.intensity.Override(0.20f);
+            bloom.scatter.Override(0.62f);
+            bloom.clamp.Override(1.8f);
             bloom.highQualityFiltering.Override(QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low);
 
             if (!profile.TryGet(out SplitToning split)) split = profile.Add<SplitToning>(true);
             split.active = true;
-            split.shadows.Override(new Color(0.76f, 0.85f, 0.95f, 1f));
-            split.highlights.Override(new Color(1.08f, 0.95f, 0.78f, 1f));
-            split.balance.Override(-14f);
+            split.shadows.Override(new Color(0.74f, 0.84f, 0.96f, 1f));
+            split.highlights.Override(new Color(1.06f, 0.94f, 0.78f, 1f));
+            split.balance.Override(-10f);
 
             if (!profile.TryGet(out LiftGammaGain lgg)) lgg = profile.Add<LiftGammaGain>(true);
             lgg.active = true;
-            lgg.lift.Override(new Vector4(0.98f, 0.99f, 1.01f, -0.02f));
+            lgg.lift.Override(new Vector4(0.97f, 0.99f, 1.02f, -0.02f));
             lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0f));
-            lgg.gain.Override(new Vector4(1.03f, 1.00f, 0.96f, 0.02f));
+            lgg.gain.Override(new Vector4(1.03f, 1.00f, 0.96f, 0.01f));
 
             if (!profile.TryGet(out Tonemapping tone)) tone = profile.Add<Tonemapping>(true);
             tone.active = true;
@@ -223,25 +223,24 @@ namespace TacticalFPS
             bool active = intensity > 0.02f;
             bool isMedOrHigh = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low;
 
-            _lens.active = active;
-            _lens.intensity.Override(-0.10f * intensity);
-            _lens.scale.Override(Mathf.Lerp(1f, 1.045f, intensity));
+            // Keep LensDistortion off so edge UVs never clamp-smear along viewport borders
+            _lens.active = false;
 
             _vignette.active = active;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));
-            _vignette.intensity.Override(0.24f * intensity);
+            _vignette.intensity.Override(0.16f * intensity);
             _vignette.smoothness.Override(0.45f);
             _vignette.rounded.Override(true);
 
             _grain.active = isMedOrHigh && active;
             _grain.type.Override(FilmGrainLookup.Medium3);
-            _grain.intensity.Override(0.24f * intensity);
+            _grain.intensity.Override(0.10f * intensity);
             _grain.response.Override(0.8f);
 
             _colorAdj.active = true;
-            _colorAdj.postExposure.Override(0.06f);
-            _colorAdj.contrast.Override(Mathf.Lerp(10f, 16f, intensity));
-            _colorAdj.saturation.Override(Mathf.Lerp(-6f, -12f, intensity));
+            _colorAdj.postExposure.Override(0.0f);
+            _colorAdj.contrast.Override(Mathf.Lerp(12f, 17f, intensity));
+            _colorAdj.saturation.Override(Mathf.Lerp(4f, -2f, intensity));
         }
 
         private void BuildTimestampOverlay()

@@ -2,8 +2,8 @@ Shader "GTA/PhotorealSky"
 {
     Properties
     {
-        _ZenithColor ("Zenith Sky Color", Color) = (0.18, 0.27, 0.36, 1.0)
-        _HorizonColor ("Horizon Mist Color", Color) = (0.43, 0.49, 0.46, 1.0)
+        _ZenithColor ("Zenith Sky Color", Color) = (0.16, 0.28, 0.42, 1.0)
+        _HorizonColor ("Horizon Mist Color", Color) = (0.45, 0.52, 0.56, 1.0)
         _GroundColor ("Ground Bounce Color", Color) = (0.12, 0.14, 0.11, 1.0)
         _SunColor ("Sun Core & Halo Color", Color) = (1.35, 1.12, 0.82, 1.0)
         _CloudColor ("Overcast Cloud Color", Color) = (0.50, 0.54, 0.52, 1.0)

@@ -47,7 +47,7 @@ namespace TacticalFPS
         [SerializeField] private float jumpHeight = 1.1f;
 
         [Header("Weapon AimRoot & Wall Lowering")]
-        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.135f, -0.135f, 0.24f);
+        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.155f, -0.125f, 0.27f);
         [SerializeField] private float adsEyeDistance = 0.20f;
         [SerializeField] private float wallCheckDistance = 0.62f;
         [SerializeField] private LayerMask wallMask = ~0;
@@ -376,23 +376,13 @@ namespace TacticalFPS
                 if (gloveMat.HasProperty("_Smoothness")) gloveMat.SetFloat("_Smoothness", 0.34f);
             }
 
-            Material armorMat = baseMat != null ? new Material(baseMat) : null;
-            if (armorMat != null)
-            {
-                armorMat.SetColor("_BaseColor", new Color(0.04f, 0.05f, 0.05f, 1f));
-                if (armorMat.HasProperty("_BaseMap")) armorMat.SetTexture("_BaseMap", null);
-                if (armorMat.HasProperty("_Metallic")) armorMat.SetFloat("_Metallic", 0.22f);
-                if (armorMat.HasProperty("_Smoothness")) armorMat.SetFloat("_Smoothness", 0.44f);
-            }
-
             int playerLayer = LayerMask.NameToLayer("Player");
-            // Forearms + multi-part ballistic tactical gloves (skip UpperArms so nothing clips near cameraMount)
-            AttachSleeveSegment(transform, _rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.038f, sleeveMat, playerLayer);
-            AttachSleeveSegment(transform, _lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.038f, sleeveMat, playerLayer);
+            AttachSleeveSegment(transform, _rLowerArm, _rHand, "FPS_Sleeve_R_Forearm", 0.036f, sleeveMat, playerLayer);
+            AttachSleeveSegment(transform, _lLowerArm, _lHand, "FPS_Sleeve_L_Forearm", 0.036f, sleeveMat, playerLayer);
             if (!forearmsOnly)
             {
-                AttachHandGlove(transform, _rHand, "FPS_Glove_R", gloveMat, armorMat, playerLayer);
-                AttachHandGlove(transform, _lHand, "FPS_Glove_L", gloveMat, armorMat, playerLayer);
+                AttachHandGlove(transform, _rHand, "FPS_Glove_R", gloveMat, playerLayer);
+                AttachHandGlove(transform, _lHand, "FPS_Glove_L", gloveMat, playerLayer);
             }
         }
 
@@ -414,14 +404,14 @@ namespace TacticalFPS
             seg.AddComponent<WorldBoneFollower>().ConfigureSegment(fromBone, toBone, radius);
         }
 
-        private static void AttachHandGlove(Transform safeRoot, Transform handBone, string name, Material gloveMat, Material armorMat, int layer)
+        private static void AttachHandGlove(Transform safeRoot, Transform handBone, string name, Material gloveMat, int layer)
         {
             if (safeRoot == null || handBone == null) return;
-            var glove = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var glove = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             glove.name = name;
             Destroy(glove.GetComponent<Collider>());
             glove.transform.SetParent(safeRoot, false);
-            glove.transform.localScale = new Vector3(0.068f, 0.030f, 0.082f);
+            glove.transform.localScale = new Vector3(0.072f, 0.040f, 0.092f);
             if (layer >= 0) glove.layer = layer;
             var r = glove.GetComponent<Renderer>();
             if (r != null)
@@ -429,29 +419,7 @@ namespace TacticalFPS
                 if (gloveMat != null) r.sharedMaterial = gloveMat;
                 r.shadowCastingMode = ShadowCastingMode.Off;
             }
-
-            // Polymer knuckle guard & ribbed wrist cuff attached cleanly inside glove space
-            CreateGloveDetail("KnuckleGuard", glove.transform, new Vector3(0f, 0.42f, 0.08f), new Vector3(0.95f, 0.36f, 0.34f), armorMat, layer);
-            CreateGloveDetail("WristCuff", glove.transform, new Vector3(0f, 0f, -0.46f), new Vector3(1.06f, 1.10f, 0.28f), armorMat, layer);
-
-            glove.AddComponent<WorldBoneFollower>().ConfigureAttachment(handBone, new Vector3(0f, 0f, 0.032f), Quaternion.identity);
-        }
-
-        private static void CreateGloveDetail(string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat, int layer)
-        {
-            var part = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            part.name = name;
-            Destroy(part.GetComponent<Collider>());
-            part.transform.SetParent(parent, false);
-            part.transform.localPosition = localPos;
-            part.transform.localScale = localScale;
-            if (layer >= 0) part.layer = layer;
-            var r = part.GetComponent<Renderer>();
-            if (r != null)
-            {
-                if (mat != null) r.sharedMaterial = mat;
-                r.shadowCastingMode = ShadowCastingMode.Off;
-            }
+            glove.AddComponent<WorldBoneFollower>().ConfigureAttachment(handBone, new Vector3(0f, 0f, 0.03f), Quaternion.identity);
         }
 
         private void EnsureCameraAndAimRoot()

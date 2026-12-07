@@ -18,10 +18,15 @@ namespace GTA.Mobile
 
         public static PerformanceOverlay Instance { get; private set; }
 
+        private GameObject _panelGo;
+        private GameObject _tierBtnGo;
+        private GameObject _benchBtnGo;
         private Text _statsText;
         private Text _benchResultText;
         private Text _tierBtnText;
         private Text _benchBtnText;
+        private Text _toggleHudText;
+        private bool _statsVisible = true;
 
         private readonly StringBuilder _sb = new StringBuilder(256);
         private float _accumTime;
@@ -107,6 +112,7 @@ namespace GTA.Mobile
 
             // Top-left compact translucent glass card with 1px icy-steel hairline rim
             var panelGo = new GameObject("PerfPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            _panelGo = panelGo;
             panelGo.transform.SetParent(canvasGo.transform, false);
             var panelRt = panelGo.GetComponent<RectTransform>();
             panelRt.anchorMin = new Vector2(0f, 1f);
@@ -118,7 +124,7 @@ namespace GTA.Mobile
             var panelImg = panelGo.GetComponent<Image>();
             panelImg.sprite = ProceduralUISprites.RoundedPanel;
             panelImg.type = Image.Type.Sliced;
-            panelImg.color = new Color(0.05f, 0.08f, 0.12f, 0.35f);
+            panelImg.color = new Color(0.05f, 0.08f, 0.12f, 0.24f);
             panelImg.raycastTarget = false;
 
             var rimGo = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -149,11 +155,16 @@ namespace GTA.Mobile
             benchRt.offsetMax = new Vector2(-14f, -2f);
             _benchResultText.text = "BENCH: Ready (12s sweep)";
 
-            // Sleek glass pill buttons row directly below the card
-            _tierBtnText = CreateButton(canvasGo.transform, "Btn_Tier", font, new Vector2(36f, -112f), new Vector2(154f, 36f),
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f), OnTierButtonClicked);
-            _benchBtnText = CreateButton(canvasGo.transform, "Btn_Bench", font, new Vector2(200f, -112f), new Vector2(174f, 36f),
-                new Color(0.24f, 0.15f, 0.07f, 0.40f), new Color(0.96f, 0.72f, 0.25f, 0.48f), OnBenchButtonClicked);
+            // Sleek glass pill buttons row directly below the card + subtle toggle to hide debug stats cleanly
+            _tierBtnText = CreateButton(canvasGo.transform, "Btn_Tier", font, new Vector2(36f, -112f), new Vector2(144f, 34f),
+                new Color(0.05f, 0.08f, 0.12f, 0.28f), new Color(0.84f, 0.92f, 0.98f, 0.24f), OnTierButtonClicked);
+            _tierBtnGo = _tierBtnText.transform.parent.gameObject;
+            _benchBtnText = CreateButton(canvasGo.transform, "Btn_Bench", font, new Vector2(188f, -112f), new Vector2(158f, 34f),
+                new Color(0.24f, 0.15f, 0.07f, 0.32f), new Color(0.96f, 0.72f, 0.25f, 0.40f), OnBenchButtonClicked);
+            _benchBtnGo = _benchBtnText.transform.parent.gameObject;
+            _toggleHudText = CreateButton(canvasGo.transform, "Btn_ToggleStats", font, new Vector2(474f, -18f), new Vector2(88f, 30f),
+                new Color(0.05f, 0.08f, 0.12f, 0.24f), new Color(0.84f, 0.92f, 0.98f, 0.20f), ToggleStatsVisibility);
+            _toggleHudText.text = "CLEAN";
 
             RefreshOverlayText();
         }
@@ -221,6 +232,15 @@ namespace GTA.Mobile
             label.rectTransform.offsetMin = Vector2.zero;
             label.rectTransform.offsetMax = Vector2.zero;
             return label;
+        }
+
+        private void ToggleStatsVisibility()
+        {
+            _statsVisible = !_statsVisible;
+            if (_panelGo != null) _panelGo.SetActive(_statsVisible);
+            if (_tierBtnGo != null) _tierBtnGo.SetActive(_statsVisible);
+            if (_benchBtnGo != null) _benchBtnGo.SetActive(_statsVisible);
+            if (_toggleHudText != null) _toggleHudText.text = _statsVisible ? "CLEAN" : "STATS";
         }
 
         private void OnTierButtonClicked()
