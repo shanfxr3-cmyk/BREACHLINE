@@ -1163,9 +1163,13 @@ namespace GTA.Editor
                         mat.EnableKeyword("_ALPHATEST_ON");
                         mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
                     }
-                    else if (isNaturePack)
+                    else if (isNaturePack && (lower.Contains("cliff") || lower.Contains("cave") || lower.Contains("hive")))
                     {
                         mat.SetFloat("_Cull", 0f);
+                    }
+                    else if (isNaturePack)
+                    {
+                        mat.SetFloat("_Cull", 2f);
                     }
                     mat.enableInstancing = true;
                 }

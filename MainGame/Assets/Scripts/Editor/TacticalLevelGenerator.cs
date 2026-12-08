@@ -91,12 +91,12 @@ namespace GTA.Editor
             RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.21f, 1f);
             RenderSettings.ambientIntensity = 0.90f;
 
-            // Crystal-clear foreground (0-26m zero fog washout) fading cleanly into slate horizon air
+            // Crystal-clear foreground & crisp midground (0-32m zero fog washout) fading cleanly into horizon air
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.45f, 0.52f, 0.56f, 1f);
-            RenderSettings.fogStartDistance = 24f;
-            RenderSettings.fogEndDistance = 150f;
+            RenderSettings.fogColor = new Color(0.44f, 0.52f, 0.58f, 1f);
+            RenderSettings.fogStartDistance = 32f;
+            RenderSettings.fogEndDistance = 168f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();

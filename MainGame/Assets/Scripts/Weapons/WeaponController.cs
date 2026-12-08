@@ -93,6 +93,7 @@ namespace TacticalFPS
             if (audioManager == null) audioManager = FindFirstObjectByType<TacticalAudioManager>();
 
             _sparksPrefab = Resources.Load<GameObject>("VFX/SparksEffect");
+            EnsureSparkSlot(0);
             EnsureArsenalLoaded();
             BuildArsenalViews();
 
@@ -336,6 +337,7 @@ namespace TacticalFPS
 
             float adsDamp = fpsController != null ? Mathf.Lerp(1f, 0.72f, fpsController.AdsBlend) : 1f;
             fpsController?.AddLookKick(patternKick.y * adsDamp, patternKick.x * adsDamp);
+            FPSTouchHUD.Instance?.PulseCrosshairFire();
             fpsController?.AddRecoilImpulse(
                 new Vector3(0f, 0f, cfg.kickbackPosZ),
                 new Vector3(-cfg.kickPitchDeg, UnityEngine.Random.Range(-0.8f, 0.8f), UnityEngine.Random.Range(-1.4f, 1.4f)));
@@ -403,10 +405,12 @@ namespace TacticalFPS
                 var hitZone = hit.collider.GetComponent<HitZone>();
                 if (hitZone != null && hitZone.ForwardDamage(remainingDamage, hit.point, hit.normal, dir, attacker))
                 {
-                    bool crit = hitZone.ZoneType == HitZoneType.Head;
+                    var aiOwner = hit.collider.GetComponentInParent<TacticalAI>();
+                    bool killed = aiOwner != null && !aiOwner.IsAlive;
+                    bool crit = hitZone.ZoneType == HitZoneType.Head || killed;
                     FPSTouchHUD.Instance?.ShowHitMarker(crit);
                     TacticalHapticsManager.Instance?.TriggerHitConfirm(crit);
-                    MissionManager.Instance?.RegisterHit(crit);
+                    MissionManager.Instance?.RegisterHit(hitZone.ZoneType == HitZoneType.Head);
                     audioManager?.PlayBulletImpact(hit.point);
                     break;
                 }
@@ -415,8 +419,10 @@ namespace TacticalFPS
                 if (directDamageable != null)
                 {
                     directDamageable.ApplyDamage(remainingDamage, hit.point, hit.normal, dir, HitZoneType.Torso, attacker);
-                    FPSTouchHUD.Instance?.ShowHitMarker(false);
-                    TacticalHapticsManager.Instance?.TriggerHitConfirm(false);
+                    var aiOwner = hit.collider.GetComponentInParent<TacticalAI>();
+                    bool killed = aiOwner != null && !aiOwner.IsAlive;
+                    FPSTouchHUD.Instance?.ShowHitMarker(killed);
+                    TacticalHapticsManager.Instance?.TriggerHitConfirm(killed);
                     MissionManager.Instance?.RegisterHit(false);
                     audioManager?.PlayBulletImpact(hit.point);
                     break;
@@ -559,12 +565,9 @@ namespace TacticalFPS
             _decalPool.Enqueue(decal);
         }
 
-        private void SpawnImpactSparks(Vector3 point, Vector3 normal)
+        private GameObject EnsureSparkSlot(int slot)
         {
-            if (_sparksPrefab == null) return;
-            int slot = _sparkCursor;
-            _sparkCursor = (_sparkCursor + 1) % MaxSparks;
-
+            if (_sparksPrefab == null) return null;
             GameObject fx = _sparkRing[slot];
             if (fx == null)
             {
@@ -572,9 +575,21 @@ namespace TacticalFPS
                 fx.name = $"BulletSparksFX_{slot}";
                 foreach (var rend in fx.GetComponentsInChildren<ParticleSystemRenderer>(true))
                     rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                fx.SetActive(false);
                 _sparkRing[slot] = fx;
                 _sparkPsCache[slot] = fx.GetComponentsInChildren<ParticleSystem>(true);
             }
+            return fx;
+        }
+
+        private void SpawnImpactSparks(Vector3 point, Vector3 normal)
+        {
+            if (_sparksPrefab == null) return;
+            int slot = _sparkCursor;
+            _sparkCursor = (_sparkCursor + 1) % MaxSparks;
+
+            GameObject fx = EnsureSparkSlot(slot);
+            if (fx == null) return;
 
             fx.transform.SetPositionAndRotation(point + normal * 0.02f, Quaternion.LookRotation(normal));
             if (!fx.activeSelf) fx.SetActive(true);

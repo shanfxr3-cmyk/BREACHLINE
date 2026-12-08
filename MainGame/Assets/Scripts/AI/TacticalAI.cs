@@ -62,6 +62,7 @@ namespace TacticalFPS
         private bool _lastAnimCrouch;
         private bool _lastAnimCarrying;
         private Collider[] _cachedColliders;
+        private Vector3 _lastHitDir;
 
         public bool IsAlive => _state != AIState.Dead;
         public AIState CurrentState => _state;
@@ -455,6 +456,7 @@ namespace TacticalFPS
         {
             if (CeasefireInspectMode || _state == AIState.Dead) return;
 
+            _lastHitDir = hitDirection.sqrMagnitude > 0.001f ? hitDirection.normalized : -transform.forward;
             _health -= damage;
             AddSuppression(0.32f);
             if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
@@ -488,9 +490,34 @@ namespace TacticalFPS
                 _animator.enabled = false;
 
             MissionManager.Instance?.RegisterHostileEliminated();
-            transform.rotation *= Quaternion.Euler(82f, 0f, 0f);
             enabled = false;
+            StartCoroutine(CollapseRoutine());
             Destroy(gameObject, 6f);
+        }
+
+        private System.Collections.IEnumerator CollapseRoutine()
+        {
+            Vector3 startPos = transform.position;
+            Quaternion startRot = transform.rotation;
+            Vector3 flatHit = new Vector3(_lastHitDir.x, 0f, _lastHitDir.z);
+            if (flatHit.sqrMagnitude < 0.01f) flatHit = -transform.forward;
+            else flatHit.Normalize();
+
+            Vector3 tipAxis = Vector3.Cross(Vector3.up, flatHit);
+            if (tipAxis.sqrMagnitude < 0.01f) tipAxis = transform.right;
+            Quaternion endRot = Quaternion.AngleAxis(84f, tipAxis.normalized) * startRot;
+
+            const float duration = 0.26f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float ease = t * t * (3f - 2f * t);
+                transform.rotation = Quaternion.Slerp(startRot, endRot, ease);
+                transform.position = startPos + Vector3.down * (0.16f * ease);
+                yield return null;
+            }
         }
 
         public static void BroadcastNearMiss(Vector3 rayOrigin, Vector3 rayDir, float maxDist, GameObject attacker)

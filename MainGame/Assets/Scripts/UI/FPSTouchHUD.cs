@@ -35,6 +35,7 @@ namespace TacticalFPS
         private RectTransform _hitmarkerRt;
         private float _hitmarkerTimer;
         private bool _hitmarkerCritical;
+        private float _crosshairKick;
         private FPSController _fpsController;
 
         private Slider _bodycamSlider;
@@ -105,11 +106,15 @@ namespace TacticalFPS
             ProcessMultiTouch();
             UpdateDynamicVisibility();
 
+            _crosshairKick = Mathf.MoveTowards(_crosshairKick, 0f, 2.8f * Time.deltaTime);
+
             if (_crosshairReticle != null)
             {
                 float adsHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.AdsBlend * 1.45f) : 1f;
                 float sprintHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.TacSprintBlend * 0.7f) : 1f;
                 _crosshairReticle.color = new Color(1f, 1f, 1f, 0.65f * adsHide * sprintHide);
+                float moveExpand = _fpsController != null ? _fpsController.NormalizedMoveSpeed * 0.32f : 0f;
+                _crosshairReticle.rectTransform.localScale = Vector3.one * (1f + moveExpand + _crosshairKick);
             }
 
             if (_hitmarkerImg != null)
@@ -123,7 +128,7 @@ namespace TacticalFPS
                         ? new Color(1f, 0.24f, 0.18f, t)
                         : new Color(1f, 0.98f, 0.94f, t * 0.95f);
                     if (_hitmarkerRt != null)
-                        _hitmarkerRt.localScale = Vector3.one * Mathf.Lerp(0.92f, 1.32f, t);
+                        _hitmarkerRt.localScale = Vector3.one * Mathf.Lerp(0.94f, _hitmarkerCritical ? 1.48f : 1.28f, t);
                 }
                 else if (_hitmarkerImg.enabled)
                 {
@@ -327,6 +332,11 @@ namespace TacticalFPS
         {
             ResetStickOnly();
             _lookTouchId = -1;
+        }
+
+        public void PulseCrosshairFire()
+        {
+            _crosshairKick = Mathf.Min(0.45f, _crosshairKick + 0.18f);
         }
 
         public void ShowHitMarker(bool critical = false)

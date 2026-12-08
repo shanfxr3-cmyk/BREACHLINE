@@ -37,6 +37,7 @@ namespace GTA.Mobile
         // Deterministic benchmark state (zero per-frame allocations)
         private bool _isBenchmarking;
         private float _benchElapsed;
+        private int _lastBenchQuarter = -1;
 
         public bool IsBenchmarking => _isBenchmarking;
         private readonly float[] _benchFrameTimes = new float[MaxBenchmarkSamples];
@@ -281,6 +282,7 @@ namespace GTA.Mobile
         {
             _isBenchmarking = true;
             _benchElapsed = 0f;
+            _lastBenchQuarter = -1;
             _benchSampleCount = 0;
             _lastBenchSummary = string.Empty;
             if (_benchBtnText != null) _benchBtnText.text = "STOP BENCH";
@@ -345,8 +347,12 @@ namespace GTA.Mobile
             GTAInputManager.Instance?.SetBenchmarkInput(true, move, look, aim);
             TacticalFPS.FPSInputHub.Instance?.SetBenchmarkInput(true, move, look, aim);
 
-            if (_benchResultText != null)
+            int qStep = Mathf.FloorToInt(_benchElapsed * 4f);
+            if (_benchResultText != null && qStep != _lastBenchQuarter)
+            {
+                _lastBenchQuarter = qStep;
                 _benchResultText.text = $"BENCH RUNNING... {_benchElapsed:F1} / {BenchmarkDurationSeconds:0}s";
+            }
 
             if (_benchElapsed >= BenchmarkDurationSeconds)
                 StopBenchmark(completed: true);
