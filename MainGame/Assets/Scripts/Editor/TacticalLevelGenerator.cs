@@ -13,9 +13,10 @@ using TacticalFPS;
 namespace GTA.Editor
 {
     /// <summary>
-    /// Builds the BREACHLINE tactical testing scene (Assets/Scenes/TacticalCQB.unity):
-    /// endless flat white starter test floor at y = 0 with clean studio lighting,
-    /// runtime-baked NavMesh, grounded FPS rig, SquadMates, Hostiles, and Objectives.
+    /// Builds the BREACHLINE Killhouse CQB Arena (Assets/Scenes/TacticalCQB.unity):
+    /// endless flat white studio tarmac at y = 0 framing a clean 3-lane mobile-optimized tactical CQB compound
+    /// (Shipping Container Flank + Jersey Barrier Courtyard + Penetrable Wood & Breach Structure)
+    /// with SurfaceTags, CoverNodes, runtime-baked NavMesh, SquadMates, Hostiles, and Objectives.
     /// </summary>
     public static class TacticalLevelGenerator
     {
@@ -41,7 +42,7 @@ namespace GTA.Editor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             ConfigureEnvironmentLighting();
-            BuildFlatWhiteTestFloor();
+            BuildKillhouseArena();
             Physics.SyncTransforms();
 
             BuildAudioAndMission();
@@ -53,7 +54,7 @@ namespace GTA.Editor
             EditorSceneManager.SaveScene(scene, ScenePath);
             RegisterBuildScenes();
             AssetDatabase.SaveAssets();
-            Debug.Log($"[TacticalLevelGenerator] Generated endless flat white test floor level at {ScenePath}");
+            Debug.Log($"[TacticalLevelGenerator] Generated BREACHLINE Shoot-House CQB arena on endless white studio floor at {ScenePath}");
         }
 
         private static void ConfigureEnvironmentLighting()
@@ -62,41 +63,41 @@ namespace GTA.Editor
                 ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/GTA_GoldenHourSky.mat");
             if (sky != null)
             {
-                if (sky.HasProperty("_ZenithColor")) sky.SetColor("_ZenithColor", new Color(0.76f, 0.84f, 0.94f, 1f));
-                if (sky.HasProperty("_HorizonColor")) sky.SetColor("_HorizonColor", new Color(0.92f, 0.94f, 0.96f, 1f));
+                if (sky.HasProperty("_ZenithColor")) sky.SetColor("_ZenithColor", new Color(0.70f, 0.80f, 0.92f, 1f));
+                if (sky.HasProperty("_HorizonColor")) sky.SetColor("_HorizonColor", new Color(0.91f, 0.93f, 0.96f, 1f));
                 EditorUtility.SetDirty(sky);
                 RenderSettings.skybox = sky;
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.72f, 0.78f, 0.86f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.68f, 0.70f, 0.72f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.58f, 0.60f, 0.62f, 1f);
-            RenderSettings.ambientIntensity = 0.75f;
+            RenderSettings.ambientSkyColor = new Color(0.70f, 0.77f, 0.86f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.64f, 0.66f, 0.69f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.54f, 0.56f, 0.58f, 1f);
+            RenderSettings.ambientIntensity = 0.78f;
 
-            // Blend distant white floor seamlessly into bright horizon
+            // Blend endless outer floor seamlessly into pale studio horizon
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.92f, 0.94f, 0.96f, 1f);
-            RenderSettings.fogStartDistance = 95f;
+            RenderSettings.fogColor = new Color(0.91f, 0.93f, 0.96f, 1f);
+            RenderSettings.fogStartDistance = 90f;
             RenderSettings.fogEndDistance = 240f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.98f, 0.95f, 1f);
-            sun.intensity = 1.15f;
+            sun.color = new Color(1.0f, 0.97f, 0.92f, 1f);
+            sun.intensity = 1.25f;
             sun.shadows = LightShadows.Hard;
-            sun.shadowStrength = 0.52f;
+            sun.shadowStrength = 0.56f;
             sun.shadowBias = 0.025f;
             sun.shadowNormalBias = 0.28f;
-            sunGo.transform.rotation = Quaternion.Euler(48f, -28f, 0f);
+            sunGo.transform.rotation = Quaternion.Euler(46f, -30f, 0f);
             RenderSettings.sun = sun;
         }
 
         private static float SampleTerrainWorldY(float wx, float wz) => _valleyCenter.y;
 
-        private static void BuildFlatWhiteTestFloor()
+        private static void BuildKillhouseArena()
         {
             int envLayer = LayerMask.NameToLayer("Environment");
             if (envLayer < 0) envLayer = 0;
@@ -106,15 +107,16 @@ namespace GTA.Editor
             var navRoot = new GameObject("NavMeshRoot");
             navRoot.layer = envLayer;
             var navBuilder = navRoot.AddComponent<RuntimeNavMeshBuilder>();
-            navBuilder.ConfigureBounds(Vector3.zero, new Vector3(360f, 30f, 360f), 0.45f);
+            navBuilder.ConfigureBounds(new Vector3(0f, 3f, 26f), new Vector3(84f, 24f, 96f), 0.35f);
 
+            // 1) Endless White Starter Studio Floor (1200m x 1200m at y = 0)
             var floorGo = GameObject.CreatePrimitive(PrimitiveType.Plane);
             floorGo.name = "TestRange_WhiteFloor";
             floorGo.layer = envLayer;
             floorGo.transform.SetParent(navRoot.transform, false);
             floorGo.transform.position = Vector3.zero;
             floorGo.transform.rotation = Quaternion.identity;
-            floorGo.transform.localScale = new Vector3(120f, 1f, 120f); // 1200m x 1200m endless flat starter plane
+            floorGo.transform.localScale = new Vector3(120f, 1f, 120f);
 
             var meshCol = floorGo.GetComponent<Collider>();
             if (meshCol != null) Object.DestroyImmediate(meshCol);
@@ -122,16 +124,191 @@ namespace GTA.Editor
             boxCol.center = new Vector3(0f, -0.05f, 0f);
             boxCol.size = new Vector3(10f, 0.1f, 10f);
 
-            var rend = floorGo.GetComponent<Renderer>();
-            if (rend != null)
+            var floorRend = floorGo.GetComponent<Renderer>();
+            if (floorRend != null)
             {
-                rend.sharedMaterial = GetOrCreateWhiteTestFloorMaterial();
-                rend.shadowCastingMode = ShadowCastingMode.Off;
-                rend.receiveShadows = true;
+                floorRend.sharedMaterial = GetOrCreateWhiteTestFloorMaterial();
+                floorRend.shadowCastingMode = ShadowCastingMode.Off;
+                floorRend.receiveShadows = true;
             }
             floorGo.AddComponent<SurfaceTag>().Configure(SurfaceMaterial.Concrete, 4);
 
+            // Materials from TacticalAssetGenerator modular PBR kit
+            Material matWall = LoadMat("Tac_WallExterior");
+            Material matDrywall = LoadMat("Tac_DrywallPartition");
+            Material matBarrier = LoadMat("Tac_ConcreteBarrier");
+            Material matContainer = LoadMat("Tac_ContainerRust");
+            Material matMetalCrate = LoadMat("Tac_MetalCrate");
+            Material matWood = LoadMat("Tac_WoodCover");
+            Material matSteel = LoadMat("Tac_SteelDark");
+            Material matConcFloor = LoadMat("Tac_ConcreteFloor");
+
+            var arenaRoot = new GameObject("Killhouse_Arena");
+            arenaRoot.layer = envLayer;
+            arenaRoot.transform.SetParent(navRoot.transform, false);
+
+            var coverRoot = new GameObject("Killhouse_CoverNodes");
+            coverRoot.layer = envLayer;
+            coverRoot.transform.SetParent(arenaRoot.transform, false);
+
+            // 2) Compound Perimeter Walls (46m x 64m open-sky tactical compound)
+            CreateArenaWall(arenaRoot.transform, "Perimeter_West", new Vector3(-22.5f, 1.7f, 26f), new Vector3(0.65f, 3.4f, 64f), 0f, matWall, matSteel, envLayer);
+            CreateArenaWall(arenaRoot.transform, "Perimeter_East", new Vector3(22.5f, 1.7f, 26f), new Vector3(0.65f, 3.4f, 64f), 0f, matWall, matSteel, envLayer);
+            CreateArenaWall(arenaRoot.transform, "Perimeter_SouthW", new Vector3(-13.0f, 1.7f, -5.5f), new Vector3(19.0f, 3.4f, 0.65f), 0f, matWall, matSteel, envLayer);
+            CreateArenaWall(arenaRoot.transform, "Perimeter_SouthE", new Vector3(13.0f, 1.7f, -5.5f), new Vector3(19.0f, 3.4f, 0.65f), 0f, matWall, matSteel, envLayer);
+            CreateArenaWall(arenaRoot.transform, "Perimeter_NorthW", new Vector3(-13.5f, 1.7f, 58f), new Vector3(18.0f, 3.4f, 0.65f), 0f, matWall, matSteel, envLayer);
+            CreateArenaWall(arenaRoot.transform, "Perimeter_NorthE", new Vector3(13.5f, 1.7f, 58f), new Vector3(18.0f, 3.4f, 0.65f), 0f, matWall, matSteel, envLayer);
+
+            // 3) Left Lane — Shipping Container Flank Alley (Metal penetrationCost = 3)
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "Container_SW",
+                new Vector3(-14.0f, 1.35f, 14.5f), new Vector3(2.6f, 2.7f, 6.2f), 10f,
+                matContainer, envLayer, SurfaceMaterial.Metal, 3, addCoverFrontBack: true, addCoverSides: true);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "MetalCrate_LeftMid",
+                new Vector3(-9.4f, 0.6f, 16.0f), new Vector3(1.3f, 1.2f, 1.3f), 15f,
+                matMetalCrate, envLayer, SurfaceMaterial.Metal, 3, addCoverFrontBack: true, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "Container_NW",
+                new Vector3(-14.8f, 1.35f, 36.0f), new Vector3(2.6f, 2.7f, 6.2f), -8f,
+                matContainer, envLayer, SurfaceMaterial.Metal, 3, addCoverFrontBack: true, addCoverSides: true);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "MetalCrate_NW",
+                new Vector3(-10.2f, 0.6f, 27.5f), new Vector3(1.4f, 1.2f, 1.4f), -12f,
+                matMetalCrate, envLayer, SurfaceMaterial.Metal, 3, addCoverFrontBack: true, addCoverSides: false);
+
+            // 4) Center Courtyard — Concrete Jersey Barriers & Wallbangable Wooden Shoot-House Crates (Wood penCost = 1)
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "Barrier_Spawn",
+                new Vector3(-2.5f, 0.55f, 7.5f), new Vector3(3.2f, 1.1f, 0.72f), 6f,
+                matBarrier, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: true, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "Barrier_Mid",
+                new Vector3(3.2f, 0.55f, 19.5f), new Vector3(3.4f, 1.1f, 0.72f), -8f,
+                matBarrier, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: true, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "Barrier_North",
+                new Vector3(-3.8f, 0.55f, 36.0f), new Vector3(3.4f, 1.1f, 0.72f), 5f,
+                matBarrier, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: true, addCoverSides: false);
+
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "WoodBarricade_MidA",
+                new Vector3(2.2f, 0.72f, 12.5f), new Vector3(2.0f, 1.44f, 0.45f), -4f,
+                matWood, envLayer, SurfaceMaterial.Wood, 1, addCoverFrontBack: true, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "WoodCrate_MidB",
+                new Vector3(-1.2f, 0.65f, 27.5f), new Vector3(1.6f, 1.3f, 1.6f), 12f,
+                matWood, envLayer, SurfaceMaterial.Wood, 1, addCoverFrontBack: true, addCoverSides: true);
+
+            // 5) Right Lane — Open-Top CQB Breach Room ("Command Killhouse")
+            CreateDecorativePart("BreachHouse_Slab", PrimitiveType.Cube, arenaRoot.transform,
+                new Vector3(13.0f, 0.005f, 24.5f), new Vector3(11.0f, 0.01f, 13.0f), matConcFloor, envLayer, localSpace: false);
+
+            // South wall with 2.6m breach doorway at x = +10.2..+12.8
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_SW",
+                new Vector3(8.85f, 1.6f, 18.0f), new Vector3(2.7f, 3.2f, 0.45f), 0f, matWall, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_SE",
+                new Vector3(15.65f, 1.6f, 18.0f), new Vector3(5.7f, 3.2f, 0.45f), 0f, matWall, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_SHeader",
+                new Vector3(11.5f, 2.775f, 18.0f), new Vector3(2.6f, 0.85f, 0.45f), 0f, matSteel, envLayer, SurfaceMaterial.Metal, 3, addCoverFrontBack: false, addCoverSides: false);
+
+            // North wall with 2.6m exit doorway at x = +13.2..+15.8
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_NW",
+                new Vector3(10.35f, 1.6f, 31.0f), new Vector3(5.7f, 3.2f, 0.45f), 0f, matWall, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_NE",
+                new Vector3(17.15f, 1.6f, 31.0f), new Vector3(2.7f, 3.2f, 0.45f), 0f, matWall, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_NHeader",
+                new Vector3(14.5f, 2.775f, 31.0f), new Vector3(2.6f, 0.85f, 0.45f), 0f, matSteel, envLayer, SurfaceMaterial.Metal, 3, addCoverFrontBack: false, addCoverSides: false);
+
+            // Solid East wall & West Courtyard wall with chest-height peek window
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_East",
+                new Vector3(18.5f, 1.6f, 24.5f), new Vector3(0.45f, 3.2f, 13.0f), 0f, matWall, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_WSouth",
+                new Vector3(7.5f, 1.6f, 20.25f), new Vector3(0.45f, 3.2f, 4.5f), 0f, matWall, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWall_WNorth",
+                new Vector3(7.5f, 1.6f, 28.75f), new Vector3(0.45f, 3.2f, 4.5f), 0f, matWall, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWindow_Sill",
+                new Vector3(7.5f, 0.525f, 24.5f), new Vector3(0.45f, 1.05f, 4.0f), 0f, matBarrier, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: true);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachWindow_Header",
+                new Vector3(7.5f, 2.775f, 24.5f), new Vector3(0.45f, 0.85f, 4.0f), 0f, matSteel, envLayer, SurfaceMaterial.Metal, 3, addCoverFrontBack: false, addCoverSides: false);
+
+            // Interior Drywall Partition (penetrable penCost = 1!)
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "BreachInterior_Drywall",
+                new Vector3(13.0f, 1.55f, 24.0f), new Vector3(3.6f, 3.1f, 0.24f), 0f, matDrywall, envLayer, SurfaceMaterial.Wood, 1, addCoverFrontBack: true, addCoverSides: false);
+
+            // North EVAC flanking cover barriers
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "Barrier_ExfilW",
+                new Vector3(-6.2f, 0.55f, 46.5f), new Vector3(3.2f, 1.1f, 0.72f), -14f, matBarrier, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: true, addCoverSides: false);
+            CreateArenaBlock(arenaRoot.transform, coverRoot.transform, "Barrier_ExfilE",
+                new Vector3(6.2f, 0.55f, 46.5f), new Vector3(3.2f, 1.1f, 0.72f), 14f, matBarrier, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: true, addCoverSides: false);
+
             BuildStudioProbe();
+        }
+
+        private static void CreateArenaWall(Transform parent, string name, Vector3 pos, Vector3 scale, float yawDeg, Material wallMat, Material capMat, int layer)
+        {
+            var wall = CreateArenaBlock(parent, null, name, pos, scale, yawDeg, wallMat, layer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: false, addCoverSides: false);
+            if (wall != null && capMat != null)
+            {
+                var cap = CreateDecorativePart($"{name}_Cap", PrimitiveType.Cube, wall.transform,
+                    new Vector3(0f, 0.5f + 0.04f / Mathf.Max(0.1f, scale.y), 0f),
+                    new Vector3(1.06f, 0.08f / Mathf.Max(0.1f, scale.y), 1.02f), capMat, layer, localSpace: true);
+                if (cap != null && cap.TryGetComponent(out Renderer r))
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+
+        private static GameObject CreateArenaBlock(
+            Transform parent,
+            Transform coverParent,
+            string name,
+            Vector3 pos,
+            Vector3 scale,
+            float yawDeg,
+            Material mat,
+            int layer,
+            SurfaceMaterial surf,
+            int penCost,
+            bool addCoverFrontBack,
+            bool addCoverSides)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.layer = layer;
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yawDeg, 0f));
+            go.transform.localScale = scale;
+
+            var rend = go.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                if (mat != null) rend.sharedMaterial = mat;
+                rend.shadowCastingMode = ShadowCastingMode.On;
+                rend.receiveShadows = true;
+            }
+            go.AddComponent<SurfaceTag>().Configure(surf, penCost);
+
+            if (coverParent != null)
+            {
+                Quaternion rot = go.transform.rotation;
+                Vector3 groundCenter = new Vector3(pos.x, 0f, pos.z);
+                float offZ = scale.z * 0.5f + 0.95f;
+                float offX = scale.x * 0.5f + 0.95f;
+
+                if (addCoverFrontBack)
+                {
+                    Vector3 fOff = rot * Vector3.forward;
+                    CreateCoverNode($"{name}_CoverS", coverParent, groundCenter - fOff * offZ, -fOff);
+                    CreateCoverNode($"{name}_CoverN", coverParent, groundCenter + fOff * offZ, fOff);
+                }
+                if (addCoverSides)
+                {
+                    Vector3 rOff = rot * Vector3.right;
+                    CreateCoverNode($"{name}_CoverW", coverParent, groundCenter - rOff * offX, -rOff);
+                    CreateCoverNode($"{name}_CoverE", coverParent, groundCenter + rOff * offX, rOff);
+                }
+            }
+
+            return go;
+        }
+
+        private static void CreateCoverNode(string name, Transform parent, Vector3 pos, Vector3 safeNormal)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.AddComponent<CoverNode>().Configure(safeNormal, true);
         }
 
         private static Material GetOrCreateWhiteTestFloorMaterial()
@@ -147,7 +324,7 @@ namespace GTA.Editor
                 const int sz = 128;
                 var px = new Color32[sz * sz];
                 var fill = new Color32(238, 240, 243, 255);
-                var line = new Color32(216, 221, 227, 255);
+                var line = new Color32(214, 219, 226, 255);
                 for (int y = 0; y < sz; y++)
                 {
                     bool yEdge = y < 2;
@@ -188,7 +365,7 @@ namespace GTA.Editor
             if (gridTex != null)
             {
                 mat.SetTexture("_BaseMap", gridTex);
-                mat.SetTextureScale("_BaseMap", new Vector2(480f, 480f)); // 2.5m subtle studio reference grid
+                mat.SetTextureScale("_BaseMap", new Vector2(480f, 480f));
             }
             mat.SetColor("_BaseColor", new Color(0.84f, 0.85f, 0.87f, 1f));
             mat.SetFloat("_Metallic", 0f);
@@ -205,7 +382,7 @@ namespace GTA.Editor
         private static void BuildStudioProbe()
         {
             var probeGo = new GameObject("TestRange_ReflectionProbe");
-            probeGo.transform.position = new Vector3(0f, 8f, 0f);
+            probeGo.transform.position = new Vector3(0f, 8f, 24f);
             var rp = probeGo.AddComponent<ReflectionProbe>();
             rp.mode = ReflectionProbeMode.Realtime;
             rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
@@ -235,12 +412,12 @@ namespace GTA.Editor
             return true;
         }
 
-        private static Vector3 FindClearGroundPoint(float targetX, float targetZ, float yOffset, float clearanceRadius = 1.6f)
+        private static Vector3 FindClearGroundPoint(float targetX, float targetZ, float yOffset, float clearanceRadius = 1.4f)
         {
             float baseY = SampleTerrainWorldY(targetX, targetZ);
             for (int ring = 0; ring <= 8; ring++)
             {
-                float r = ring * 1.8f;
+                float r = ring * 1.6f;
                 int steps = ring == 0 ? 1 : 12;
                 for (int s = 0; s < steps; s++)
                 {
@@ -262,52 +439,6 @@ namespace GTA.Editor
                 }
             }
             return new Vector3(targetX, baseY + yOffset, targetZ);
-        }
-
-        private static void ComputeOpenPlayerSpawn(Vector3 lookTarget)
-        {
-            float bestScore = float.MinValue;
-            Vector3 bestPos = FindClearGroundPoint(_valleyCenter.x, _valleyCenter.z, 0.08f, 2.2f);
-
-            for (int ring = 0; ring <= 6; ring++)
-            {
-                float r = ring * 3.0f;
-                int steps = ring == 0 ? 1 : 10;
-                for (int s = 0; s < steps; s++)
-                {
-                    float ang = (s / (float)steps) * Mathf.PI * 2f;
-                    float x = _valleyCenter.x + Mathf.Cos(ang) * r;
-                    float z = _valleyCenter.z + Mathf.Sin(ang) * r;
-                    float gy = SampleTerrainWorldY(x, z);
-                    Vector3 pos = new Vector3(x, gy, z);
-                    if (!HasHorizontalClearance(pos, 2.2f)) continue;
-
-                    Vector3 dir = lookTarget - pos;
-                    dir.y = 0f;
-                    if (dir.sqrMagnitude < 1f) continue;
-                    dir.Normalize();
-
-                    float sightClear = 18f;
-                    if (Physics.SphereCast(pos + Vector3.up * 1.45f, 0.65f, dir, out RaycastHit hit, 18f, ~0, QueryTriggerInteraction.Ignore))
-                    {
-                        if (!IsFloorCollider(hit.collider))
-                            sightClear = hit.distance;
-                    }
-
-                    float score = sightClear - r * 0.15f;
-                    if (score > bestScore)
-                    {
-                        bestScore = score;
-                        bestPos = pos + Vector3.up * 0.08f;
-                        if (sightClear >= 15f) break;
-                    }
-                }
-            }
-
-            Vector3 fwd = lookTarget - bestPos;
-            fwd.y = 0f;
-            _playerSpawnPos = bestPos;
-            _playerSpawnRot = fwd.sqrMagnitude > 0.01f ? Quaternion.LookRotation(fwd.normalized, Vector3.up) : Quaternion.identity;
         }
 
         private static void BuildAudioAndMission()
@@ -344,8 +475,8 @@ namespace GTA.Editor
             var missionGo = new GameObject("MissionManager");
             missionGo.AddComponent<MissionManager>();
 
-            // Objective 1: Sterile Test-Floor Intel Stand
-            _intelWorldPos = FindClearGroundPoint(_valleyCenter.x - 6f, _valleyCenter.z + 24f, 0f, 1.4f);
+            // Objective 1: Inside the CQB Breach House (Command Killhouse)
+            _intelWorldPos = new Vector3(15.6f, 0f, 24.8f);
             var intelGo = new GameObject("Objective_IntelTerminal");
             intelGo.transform.position = _intelWorldPos;
             var colIntel = intelGo.AddComponent<BoxCollider>();
@@ -369,8 +500,8 @@ namespace GTA.Editor
             intelLight.transform.localPosition = new Vector3(-0.14f, 0.90f, 0.04f);
             intelLight.type = LightType.Point;
             intelLight.color = new Color(1.0f, 0.68f, 0.32f, 1f);
-            intelLight.intensity = 2.2f;
-            intelLight.range = 7.0f;
+            intelLight.intensity = 2.0f;
+            intelLight.range = 6.5f;
             intelLight.shadows = LightShadows.None;
             var mk2Prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Models/External/Prop_MK2Grenade.prefab");
             if (mk2Prefab != null)
@@ -381,11 +512,11 @@ namespace GTA.Editor
             }
             intelGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.IntelTerminal, 2.8f, 2.0f);
 
-            // Objective 2: Clean Extraction Zone pad on the flat white floor
-            Vector3 exfilPos = FindClearGroundPoint(_valleyCenter.x + 6f, _valleyCenter.z + 52f, 0.02f, 1.6f);
+            // Objective 2: North Courtyard Extraction Zone Pad
+            Vector3 exfilPos = new Vector3(0f, 0.02f, 49.5f);
             var exfilGo = new GameObject("Objective_ExtractionZone");
             exfilGo.transform.position = exfilPos;
-            CreateDecorativePart("Exfil_PadMarker", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(0f, 0.01f, 0f), new Vector3(2.8f, 0.02f, 2.8f), matExfil, 0, localSpace: true);
+            CreateDecorativePart("Exfil_PadMarker", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(0f, 0.01f, 0f), new Vector3(3.0f, 0.02f, 3.0f), matExfil, 0, localSpace: true);
 
             var flareLight = new GameObject("ExfilFlareLight").AddComponent<Light>();
             flareLight.transform.SetParent(exfilGo.transform, false);
@@ -393,7 +524,7 @@ namespace GTA.Editor
             flareLight.type = LightType.Point;
             flareLight.color = new Color(0.28f, 0.95f, 0.45f, 1f);
             flareLight.intensity = 2.0f;
-            flareLight.range = 8.0f;
+            flareLight.range = 7.5f;
             flareLight.shadows = LightShadows.None;
 
             var exfilLantern = lanternPrefab != null
@@ -447,7 +578,8 @@ namespace GTA.Editor
             int playerLayer = LayerMask.NameToLayer("Player");
             if (playerLayer < 0) playerLayer = 0;
 
-            ComputeOpenPlayerSpawn(_intelWorldPos);
+            _playerSpawnPos = new Vector3(0f, 0.08f, -1.5f);
+            _playerSpawnRot = Quaternion.LookRotation(new Vector3(0.25f, 0f, 1f).normalized, Vector3.up);
 
             var playerGo = new GameObject("FPS_Player");
             playerGo.tag = "Player";
@@ -556,20 +688,20 @@ namespace GTA.Editor
 
         private static void BuildHostiles()
         {
-            var offsets = new Vector2[]
+            var positions = new Vector2[]
             {
-                new Vector2(-4f, 16f),
-                new Vector2(5f, 18f),
-                new Vector2(-11f, 28f),
-                new Vector2(7f, 32f),
-                new Vector2(-3f, 44f),
-                new Vector2(9f, 48f),
+                new Vector2(3.2f, 21.2f),   // Behind Mid Jersey Barrier
+                new Vector2(-1.4f, 29.5f),  // Center Wood Crate stack
+                new Vector2(-11.2f, 19.0f), // Left Shipping Container Flank
+                new Vector2(-12.2f, 38.5f), // NW Container Lane
+                new Vector2(10.8f, 26.5f),  // Inside CQB Breach House
+                new Vector2(5.2f, 44.5f),   // North EVAC Overwatch
             };
 
-            for (int i = 0; i < offsets.Length; i++)
+            for (int i = 0; i < positions.Length; i++)
             {
-                Vector3 pos = FindClearGroundPoint(_valleyCenter.x + offsets[i].x, _valleyCenter.z + offsets[i].y, 0.05f);
-                SpawnHumanoidUnit($"Hostile_OPFOR_{i + 1}", pos, Quaternion.Euler(0f, 195f, 0f), isSquadMate: false);
+                Vector3 pos = FindClearGroundPoint(positions[i].x, positions[i].y, 0.05f, 1.0f);
+                SpawnHumanoidUnit($"Hostile_OPFOR_{i + 1}", pos, Quaternion.Euler(0f, 185f, 0f), isSquadMate: false);
             }
         }
 

@@ -357,7 +357,17 @@ namespace TacticalFPS
             }
 
             if (_weaponAmmoText != null)
+            {
                 _weaponAmmoText.text = reloading ? "RLD" : $"{mag:00} / {reserve:000}";
+                if (reloading)
+                    _weaponAmmoText.color = new Color(0.96f, 0.78f, 0.32f, 1f);
+                else if (mag == 0)
+                    _weaponAmmoText.color = new Color(0.98f, 0.28f, 0.24f, 1f);
+                else if (mag <= 5)
+                    _weaponAmmoText.color = new Color(0.98f, 0.70f, 0.24f, 1f);
+                else
+                    _weaponAmmoText.color = Color.white;
+            }
         }
 
         public void UpdateObjectiveText(string text)

@@ -87,6 +87,7 @@ namespace TacticalFPS
         private Vector2 _lookSway;
         private Vector3 _recoilPosOffset;
         private Vector3 _recoilRotOffset;
+        private float _strafeRoll;
         private float _baseFov = 68f;
 
         private static readonly int HashForward = Animator.StringToHash("Forward");
@@ -706,7 +707,7 @@ namespace TacticalFPS
                 TacticalHapticsManager.Instance?.TriggerADSEnter(heavy);
             }
             _wasAds = wantsAds;
-            _adsBlend = Mathf.MoveTowards(_adsBlend, wantsAds ? 1f : 0f, 10f * Time.deltaTime);
+            _adsBlend = Mathf.MoveTowards(_adsBlend, wantsAds ? 1f : 0f, 14f * Time.deltaTime);
 
             bool wantsTacSprint = input != null && input.IsSprinting && !input.IsAiming && !input.IsFiring && !IsWallLowered && input.MoveInput.sqrMagnitude > 0.06f && _reloadAnimEndTime < Time.time;
             if (wantsAds || (input != null && input.IsFiring) || wantsTacSprint)
@@ -722,11 +723,11 @@ namespace TacticalFPS
             _wallLowerBlend = Mathf.Lerp(_wallLowerBlend, targetWallBlend, 14f * Time.deltaTime);
 
             // Organic idle breathing + walk/sprint bob
-            float breathGain = Mathf.Lerp(1f, 0.25f, _adsBlend) * (1f - NormalizedMoveSpeed * 0.6f);
+            float breathGain = Mathf.Lerp(1f, 0.12f, _adsBlend) * (1f - NormalizedMoveSpeed * 0.6f);
             float breathPhase = Time.time * 1.45f;
             Vector3 breathOffset = new Vector3(Mathf.Cos(breathPhase * 0.5f) * 0.0022f, Mathf.Sin(breathPhase) * 0.0032f, 0f) * breathGain;
 
-            float bobAmp = Mathf.Lerp(0.012f, 0.002f, _adsBlend) * NormalizedMoveSpeed * (1f + _tacSprintBlend * 0.75f);
+            float bobAmp = Mathf.Lerp(0.012f, 0.0016f, _adsBlend) * NormalizedMoveSpeed * (1f + _tacSprintBlend * 0.75f);
             _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(7f, 13.5f, NormalizedMoveSpeed) : 1.5f);
             Vector3 bobOffset = breathOffset + new Vector3(
                 Mathf.Cos(_bobPhase * 0.5f) * bobAmp,
@@ -734,8 +735,12 @@ namespace TacticalFPS
                 0f);
 
             // Decay spring recoil
-            _recoilPosOffset = Vector3.Lerp(_recoilPosOffset, Vector3.zero, 16f * Time.deltaTime);
-            _recoilRotOffset = Vector3.Lerp(_recoilRotOffset, Vector3.zero, 16f * Time.deltaTime);
+            float recoilDecay = Mathf.Lerp(16f, 21f, _adsBlend) * Time.deltaTime;
+            _recoilPosOffset = Vector3.Lerp(_recoilPosOffset, Vector3.zero, recoilDecay);
+            _recoilRotOffset = Vector3.Lerp(_recoilRotOffset, Vector3.zero, recoilDecay);
+
+            float targetStrafeRoll = input != null ? -input.MoveInput.x * Mathf.Lerp(3.2f, 0.9f, _adsBlend) : 0f;
+            _strafeRoll = Mathf.Lerp(_strafeRoll, targetStrafeRoll, 10f * Time.deltaTime);
 
             // Compute ADS target position so weapon's SightPoint aligns to camera center
             Vector3 adsPos = new Vector3(0f, -0.02f, adsEyeDistance);
@@ -772,7 +777,7 @@ namespace TacticalFPS
             Vector3 wallPosOffset = new Vector3(-0.04f, -0.14f, -0.18f) * _wallLowerBlend;
             Quaternion wallRotOffset = Quaternion.Euler(34f * _wallLowerBlend, -26f * _wallLowerBlend, 12f * _wallLowerBlend);
 
-            Quaternion swayRot = Quaternion.Euler(-_lookSway.y * 140f, _lookSway.x * 160f, -_lookSway.x * 120f);
+            Quaternion swayRot = Quaternion.Euler(-_lookSway.y * 140f, _lookSway.x * 160f, -_lookSway.x * 120f + _strafeRoll);
             Quaternion recoilRot = Quaternion.Euler(_recoilRotOffset);
 
             aimRoot.localPosition = baseLocalPos + tacSprintPos + inspectPos + wallPosOffset;

@@ -365,6 +365,7 @@ namespace TacticalFPS
 
             Vector3 tracerStart = _weaponMount != null && _weaponMount.WeaponRoot != null ? _weaponMount.WeaponRoot.position + dir * 0.32f : eye;
             Vector3 tracerEnd = foundHit ? nearestHit.point : (eye + dir * 32f);
+            WeaponController.SpawnWorldMuzzleFlash(tracerStart);
             WeaponController.SpawnWorldTracer(tracerStart, tracerEnd, new Color(1.0f, 0.44f, 0.16f, 0.92f), new Color(1.0f, 0.28f, 0.10f, 0.18f));
 
             if (foundHit)

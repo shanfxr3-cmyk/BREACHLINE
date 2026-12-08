@@ -70,6 +70,9 @@ namespace TacticalFPS
 
         private void OnDestroy()
         {
+            if (_casingMat != null) Destroy(_casingMat);
+            if (_puffMat != null) Destroy(_puffMat);
+            if (_worldFlashMat != null) Destroy(_worldFlashMat);
             if (_activeInstance == this) _activeInstance = null;
             if (FPSInputHub.Instance != null)
             {
@@ -86,6 +89,11 @@ namespace TacticalFPS
             _activeInstance?.SpawnTracer(start, end, startColor, endColor);
         }
 
+        public static void SpawnWorldMuzzleFlash(Vector3 pos)
+        {
+            _activeInstance?.TriggerWorldMuzzleFlash(pos);
+        }
+
         private void Start()
         {
             if (fpsController == null) fpsController = GetComponentInParent<FPSController>();
@@ -96,6 +104,7 @@ namespace TacticalFPS
             EnsureSparkSlot(0);
             EnsureArsenalLoaded();
             BuildArsenalViews();
+            EnsureTacticalLaser();
 
             int defaultIdx = 0;
             if (arsenal != null)
@@ -175,6 +184,9 @@ namespace TacticalFPS
         }
 
         private const int MaxTracers = 16;
+        private const int MaxCasings = 8;
+        private const int MaxPuffs = 4;
+        private const int MaxWorldFlashes = 4;
         private readonly LineRenderer[] _tracerPool = new LineRenderer[MaxTracers];
         private readonly float[] _tracerEndTimes = new float[MaxTracers];
         private readonly Color[] _tracerStartCols = new Color[MaxTracers];
@@ -183,6 +195,20 @@ namespace TacticalFPS
         private readonly GameObject[] _sparkRing = new GameObject[MaxSparks];
         private readonly ParticleSystem[][] _sparkPsCache = new ParticleSystem[MaxSparks][];
         private int _sparkCursor;
+        private readonly Transform[] _casingRing = new Transform[MaxCasings];
+        private readonly Vector3[] _casingVel = new Vector3[MaxCasings];
+        private readonly float[] _casingEnd = new float[MaxCasings];
+        private int _casingCursor;
+        private Material _casingMat;
+        private readonly Renderer[] _puffRing = new Renderer[MaxPuffs];
+        private readonly Vector3[] _puffVel = new Vector3[MaxPuffs];
+        private readonly float[] _puffEnd = new float[MaxPuffs];
+        private int _puffCursor;
+        private Material _puffMat;
+        private readonly Renderer[] _worldFlashRing = new Renderer[MaxWorldFlashes];
+        private readonly float[] _worldFlashEnd = new float[MaxWorldFlashes];
+        private int _worldFlashCursor;
+        private Material _worldFlashMat;
         private float _reloadCompleteTime;
         private int _reloadingIndex = -1;
         private LineRenderer _peqLaserLine;
@@ -245,6 +271,9 @@ namespace TacticalFPS
         {
             UpdateMuzzleFlashTimer();
             UpdateTracerPool();
+            UpdateCasingPool();
+            UpdatePuffPool();
+            UpdateWorldFlashPool();
 
             if (_isReloading && Time.time >= _reloadCompleteTime)
             {
@@ -343,6 +372,7 @@ namespace TacticalFPS
                 new Vector3(-cfg.kickPitchDeg, UnityEngine.Random.Range(-0.8f, 0.8f), UnityEngine.Random.Range(-1.4f, 1.4f)));
 
             TriggerMuzzleVFX(state.View, state.Suppressed);
+            SpawnBrassCasing(state.View, fpsController != null ? fpsController.FPSCamera : Camera.main);
 
             Vector3 soundPos = state.View.MuzzlePoint != null ? state.View.MuzzlePoint.position : transform.position;
             audioManager?.PlayGunshot(soundPos, cfg.category, state.Suppressed);
@@ -468,6 +498,10 @@ namespace TacticalFPS
             if (view.MuzzleLight != null)
             {
                 view.MuzzleLight.enabled = !suppressed;
+            }
+            if (suppressed && view.MuzzlePoint != null)
+            {
+                SpawnSuppressedPuff(view.MuzzlePoint);
             }
         }
 
@@ -678,12 +712,13 @@ namespace TacticalFPS
         {
             WeaponConfig cfg = CurrentConfig;
             WeaponViewInstance view = ActiveView;
-            bool showLaser = cfg != null && view != null && view.LaserPoint != null &&
-                             cfg.category != WeaponCategory.Sidearm &&
-                             !_isReloading &&
-                             (fpsController == null || (fpsController.AdsBlend < 0.45f && fpsController.TacSprintBlend < 0.35f && !fpsController.IsWallLowered));
+            bool showDot = cfg != null && view != null && view.LaserPoint != null &&
+                           cfg.category != WeaponCategory.Sidearm &&
+                           !_isReloading &&
+                           (fpsController == null || (fpsController.TacSprintBlend < 0.35f && !fpsController.IsWallLowered));
+            bool showBeam = showDot && (fpsController == null || fpsController.AdsBlend < 0.45f);
 
-            if (!showLaser)
+            if (!showDot)
             {
                 if (_peqLaserLine != null && _peqLaserLine.gameObject.activeSelf) _peqLaserLine.gameObject.SetActive(false);
                 if (_peqLaserDot != null && _peqLaserDot.activeSelf) _peqLaserDot.SetActive(false);
@@ -691,35 +726,207 @@ namespace TacticalFPS
             }
 
             EnsureTacticalLaser();
+            Camera cam = fpsController != null ? fpsController.FPSCamera : Camera.main;
+            Vector3 rayOrigin = !showBeam && cam != null ? cam.transform.position : view.LaserPoint.position;
             Vector3 origin = view.LaserPoint.position;
             Vector3 dir = view.LaserPoint.forward;
-            Camera cam = fpsController != null ? fpsController.FPSCamera : Camera.main;
             if (cam != null)
             {
-                // Align laser beam slightly toward center sightline within 32m like zeroed IR/visible PEQ
-                Vector3 aimTarget = Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit aimHit, 42f, _laserMask, QueryTriggerInteraction.Ignore)
+                Vector3 aimTarget = Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit aimHit, 46f, _laserMask, QueryTriggerInteraction.Ignore)
                     ? aimHit.point
                     : (cam.transform.position + cam.transform.forward * 36f);
-                dir = (aimTarget - origin).normalized;
+                dir = (aimTarget - rayOrigin).normalized;
             }
 
-            bool hitSurface = Physics.Raycast(origin, dir, out RaycastHit beamHit, 44f, _laserMask, QueryTriggerInteraction.Ignore);
-            Vector3 endPt = hitSurface ? beamHit.point : (origin + dir * 28f);
+            bool hitSurface = Physics.Raycast(rayOrigin, dir, out RaycastHit beamHit, 48f, _laserMask, QueryTriggerInteraction.Ignore);
+            Vector3 endPt = hitSurface ? beamHit.point : (rayOrigin + dir * 28f);
 
-            if (!_peqLaserLine.gameObject.activeSelf) _peqLaserLine.gameObject.SetActive(true);
-            _peqLaserLine.SetPosition(0, origin);
-            _peqLaserLine.SetPosition(1, endPt);
+            if (showBeam)
+            {
+                if (!_peqLaserLine.gameObject.activeSelf) _peqLaserLine.gameObject.SetActive(true);
+                _peqLaserLine.SetPosition(0, origin);
+                _peqLaserLine.SetPosition(1, endPt);
+            }
+            else if (_peqLaserLine.gameObject.activeSelf)
+            {
+                _peqLaserLine.gameObject.SetActive(false);
+            }
 
             if (hitSurface)
             {
                 if (!_peqLaserDot.activeSelf) _peqLaserDot.SetActive(true);
                 _peqLaserDot.transform.position = beamHit.point + beamHit.normal * 0.015f;
-                float pulse = Mathf.Clamp(0.020f + beamHit.distance * 0.0012f, 0.020f, 0.055f);
+                float baseSize = showBeam ? 0.020f : 0.014f;
+                float pulse = Mathf.Clamp(baseSize + beamHit.distance * 0.0010f, 0.014f, 0.050f);
                 _peqLaserDot.transform.localScale = Vector3.one * pulse;
             }
             else if (_peqLaserDot.activeSelf)
             {
                 _peqLaserDot.SetActive(false);
+            }
+        }
+
+        private void SpawnBrassCasing(WeaponViewInstance view, Camera cam)
+        {
+            if (view?.Root == null || !view.Root.activeInHierarchy) return;
+            int slot = _casingCursor;
+            _casingCursor = (_casingCursor + 1) % MaxCasings;
+
+            Transform tf = _casingRing[slot];
+            if (tf == null)
+            {
+                if (_casingMat == null)
+                {
+                    Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    _casingMat = new Material(lit);
+                    _casingMat.color = new Color(0.86f, 0.68f, 0.24f, 1f);
+                    _casingMat.SetColor("_BaseColor", new Color(0.86f, 0.68f, 0.24f, 1f));
+                    _casingMat.SetFloat("_Metallic", 0.85f);
+                    _casingMat.SetFloat("_Smoothness", 0.65f);
+                    _casingMat.enableInstancing = true;
+                }
+                var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                go.name = $"ShellCasing_{slot}";
+                Destroy(go.GetComponent<Collider>());
+                go.transform.localScale = new Vector3(0.0085f, 0.014f, 0.0085f);
+                var rend = go.GetComponent<Renderer>();
+                if (rend != null)
+                {
+                    rend.sharedMaterial = _casingMat;
+                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rend.receiveShadows = false;
+                }
+                tf = go.transform;
+                _casingRing[slot] = tf;
+            }
+
+            Transform portAnchor = view.Root.transform;
+            tf.position = portAnchor.TransformPoint(new Vector3(0.028f, 0.028f, 0.02f));
+            tf.rotation = portAnchor.rotation * Quaternion.Euler(UnityEngine.Random.Range(0f, 360f), 90f, 0f);
+            Vector3 right = cam != null ? cam.transform.right : portAnchor.right;
+            Vector3 up = cam != null ? cam.transform.up : portAnchor.up;
+            Vector3 back = cam != null ? -cam.transform.forward : -portAnchor.forward;
+            _casingVel[slot] = right * UnityEngine.Random.Range(1.7f, 2.4f) + up * UnityEngine.Random.Range(1.3f, 1.9f) + back * UnityEngine.Random.Range(0.2f, 0.6f);
+            _casingEnd[slot] = Time.time + 0.42f;
+            if (!tf.gameObject.activeSelf) tf.gameObject.SetActive(true);
+        }
+
+        private void UpdateCasingPool()
+        {
+            float now = Time.time;
+            float dt = Time.deltaTime;
+            for (int i = 0; i < MaxCasings; i++)
+            {
+                Transform tf = _casingRing[i];
+                if (tf == null || !tf.gameObject.activeSelf) continue;
+                if (now >= _casingEnd[i])
+                {
+                    tf.gameObject.SetActive(false);
+                    continue;
+                }
+                _casingVel[i] += Vector3.down * (9.81f * dt);
+                tf.position += _casingVel[i] * dt;
+                tf.Rotate(720f * dt, 540f * dt, 360f * dt, Space.Self);
+            }
+        }
+
+        private void SpawnSuppressedPuff(Transform muzzlePt)
+        {
+            if (muzzlePt == null) return;
+            int slot = _puffCursor;
+            _puffCursor = (_puffCursor + 1) % MaxPuffs;
+
+            Renderer rend = _puffRing[slot];
+            if (rend == null)
+            {
+                if (_puffMat == null)
+                {
+                    Shader unlit = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                    _puffMat = new Material(unlit);
+                    _puffMat.color = new Color(0.84f, 0.87f, 0.90f, 0.26f);
+                }
+                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.name = $"SuppressedPuff_{slot}";
+                Destroy(go.GetComponent<Collider>());
+                rend = go.GetComponent<Renderer>();
+                if (rend != null)
+                {
+                    rend.sharedMaterial = _puffMat;
+                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rend.receiveShadows = false;
+                }
+                _puffRing[slot] = rend;
+            }
+
+            rend.transform.position = muzzlePt.position + muzzlePt.forward * 0.08f;
+            rend.transform.localScale = Vector3.one * 0.045f;
+            _puffVel[slot] = muzzlePt.forward * 1.15f + Vector3.up * 0.55f + UnityEngine.Random.insideUnitSphere * 0.15f;
+            _puffEnd[slot] = Time.time + 0.18f;
+            if (!rend.gameObject.activeSelf) rend.gameObject.SetActive(true);
+        }
+
+        private void UpdatePuffPool()
+        {
+            float now = Time.time;
+            float dt = Time.deltaTime;
+            for (int i = 0; i < MaxPuffs; i++)
+            {
+                Renderer rend = _puffRing[i];
+                if (rend == null || !rend.gameObject.activeSelf) continue;
+                float rem = _puffEnd[i] - now;
+                if (rem <= 0f)
+                {
+                    rend.gameObject.SetActive(false);
+                    continue;
+                }
+                float t = 1f - Mathf.Clamp01(rem / 0.18f);
+                rend.transform.position += _puffVel[i] * dt;
+                float s = t < 0.35f ? Mathf.Lerp(0.045f, 0.14f, t / 0.35f) : Mathf.Lerp(0.14f, 0.005f, (t - 0.35f) / 0.65f);
+                rend.transform.localScale = Vector3.one * s;
+            }
+        }
+
+        private void TriggerWorldMuzzleFlash(Vector3 pos)
+        {
+            int slot = _worldFlashCursor;
+            _worldFlashCursor = (_worldFlashCursor + 1) % MaxWorldFlashes;
+
+            Renderer rend = _worldFlashRing[slot];
+            if (rend == null)
+            {
+                if (_worldFlashMat == null)
+                {
+                    Shader unlit = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                    _worldFlashMat = new Material(unlit);
+                    _worldFlashMat.color = new Color(1.0f, 0.72f, 0.28f, 0.92f);
+                }
+                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.name = $"WorldMuzzleFlash_{slot}";
+                Destroy(go.GetComponent<Collider>());
+                rend = go.GetComponent<Renderer>();
+                if (rend != null)
+                {
+                    rend.sharedMaterial = _worldFlashMat;
+                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rend.receiveShadows = false;
+                }
+                _worldFlashRing[slot] = rend;
+            }
+
+            rend.transform.position = pos;
+            rend.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.14f, 0.22f);
+            _worldFlashEnd[slot] = Time.time + 0.045f;
+            if (!rend.gameObject.activeSelf) rend.gameObject.SetActive(true);
+        }
+
+        private void UpdateWorldFlashPool()
+        {
+            float now = Time.time;
+            for (int i = 0; i < MaxWorldFlashes; i++)
+            {
+                Renderer rend = _worldFlashRing[i];
+                if (rend != null && rend.gameObject.activeSelf && now >= _worldFlashEnd[i])
+                    rend.gameObject.SetActive(false);
             }
         }
 
