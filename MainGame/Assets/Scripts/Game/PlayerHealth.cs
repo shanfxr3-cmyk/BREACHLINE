@@ -10,6 +10,8 @@ namespace TacticalFPS
     public class PlayerHealth : MonoBehaviour, IDamageable
     {
         private const int SegmentCount = 10;
+        private const float RegenDelaySeconds = 4.5f;
+        private const float RegenRatePerSecond = 12f;
 
         [SerializeField] private float maxHealth = 100f;
 
@@ -19,6 +21,8 @@ namespace TacticalFPS
         private Text _hpText;
         private readonly Image[] _segments = new Image[SegmentCount];
         private float _flashAlpha;
+        private float _lastDamageTime = -100f;
+        private int _lastDisplayedHealth = -1;
         private FPSController _fpsController;
 
         public float CurrentHealth => _health;
@@ -27,6 +31,7 @@ namespace TacticalFPS
         private void Awake()
         {
             _health = maxHealth;
+            _lastDisplayedHealth = Mathf.CeilToInt(_health);
             _fpsController = GetComponent<FPSController>();
             BuildHealthUI();
             RefreshLabel();
@@ -44,12 +49,28 @@ namespace TacticalFPS
                 _flashAlpha = Mathf.MoveTowards(_flashAlpha, 0f, 1.8f * Time.deltaTime);
                 _damageFlash.color = new Color(0.75f, 0.05f, 0.05f, _flashAlpha * 0.45f);
             }
+
+            if (!_isDead && _health < maxHealth && !TacticalAI.CeasefireInspectMode &&
+                Time.time - _lastDamageTime >= RegenDelaySeconds)
+            {
+                _health = Mathf.Min(maxHealth, _health + RegenRatePerSecond * Time.deltaTime);
+                int rounded = Mathf.CeilToInt(_health);
+                if (rounded != _lastDisplayedHealth)
+                {
+                    _lastDisplayedHealth = rounded;
+                    RefreshLabel();
+                    TacticalHapticsManager.Instance?.SetHealthNormalized(_health / Mathf.Max(1f, maxHealth));
+                }
+            }
         }
 
         public void ApplyDamage(float damage, Vector3 hitPoint, Vector3 hitNormal, Vector3 hitDirection, HitZoneType zone, GameObject attacker)
         {
             if (TacticalAI.CeasefireInspectMode || _isDead) return;
+            if (GTA.Mobile.PerformanceOverlay.Instance != null && GTA.Mobile.PerformanceOverlay.Instance.IsBenchmarking) return;
+            _lastDamageTime = Time.time;
             _health = Mathf.Max(0f, _health - damage);
+            _lastDisplayedHealth = Mathf.CeilToInt(_health);
             _flashAlpha = 1f;
             RefreshLabel();
             _fpsController?.AddRecoilImpulse(

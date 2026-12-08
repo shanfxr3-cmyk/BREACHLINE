@@ -774,7 +774,18 @@ namespace GTA.Editor
             foreach (var col in temp.GetComponentsInChildren<Collider>(true))
                 Object.DestroyImmediate(col);
             foreach (Transform t in temp.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null) continue;
                 GameObjectUtility.RemoveMonoBehavioursWithMissingScript(t.gameObject);
+                if (t == temp.transform) continue;
+                string tn = t.name.ToLowerInvariant();
+                if (tn.Contains("cal_") || tn.Contains("7_62") || tn.Contains("762") ||
+                    tn.Contains("bullet") || tn.Contains("cartridge") || tn.Contains("casing") ||
+                    tn.Contains("ammo") || tn.Contains("projectile"))
+                {
+                    Object.DestroyImmediate(t.gameObject);
+                }
+            }
 
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
             var fallbackMat = AssetDatabase.LoadAssetAtPath<Material>($"{TacticalMatsFolder}/Tac_SteelDark.mat");

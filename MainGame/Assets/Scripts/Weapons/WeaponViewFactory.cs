@@ -165,7 +165,9 @@ namespace TacticalFPS
             {
                 if (rend == null || rend == flashRend) continue;
                 string rn = rend.name.ToLowerInvariant();
-                if (rn.Contains("bullet") || rn.Contains("cartridge") || rn.Contains("casing") || rn.Contains("shell") || rn.Contains("ammo") || rn.Contains("round") || rn.Contains("projectile"))
+                if (rn.Contains("cal_") || rn.Contains("7_62") || rn.Contains("762") ||
+                    rn.Contains("bullet") || rn.Contains("cartridge") || rn.Contains("casing") ||
+                    rn.Contains("shell") || rn.Contains("ammo") || rn.Contains("round") || rn.Contains("projectile"))
                     rend.enabled = false;
             }
 
@@ -466,8 +468,8 @@ namespace TacticalFPS
             {
                 propRoot = new GameObject("AI_CarbineProp");
                 propRoot.transform.SetParent(bodyRoot, false);
-                propRoot.transform.localPosition = new Vector3(0.08f, 1.24f, 0.25f);
-                propRoot.transform.localRotation = Quaternion.Euler(6f, -24f, 0f);
+                propRoot.transform.localPosition = new Vector3(0.15f, 1.29f, 0.36f);
+                propRoot.transform.localRotation = Quaternion.Euler(4f, -10f, 0f);
                 propRoot.transform.localScale = Vector3.one;
 
                 GameObject extAkm = Resources.Load<GameObject>("Models/External/Weapon_m47carbine");
@@ -475,9 +477,18 @@ namespace TacticalFPS
                 {
                     var akmInst = Object.Instantiate(extAkm, propRoot.transform, false);
                     akmInst.name = "AI_ExternalAKM";
-                    akmInst.transform.localScale = Vector3.one * 0.88f;
+                    akmInst.transform.localScale = Vector3.one * 0.96f;
                     foreach (var c in akmInst.GetComponentsInChildren<Collider>(true))
                         Object.Destroy(c);
+                    foreach (var rend in akmInst.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (rend == null) continue;
+                        string rn = rend.name.ToLowerInvariant();
+                        if (rn.Contains("cal_") || rn.Contains("7_62") || rn.Contains("762") ||
+                            rn.Contains("bullet") || rn.Contains("cartridge") || rn.Contains("casing") ||
+                            rn.Contains("ammo") || rn.Contains("projectile"))
+                            rend.enabled = false;
+                    }
                 }
                 else
                 {
@@ -489,8 +500,8 @@ namespace TacticalFPS
                     CreatePart("AI_Barrel", PrimitiveType.Cylinder, propRoot.transform, new Vector3(0f, 0.01f, 0.25f), new Vector3(0.015f, 0.13f, 0.015f), bodyMat, 0, Quaternion.Euler(90f, 0f, 0f));
                 }
 
-                gripPt = CreateSocket("AI_GripPoint", propRoot.transform, new Vector3(0f, -0.045f, -0.06f), Quaternion.identity);
-                supportPt = CreateSocket("AI_SupportPoint", propRoot.transform, new Vector3(0f, -0.025f, 0.14f), Quaternion.identity);
+                gripPt = CreateSocket("AI_GripPoint", propRoot.transform, new Vector3(0.01f, -0.045f, -0.05f), Quaternion.identity);
+                supportPt = CreateSocket("AI_SupportPoint", propRoot.transform, new Vector3(-0.01f, -0.02f, 0.17f), Quaternion.identity);
             }
             else
             {
@@ -533,8 +544,8 @@ namespace TacticalFPS
             if (mount.LLower != null) mount.LLower.localRotation = mount.LLowerBind;
 
             Vector3 chestCenter = mount.BodyRoot.position + Vector3.up * 1.32f;
-            Vector3 rightPole = chestCenter + mount.BodyRoot.right * 0.45f - mount.BodyRoot.up * 0.35f - mount.BodyRoot.forward * 0.15f;
-            Vector3 leftPole = chestCenter - mount.BodyRoot.right * 0.45f - mount.BodyRoot.up * 0.35f - mount.BodyRoot.forward * 0.15f;
+            Vector3 rightPole = chestCenter + mount.BodyRoot.right * 0.55f - mount.BodyRoot.up * 0.30f + mount.BodyRoot.forward * 0.02f;
+            Vector3 leftPole = chestCenter - mount.BodyRoot.right * 0.50f - mount.BodyRoot.up * 0.32f - mount.BodyRoot.forward * 0.08f;
 
             TwoBoneIKSolver.SolveWeaponTwoHandIK(
                 mount.RUpper, mount.RLower, mount.RHand, mount.RBasis,

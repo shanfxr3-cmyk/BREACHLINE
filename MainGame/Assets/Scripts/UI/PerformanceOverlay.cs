@@ -37,6 +37,8 @@ namespace GTA.Mobile
         // Deterministic benchmark state (zero per-frame allocations)
         private bool _isBenchmarking;
         private float _benchElapsed;
+
+        public bool IsBenchmarking => _isBenchmarking;
         private readonly float[] _benchFrameTimes = new float[MaxBenchmarkSamples];
         private readonly float[] _benchSortScratch = new float[MaxBenchmarkSamples];
         private int _benchSampleCount;

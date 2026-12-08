@@ -267,13 +267,14 @@ namespace GTA.Editor
                                      low.Contains("shrub") || low.Contains("bush") || low.Contains("plant") ||
                                      low.Contains("sticks") || low.Contains("roots") || low.Contains("scatter");
                 bool isTree = low.Contains("pine") || low.Contains("tree");
+                bool isSpawnObstruction = isTree || low.Contains("branch") || low.Contains("log") || low.Contains("dead") || low.Contains("broken");
                 bool isBackdrop = low.Contains("backdrop");
                 if (isBackdrop) continue; // Skip flat cardboard billboard strips; 3D pines fill the horizon cleanly
 
                 float dx = e.pos.x - centerX;
                 float dz = e.pos.z - centerZ;
                 float dist2D = Mathf.Sqrt(dx * dx + dz * dz);
-                if (isTree && dist2D < 7.5f) continue; // Keep spawn clearing open so drooping boughs never block camera view
+                if (isSpawnObstruction && dist2D < 10.5f) continue; // Keep spawn clearing open so leaning trunks/boughs never block camera view
 
                 bool isValleyCoverCollider = !isUndergrowth && !isTree && dist2D < 62f;
                 Transform targetParent;
@@ -450,7 +451,10 @@ namespace GTA.Editor
                         clone.metallic = 0f;
                         clone.specular = Color.black;
                         clone.diffuseRemapMin = Vector4.zero;
-                        clone.diffuseRemapMax = new Vector4(1f, 1f, 1f, 0f);
+                        bool isGreenOrMoss = origTexLow.Contains("grass") || origTexLow.Contains("moss") || origTexLow.Contains("fern");
+                        clone.diffuseRemapMax = isGreenOrMoss
+                            ? new Vector4(0.84f, 0.86f, 0.80f, 0f)
+                            : new Vector4(0.64f, 0.61f, 0.56f, 0f);
                         string lp = $"{TerrainFolder}/BOTD_Layer_{i}.terrainlayer";
                         AssetDatabase.DeleteAsset(lp);
                         AssetDatabase.CreateAsset(clone, lp);

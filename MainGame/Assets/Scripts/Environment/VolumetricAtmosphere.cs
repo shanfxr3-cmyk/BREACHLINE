@@ -109,8 +109,8 @@ namespace TacticalFPS
             Terrain terr = Terrain.activeTerrain;
             if (terr != null)
             {
-                terr.heightmapPixelError = tier == GraphicsTier.Low ? 22f : (tier == GraphicsTier.Medium ? 10f : 5f);
-                terr.basemapDistance = tier == GraphicsTier.Low ? 42f : (tier == GraphicsTier.Medium ? 105f : 185f);
+                terr.heightmapPixelError = tier == GraphicsTier.Low ? 18f : (tier == GraphicsTier.Medium ? 10f : 5f);
+                terr.basemapDistance = tier == GraphicsTier.Low ? 62f : (tier == GraphicsTier.Medium ? 115f : 185f);
             }
 
             bool isLow = tier == GraphicsTier.Low;
