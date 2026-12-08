@@ -42,6 +42,7 @@ namespace TacticalFPS
         private static void EnsurePresent()
         {
             if (_instance != null) return;
+            if (Terrain.activeTerrain == null) return;
             var existing = FindFirstObjectByType<VolumetricAtmosphere>();
             if (existing != null)
             {
