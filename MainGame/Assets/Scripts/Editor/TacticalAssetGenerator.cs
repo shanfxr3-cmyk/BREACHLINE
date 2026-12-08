@@ -937,7 +937,10 @@ namespace GTA.Editor
                 string tl = Path.GetFileNameWithoutExtension(tp).ToLowerInvariant();
                 bool isNorm = tl.Contains("normal") || tl.Contains("_nrm") || tl.EndsWith("_n");
                 bool isMask = tl.Contains("maskmap") || tl.Contains("thickness") || tl.Contains("flutter") ||
-                              tl.Contains("height") || tl.Contains("peel") || tl.Contains("ao");
+                              tl.Contains("height") || tl.Contains("peel") || tl.Contains("ao") ||
+                              tl.Contains("rough") || tl.Contains("gloss") || tl.Contains("spec") ||
+                              tl.Contains("cavity") || tl.Contains("curv") || tl.Contains("fuzz") ||
+                              tl.Contains("detail") || tl.Contains("metal");
                 if (wantNormal && !isNorm) continue;
                 if (!wantNormal && (isNorm || isMask)) continue;
 
@@ -948,7 +951,9 @@ namespace GTA.Editor
                 if (wantBark && texIsFoliage && !texIsBark) continue;
 
                 int score = 0;
-                if (!wantNormal && (tl.Contains("albedo") || tl.Contains("diffuse") || tl.Contains("opacity"))) score += 15;
+                if (!wantNormal && (tl.Contains("albedo") || tl.Contains("diffuse") || tl.Contains("basecolor") ||
+                                    tl.Contains("color") || tl.Contains("opacity") ||
+                                    tl.EndsWith("_a") || tl.EndsWith("_d") || tl.EndsWith("_bc"))) score += 15;
                 if (mn.Contains("billboard") && tl.Contains("billboard")) score += 40;
                 else if (!mn.Contains("billboard") && tl.Contains("billboard")) score -= 25;
                 if (wantFoliage && texIsFoliage) score += 35;
@@ -1002,6 +1007,12 @@ namespace GTA.Editor
                 bool isParticle = lower.Contains("unity_particlepack") && urpParticles != null;
                 bool isNaturePack = lower.Contains("bookofthedead") || lower.Contains("flooded_grounds");
                 bool isFoliage = isNaturePack && IsBotdFoliageMaterial(lower, matLower);
+                bool isRockOrCliff = isNaturePack && !isFoliage && (lower.Contains("rock") || lower.Contains("cliff") ||
+                                     lower.Contains("cave") || lower.Contains("stone") || lower.Contains("granite") ||
+                                     lower.Contains("sandstone") || matLower.Contains("rock") || matLower.Contains("cliff") || matLower.Contains("stone"));
+                bool isWoodOrBark = isNaturePack && !isFoliage && !isRockOrCliff && (lower.Contains("bark") || lower.Contains("trunk") ||
+                                    lower.Contains("wood") || lower.Contains("log") || lower.Contains("stump") ||
+                                    lower.Contains("branch") || lower.Contains("root") || lower.Contains("hive"));
                 Shader targetShader = isParticle ? urpParticles : (isFoliage ? urpSimpleLit : urpLit);
                 bool alreadyUrp = mat.shader != null && mat.shader.name.StartsWith("Universal Render Pipeline");
                 bool needsShaderSwap = mat.shader != targetShader;
@@ -1094,16 +1105,23 @@ namespace GTA.Editor
 
                 if (!isParticle)
                 {
-                    Color safeNatureCol = isFoliage
-                        ? (texAlbedo == null ? new Color(0.20f, 0.28f, 0.15f, 1f) : new Color(0.76f, 0.78f, 0.72f, 1f))
-                        : Color.white;
+                    Color safeNatureCol;
+                    if (isFoliage)
+                        safeNatureCol = texAlbedo == null ? new Color(0.20f, 0.28f, 0.15f, 1f) : new Color(0.76f, 0.78f, 0.72f, 1f);
+                    else if (isRockOrCliff)
+                        safeNatureCol = texAlbedo == null ? new Color(0.32f, 0.31f, 0.28f, 1f) : new Color(0.68f, 0.66f, 0.62f, 1f);
+                    else if (isWoodOrBark)
+                        safeNatureCol = texAlbedo == null ? new Color(0.26f, 0.20f, 0.15f, 1f) : new Color(0.78f, 0.74f, 0.68f, 1f);
+                    else
+                        safeNatureCol = texAlbedo == null ? new Color(0.34f, 0.34f, 0.32f, 1f) : new Color(0.80f, 0.80f, 0.78f, 1f);
+
                     mat.SetColor("_BaseColor", isNaturePack ? safeNatureCol : (texAlbedo != null && baseCol.maxColorComponent < 0.05f ? Color.white : baseCol));
 
                     if (!isFoliage && texNormal != null)
                     {
                         mat.EnableKeyword("_NORMALMAP");
                         mat.SetTexture("_BumpMap", texNormal);
-                        mat.SetFloat("_BumpScale", isNaturePack ? 0.50f : 0.85f);
+                        mat.SetFloat("_BumpScale", isRockOrCliff ? 0.85f : (isNaturePack ? 0.65f : 0.85f));
                     }
                     else if (isFoliage)
                     {
@@ -1119,6 +1137,8 @@ namespace GTA.Editor
                     {
                         mat.DisableKeyword("_METALLICSPECGLOSSMAP");
                         mat.SetTexture("_MetallicGlossMap", null);
+                        mat.SetTexture("_OcclusionMap", null);
+                        mat.SetFloat("_OcclusionStrength", 0.35f);
                         mat.SetFloat("_Metallic", 0f);
                         mat.SetFloat("_Smoothness", isFoliage ? 0.04f : 0.10f);
                         mat.SetFloat("_SpecularHighlights", 0f);
@@ -1128,7 +1148,7 @@ namespace GTA.Editor
                         mat.DisableKeyword("_EMISSION");
                         mat.SetColor("_EmissionColor", Color.black);
                     }
-                    if (texOcclusion != null)
+                    if (!isNaturePack && texOcclusion != null)
                     {
                         mat.SetTexture("_OcclusionMap", texOcclusion);
                     }
@@ -1142,6 +1162,10 @@ namespace GTA.Editor
                         mat.SetOverrideTag("RenderType", "TransparentCutout");
                         mat.EnableKeyword("_ALPHATEST_ON");
                         mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                    }
+                    else if (isNaturePack)
+                    {
+                        mat.SetFloat("_Cull", 0f);
                     }
                     mat.enableInstancing = true;
                 }
@@ -1205,11 +1229,11 @@ namespace GTA.Editor
                     if (matchedAlb != null)
                     {
                         dstMat.SetTexture("_BaseMap", matchedAlb);
-                        dstMat.SetColor("_BaseColor", isGlass ? new Color(0.55f, 0.70f, 0.80f, 1f) : Color.white);
+                        dstMat.SetColor("_BaseColor", isGlass ? new Color(0.28f, 0.56f, 0.78f, 1f) : Color.white);
                     }
                     else
                     {
-                        dstMat.SetColor("_BaseColor", isGlass ? new Color(0.12f, 0.18f, 0.24f, 1f) : new Color(0.24f, 0.27f, 0.30f, 1f));
+                        dstMat.SetColor("_BaseColor", isGlass ? new Color(0.24f, 0.46f, 0.66f, 1f) : new Color(0.32f, 0.35f, 0.38f, 1f));
                     }
 
                     if (matchedNrm != null)
@@ -1219,17 +1243,26 @@ namespace GTA.Editor
                         dstMat.SetFloat("_BumpScale", 0.85f);
                     }
 
-                    if (matchedMet != null)
+                    if (isGlass)
+                    {
+                        dstMat.DisableKeyword("_METALLICSPECGLOSSMAP");
+                        dstMat.SetTexture("_MetallicGlossMap", null);
+                        dstMat.SetFloat("_Metallic", 0.35f);
+                        dstMat.SetFloat("_Smoothness", 0.85f);
+                    }
+                    else if (matchedMet != null)
                     {
                         dstMat.EnableKeyword("_METALLICSPECGLOSSMAP");
                         dstMat.SetTexture("_MetallicGlossMap", matchedMet);
-                        dstMat.SetFloat("_Metallic", 0.42f);
-                        dstMat.SetFloat("_Smoothness", 0.28f);
+                        dstMat.SetFloat("_Metallic", 0.06f);
+                        dstMat.SetFloat("_Smoothness", 0.24f);
                     }
                     else
                     {
-                        dstMat.SetFloat("_Metallic", isGlass ? 0.25f : 0.08f);
-                        dstMat.SetFloat("_Smoothness", isGlass ? 0.80f : 0.24f);
+                        dstMat.DisableKeyword("_METALLICSPECGLOSSMAP");
+                        dstMat.SetTexture("_MetallicGlossMap", null);
+                        dstMat.SetFloat("_Metallic", 0.04f);
+                        dstMat.SetFloat("_Smoothness", 0.22f);
                     }
 
                     dstMat.enableInstancing = true;

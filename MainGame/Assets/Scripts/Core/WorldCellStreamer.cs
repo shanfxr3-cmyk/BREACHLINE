@@ -178,18 +178,22 @@ namespace TacticalFPS
                 alwaysActiveRadius = 22f;
                 maxViewDistance = 76f;
                 backdropMaxDistance = 135f;
+                maxTogglesPerUpdate = 2;
+                updateInterval = 0.16f;
             }
             else if (q == 1)
             {
                 alwaysActiveRadius = 52f;
                 maxViewDistance = 155f;
                 backdropMaxDistance = 285f;
+                maxTogglesPerUpdate = 5;
             }
             else
             {
                 alwaysActiveRadius = 64f;
                 maxViewDistance = 210f;
                 backdropMaxDistance = 320f;
+                maxTogglesPerUpdate = 8;
             }
         }
 

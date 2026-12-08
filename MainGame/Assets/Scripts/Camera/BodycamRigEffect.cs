@@ -124,11 +124,11 @@ namespace TacticalFPS
                     if (Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit hit, 14f, ~0, QueryTriggerInteraction.Ignore))
                     {
                         float distFactor = 1f - Mathf.Clamp01(hit.distance / 14f);
-                        baseExp = Mathf.Lerp(-0.04f, 0.06f, distFactor);
+                        baseExp = Mathf.Lerp(0.04f, 0.10f, distFactor);
                     }
                     else
                     {
-                        baseExp = -0.08f;
+                        baseExp = 0.04f;
                     }
                     _targetExposure = Mathf.Lerp(0.0f, baseExp, intensity);
                 }
@@ -208,9 +208,9 @@ namespace TacticalFPS
 
             if (!profile.TryGet(out LiftGammaGain lgg)) lgg = profile.Add<LiftGammaGain>(true);
             lgg.active = true;
-            lgg.lift.Override(new Vector4(0.97f, 0.99f, 1.02f, -0.02f));
+            lgg.lift.Override(new Vector4(1.01f, 1.01f, 1.02f, 0.015f));
             lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0f));
-            lgg.gain.Override(new Vector4(1.03f, 1.00f, 0.96f, 0.01f));
+            lgg.gain.Override(new Vector4(1.02f, 1.00f, 0.97f, 0.01f));
 
             if (!profile.TryGet(out Tonemapping tone)) tone = profile.Add<Tonemapping>(true);
             tone.active = true;
@@ -244,8 +244,8 @@ namespace TacticalFPS
             _grain.response.Override(0.8f);
 
             _colorAdj.active = true;
-            _colorAdj.postExposure.Override(0.0f);
-            _colorAdj.contrast.Override(Mathf.Lerp(12f, 17f, intensity));
+            _colorAdj.postExposure.Override(0.04f);
+            _colorAdj.contrast.Override(Mathf.Lerp(6f, 10f, intensity));
             _colorAdj.saturation.Override(Mathf.Lerp(4f, -2f, intensity));
         }
 

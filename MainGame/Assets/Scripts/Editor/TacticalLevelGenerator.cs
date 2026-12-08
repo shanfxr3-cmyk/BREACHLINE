@@ -86,10 +86,10 @@ namespace GTA.Editor
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.34f, 0.46f, 0.58f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.28f, 0.34f, 0.30f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.11f, 0.13f, 0.10f, 1f);
-            RenderSettings.ambientIntensity = 0.56f;
+            RenderSettings.ambientSkyColor = new Color(0.46f, 0.58f, 0.72f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.38f, 0.43f, 0.40f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.21f, 1f);
+            RenderSettings.ambientIntensity = 0.90f;
 
             // Crystal-clear foreground (0-26m zero fog washout) fading cleanly into slate horizon air
             RenderSettings.fog = true;
@@ -101,10 +101,10 @@ namespace GTA.Editor
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.88f, 0.70f, 1f);
-            sun.intensity = 2.45f;
+            sun.color = new Color(1.0f, 0.89f, 0.73f, 1f);
+            sun.intensity = 2.25f;
             sun.shadows = LightShadows.Hard;
-            sun.shadowStrength = 0.80f;
+            sun.shadowStrength = 0.72f;
             sun.shadowBias = 0.025f;
             sun.shadowNormalBias = 0.28f;
             sunGo.transform.rotation = Quaternion.Euler(42f, -24f, 0f);
@@ -292,7 +292,8 @@ namespace GTA.Editor
                         targetParent = outerBackdropGo.transform;
                 }
 
-                bool castShadows = !isUndergrowth && !isTree && dist2D < 22f;
+                bool castShadows = !isUndergrowth && !isTree && !low.Contains("cliff") && !low.Contains("cave") &&
+                                   dist2D < 18f && Mathf.Abs(e.scale.y) < 3.5f;
                 int propLayer = isUndergrowth ? VolumetricAtmosphere.UndergrowthLayer : envLayer;
                 SurfaceMaterial surf = (low.Contains("cliff") || low.Contains("rock")) ? SurfaceMaterial.Concrete : SurfaceMaterial.Wood;
 
@@ -550,6 +551,23 @@ namespace GTA.Editor
                     continue;
                 }
                 r.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            }
+
+            if (surf == SurfaceMaterial.Concrete)
+            {
+                var lodGrp = inst.GetComponentInChildren<LODGroup>(true);
+                if (lodGrp != null)
+                {
+                    LOD[] lods = lodGrp.GetLODs();
+                    if (lods != null && lods.Length >= 3)
+                    {
+                        lods[0].screenRelativeTransitionHeight = 0.48f;
+                        lods[1].screenRelativeTransitionHeight = 0.22f;
+                        for (int l = 2; l < lods.Length; l++)
+                            lods[l].screenRelativeTransitionHeight = Mathf.Max(0.001f, lods[l - 1].screenRelativeTransitionHeight * 0.45f);
+                        lodGrp.SetLODs(lods);
+                    }
+                }
             }
 
             return inst;
