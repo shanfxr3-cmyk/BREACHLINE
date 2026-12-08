@@ -175,13 +175,6 @@ namespace GTA.Mobile
                 RenderSettings.sun.shadows = tier == GraphicsTier.Low ? LightShadows.Hard : LightShadows.Soft;
             }
 
-            var postConfigs = FindObjectsByType<GTAPostProcessConfigurator>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            foreach (var cfg in postConfigs)
-            {
-                if (cfg != null)
-                    cfg.ApplyTier(tier);
-            }
-
             if (save)
             {
                 PlayerPrefs.SetInt(PrefKeyTier, (int)tier);

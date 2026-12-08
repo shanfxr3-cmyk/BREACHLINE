@@ -292,7 +292,6 @@ namespace GTA.Mobile
         public void StopBenchmark(bool completed)
         {
             _isBenchmarking = false;
-            GTAInputManager.Instance?.SetBenchmarkInput(false, Vector2.zero, Vector2.zero, false);
             TacticalFPS.FPSInputHub.Instance?.SetBenchmarkInput(false, Vector2.zero, Vector2.zero, false);
             if (_benchBtnText != null) _benchBtnText.text = "BENCH 12s";
 
@@ -344,7 +343,6 @@ namespace GTA.Mobile
             Vector2 move = new Vector2(Mathf.Sin(phase * Mathf.PI * 2f) * 0.35f, 0.55f);
             Vector2 look = new Vector2(48f * dt, Mathf.Sin(phase * Mathf.PI * 4f) * 12f * dt);
             bool aim = phase > 0.45f && phase < 0.70f;
-            GTAInputManager.Instance?.SetBenchmarkInput(true, move, look, aim);
             TacticalFPS.FPSInputHub.Instance?.SetBenchmarkInput(true, move, look, aim);
 
             int qStep = Mathf.FloorToInt(_benchElapsed * 4f);

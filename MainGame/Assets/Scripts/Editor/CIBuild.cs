@@ -16,7 +16,7 @@ namespace GTA.Editor
     {
         private const string DefaultApkPath = "Builds/Android/Breachline.apk";
         private const string DefaultAabPath = "Builds/Android/Breachline.aab";
-        private const string FallbackScenePath = "Assets/Scenes/GTA_StreetSlice.unity";
+        private const string FallbackScenePath = TacticalLevelGenerator.ScenePath;
 
         [MenuItem("Tools/CI/Build Android APK")]
         public static void BuildAndroid()

@@ -12,8 +12,8 @@ PlayerSettings:
   targetDevice: 2
   useOnDemandResources: 0
   accelerometerFrequency: 0
-  companyName: GTAVerticalSlice
-  productName: GTA_StreetSlice
+  companyName: Breachline
+  productName: BREACHLINE
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 1, g: 1, b: 1, a: 1}
@@ -150,9 +150,9 @@ PlayerSettings:
   androidSupportedAspectRatio: 1
   androidMaxAspectRatio: 2.1
   applicationIdentifier:
-    Android: com.gtaverticalslice.streetslice
+    Android: com.breachline.tacticalfps
     Lumin: com.DefaultCompany.BoatAttack
-    Standalone: com.gtaverticalslice.streetslice
+    Standalone: com.breachline.tacticalfps
     iPhone: com.Unity3D.BoatAttack
   buildNumber:
     Standalone: 0

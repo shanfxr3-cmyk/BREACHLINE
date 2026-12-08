@@ -23,7 +23,6 @@ namespace GTA.Editor
     public static class TacticalLevelGenerator
     {
         public const string ScenePath = "Assets/Scenes/TacticalCQB.unity";
-        private const string FallbackScenePath = "Assets/Scenes/GTA_StreetSlice.unity";
         private const string TerrainFolder = "Assets/Resources/Terrain";
         private const string LayoutResourcePath = "Assets/Resources/BookOfTheDead_SceneLayout.txt";
         private const string BotdTerrainDataAsset = "Assets/ExternalPacks/BookOfTheDead/Art/Terrain/TerrainData/Terrain_ForestSample.asset";
@@ -1185,8 +1184,6 @@ namespace GTA.Editor
             {
                 new EditorBuildSettingsScene(ScenePath, true)
             };
-            if (File.Exists(FallbackScenePath))
-                scenes.Add(new EditorBuildSettingsScene(FallbackScenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
         }
     }

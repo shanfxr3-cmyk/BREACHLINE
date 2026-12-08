@@ -50,6 +50,9 @@ namespace GTA.Editor
 
         public static void ConfigureAndroidPlayerSettings()
         {
+            PlayerSettings.companyName = "Breachline";
+            PlayerSettings.productName = "BREACHLINE";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.breachline.tacticalfps");
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.use32BitDisplayBuffer = true;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -502,16 +505,19 @@ namespace GTA.Editor
             Texture lensDirtTex = AssetDatabase.LoadAssetAtPath<Texture>(LensDirtPath);
 
             // Audit prefabs
-            string[] prefabGuids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Prefabs" });
-            foreach (string guid in prefabGuids)
+            if (AssetDatabase.IsValidFolder("Assets/Prefabs"))
             {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                if (prefab == null) continue;
+                string[] prefabGuids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Prefabs" });
+                foreach (string guid in prefabGuids)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guid);
+                    GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                    if (prefab == null) continue;
 
-                AuditHierarchy(prefab, path, missingIssues, lensDirtTex, out bool dirty);
-                if (dirty)
-                    PrefabUtility.SavePrefabAsset(prefab);
+                    AuditHierarchy(prefab, path, missingIssues, lensDirtTex, out bool dirty);
+                    if (dirty)
+                        PrefabUtility.SavePrefabAsset(prefab);
+                }
             }
 
             // Audit enabled build scenes only outside active builds/play mode to avoid disrupting BuildPlayer
@@ -576,20 +582,6 @@ namespace GTA.Editor
                             issues.Add($"{ownerPath} -> {go.name} has null material at slot {i}");
                         else if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader")
                             issues.Add($"{ownerPath} -> {go.name} uses error shader on material {m.name}");
-                    }
-                }
-
-                var pp = go.GetComponent<GTAPostProcessConfigurator>();
-                if (pp != null && lensDirtTex != null)
-                {
-                    var so = new SerializedObject(pp);
-                    SerializedProperty dirtProp = so.FindProperty("lensDirtTexture");
-                    if (dirtProp != null && dirtProp.objectReferenceValue == null)
-                    {
-                        dirtProp.objectReferenceValue = lensDirtTex;
-                        so.ApplyModifiedPropertiesWithoutUndo();
-                        EditorUtility.SetDirty(pp);
-                        dirty = true;
                     }
                 }
 
