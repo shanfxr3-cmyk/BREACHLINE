@@ -104,7 +104,7 @@ Shader "GTA/VolumetricBeam"
             half4 frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
-                UNITY_SETUP_VERTEX_OUTPUT_STEREO(input);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
                 float3 viewVec = _WorldSpaceCameraPos - input.positionWS;
                 float distSq = dot(viewVec, viewVec);
