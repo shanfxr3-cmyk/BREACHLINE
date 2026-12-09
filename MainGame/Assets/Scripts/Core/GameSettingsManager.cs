@@ -1,9 +1,8 @@
 using System;
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using GTA.Mobile;
+using GraphicsTier = GTA.Mobile.GraphicsTier;
 
 namespace TacticalFPS
 {
