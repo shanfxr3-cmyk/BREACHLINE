@@ -118,6 +118,12 @@ namespace TacticalFPS
                     }
                 }
             }
+            if (GameSettingsManager.Instance != null && arsenal != null &&
+                GameSettingsManager.Instance.SelectedWeaponIndex >= 0 &&
+                GameSettingsManager.Instance.SelectedWeaponIndex < arsenal.Length)
+            {
+                defaultIdx = GameSettingsManager.Instance.SelectedWeaponIndex;
+            }
             EquipIndex(defaultIdx);
 
             if (FPSInputHub.Instance != null)
@@ -372,7 +378,8 @@ namespace TacticalFPS
                 new Vector3(-cfg.kickPitchDeg, UnityEngine.Random.Range(-0.8f, 0.8f), UnityEngine.Random.Range(-1.4f, 1.4f)));
 
             TriggerMuzzleVFX(state.View, state.Suppressed);
-            SpawnBrassCasing(state.View, fpsController != null ? fpsController.FPSCamera : Camera.main);
+            if (GameSettingsManager.Instance == null || GameSettingsManager.Instance.FxDensity > 0)
+                SpawnBrassCasing(state.View, fpsController != null ? fpsController.FPSCamera : Camera.main);
 
             Vector3 soundPos = state.View.MuzzlePoint != null ? state.View.MuzzlePoint.position : transform.position;
             audioManager?.PlayGunshot(soundPos, cfg.category, state.Suppressed);
@@ -619,6 +626,7 @@ namespace TacticalFPS
         private void SpawnImpactSparks(Vector3 point, Vector3 normal)
         {
             if (_sparksPrefab == null) return;
+            if (GameSettingsManager.Instance != null && GameSettingsManager.Instance.FxDensity == 0) return;
             int slot = _sparkCursor;
             _sparkCursor = (_sparkCursor + 1) % MaxSparks;
 

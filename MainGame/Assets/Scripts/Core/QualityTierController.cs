@@ -27,6 +27,9 @@ namespace GTA.Mobile
 
         public GraphicsTier CurrentTier { get; private set; } = GraphicsTier.Low;
         public int TargetFrameRate { get; private set; } = 30;
+        private float _overrideRenderScale = -1f;
+        private int _overrideShadowMode = -1; // -1=preset, 0=off, 1=hard, 2=soft
+        private int _overrideAA = -1; // -1=preset, 0=none, 1=fxaa, 2=smaa
         public float CurrentRenderScale
         {
             get
@@ -120,10 +123,28 @@ namespace GTA.Mobile
         public void CycleTier()
         {
             int next = ((int)CurrentTier + 1) % 3;
-            ApplyTier((GraphicsTier)next, save: true);
+            var preset = (GraphicsTier)next;
+            if (TacticalFPS.GameSettingsManager.Instance != null)
+            {
+                TacticalFPS.GameSettingsManager.Instance.ApplyGraphicsPreset(preset, save: true);
+                return;
+            }
+            _overrideRenderScale = -1f;
+            _overrideShadowMode = -1;
+            _overrideAA = -1;
+            ApplyTier(preset, save: true);
         }
 
-        public void ApplyTier(GraphicsTier tier, bool save = true)
+        public void ApplyCustomOverrides(GraphicsTier tier, float renderScale, int targetFps, int shadowMode, int aaMode)
+        {
+            _overrideRenderScale = Mathf.Clamp(renderScale, 0.50f, 1.00f);
+            TargetFrameRate = targetFps >= 120 ? 120 : Mathf.Clamp(targetFps, 30, 120);
+            _overrideShadowMode = Mathf.Clamp(shadowMode, 0, 2);
+            _overrideAA = Mathf.Clamp(aaMode, 0, 2);
+            ApplyTier(tier, save: false, enforceOverrides: true);
+        }
+
+        public void ApplyTier(GraphicsTier tier, bool save = true, bool enforceOverrides = false)
         {
             CurrentTier = tier;
 
@@ -133,7 +154,8 @@ namespace GTA.Mobile
                 QualitySettings.SetQualityLevel(targetLevel, true);
 
             QualitySettings.vSyncCount = 0;
-            TargetFrameRate = tier == GraphicsTier.Low ? 30 : 60;
+            if (!enforceOverrides && _overrideShadowMode < 0)
+                TargetFrameRate = tier == GraphicsTier.Low ? 30 : 60;
             Application.targetFrameRate = TargetFrameRate;
 
             // Preserve full-resolution crisp textures across ALL tiers (ASTC 6x6 already keeps VRAM low)
@@ -147,8 +169,20 @@ namespace GTA.Mobile
             Texture.SetGlobalAnisotropicFilteringLimits(minAniso, maxAniso);
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (urp != null && _overrideRenderScale > 0.1f)
+                urp.renderScale = _overrideRenderScale;
             bool hdr = urp != null ? urp.supportsHDR : true;
             bool msaa = urp != null ? urp.msaaSampleCount > 1 : (tier != GraphicsTier.Low);
+
+            AntialiasingMode aa = tier == GraphicsTier.High
+                ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
+                : (tier == GraphicsTier.Medium ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None);
+            if (_overrideAA >= 0)
+            {
+                aa = _overrideAA == 2
+                    ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
+                    : (_overrideAA == 1 ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None);
+            }
 
             var cameras = FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             foreach (Camera cam in cameras)
@@ -161,10 +195,8 @@ namespace GTA.Mobile
                 if (camData != null)
                 {
                     camData.renderPostProcessing = true;
-                    camData.antialiasing = tier == GraphicsTier.High
-                        ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
-                        : (tier == GraphicsTier.Medium ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None);
-                    camData.antialiasingQuality = tier == GraphicsTier.High
+                    camData.antialiasing = aa;
+                    camData.antialiasingQuality = aa == AntialiasingMode.SubpixelMorphologicalAntiAliasing
                         ? AntialiasingQuality.Medium
                         : AntialiasingQuality.Low;
                 }
@@ -172,7 +204,10 @@ namespace GTA.Mobile
 
             if (RenderSettings.sun != null)
             {
-                RenderSettings.sun.shadows = tier == GraphicsTier.Low ? LightShadows.Hard : LightShadows.Soft;
+                if (_overrideShadowMode == 0) RenderSettings.sun.shadows = LightShadows.None;
+                else if (_overrideShadowMode == 1) RenderSettings.sun.shadows = LightShadows.Hard;
+                else if (_overrideShadowMode == 2) RenderSettings.sun.shadows = LightShadows.Soft;
+                else RenderSettings.sun.shadows = tier == GraphicsTier.Low ? LightShadows.Hard : LightShadows.Soft;
             }
 
             if (save)

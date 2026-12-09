@@ -31,7 +31,10 @@ namespace GTA.Editor
         {
             TacticalAssetGenerator.GenerateAll();
             if (!Application.isPlaying && !BuildPipeline.isBuildingPlayer)
+            {
+                MainMenuGenerator.GenerateMenuScene();
                 TacticalLevelGenerator.GenerateLevel();
+            }
 
             ConfigureAndroidPlayerSettings();
             ConfigureURPPipelineTiers();

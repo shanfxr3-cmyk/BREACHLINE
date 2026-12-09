@@ -44,7 +44,11 @@ namespace GTA.Editor
             EditorUserBuildSettings.buildAppBundle = buildAppBundle;
             CleanStaleExternalPipelineAssets();
             GTAProjectSetup.ConfigureAndAuditAll();
-            TacticalLevelGenerator.EnsureBuildScenesRegistered();
+            if (!File.Exists(MainMenuGenerator.ScenePath))
+                MainMenuGenerator.GenerateMenuScene();
+            if (!File.Exists(TacticalLevelGenerator.ScenePath))
+                TacticalLevelGenerator.GenerateLevel();
+            MainMenuGenerator.RegisterAllBuildScenes();
 
             string defaultOut = buildAppBundle ? DefaultAabPath : DefaultApkPath;
             string outputPath = GetArgValue("-buildOutput", GetArgValue("-customBuildPath", defaultOut));
@@ -145,9 +149,10 @@ namespace GTA.Editor
         {
             Debug.Log("[CIBuild] Running PreExport setup, generators, and audit...");
             TacticalAssetGenerator.GenerateAll();
+            MainMenuGenerator.GenerateMenuScene();
             TacticalLevelGenerator.GenerateLevel();
             GTAProjectSetup.ConfigureAndAuditAll();
-            TacticalLevelGenerator.EnsureBuildScenesRegistered();
+            MainMenuGenerator.RegisterAllBuildScenes();
         }
 
         private static string[] CollectBuildScenes()

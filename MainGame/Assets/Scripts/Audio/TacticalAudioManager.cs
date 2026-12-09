@@ -34,12 +34,50 @@ namespace TacticalFPS
 
         private LayerMask _surfaceMask = ~0;
         private Camera _cachedListenerCam;
+        private AudioSource _ui2DSource;
+        private AudioClip _uiClickClip;
+        private float _sfxScale = 1f;
+        private float _voiceScale = 1f;
+        private float _ambientScale = 1f;
+        private bool _radioFilterEnabled = true;
+
+        public float SfxScale => _sfxScale;
+        public float VoiceScale => _voiceScale;
+        public float AmbientScale => _ambientScale;
+        public bool RadioFilterEnabled => _radioFilterEnabled;
+
+        public void ApplyAudioSettings(float sfx, float vo, float ambient, bool radioFilter)
+        {
+            _sfxScale = Mathf.Clamp01(sfx);
+            _voiceScale = Mathf.Clamp01(vo);
+            _ambientScale = Mathf.Clamp01(ambient);
+            _radioFilterEnabled = radioFilter;
+        }
 
         private void Awake()
         {
             _surfaceMask &= ~LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
             BuildAudioPool();
             SynthesizeLayeredClips();
+            BuildUISource();
+        }
+
+        private void BuildUISource()
+        {
+            var go = new GameObject("Audio2D_UI");
+            go.transform.SetParent(transform, false);
+            _ui2DSource = go.AddComponent<AudioSource>();
+            _ui2DSource.playOnAwake = false;
+            _ui2DSource.spatialBlend = 0f;
+            _uiClickClip = CreateBallisticThumpClip("SFX_UIClick", 0.045f, startHz: 780f, endHz: 240f, gain: 0.24f);
+        }
+
+        public void PlayUIClick(float pitch = 1.0f)
+        {
+            if (_ui2DSource == null || _uiClickClip == null) return;
+            _ui2DSource.pitch = pitch;
+            _ui2DSource.volume = 0.42f * _sfxScale;
+            _ui2DSource.PlayOneShot(_uiClickClip);
         }
 
         private void BuildAudioPool()
@@ -186,7 +224,7 @@ namespace TacticalFPS
             _poolCursor = (_poolCursor + 1) % _pool.Count;
             src.transform.position = pos;
             src.clip = clip;
-            src.volume = volume;
+            src.volume = volume * _sfxScale;
             src.pitch = pitch;
             src.maxDistance = maxDist;
             src.Play();

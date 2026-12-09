@@ -89,6 +89,8 @@ namespace TacticalFPS
         private Vector3 _recoilRotOffset;
         private float _strafeRoll;
         private float _baseFov = 68f;
+        private float _motionScale = 1f;
+        private float _adsSensMultiplier = 0.55f;
 
         private static readonly int HashForward = Animator.StringToHash("Forward");
         private static readonly int HashTurn = Animator.StringToHash("Turn");
@@ -467,29 +469,47 @@ namespace TacticalFPS
             SyncCameraTierFlags();
         }
 
+        public void ApplyVisualSettings(float fov, float motionScale, float adsSensMult)
+        {
+            _baseFov = Mathf.Clamp(fov, 56f, 92f);
+            _motionScale = Mathf.Clamp01(motionScale);
+            _adsSensMultiplier = Mathf.Clamp(adsSensMult, 0.25f, 1.0f);
+            if (fpsCamera != null && _adsBlend < 0.05f)
+                fpsCamera.fieldOfView = _baseFov;
+        }
+
         public void SyncCameraTierFlags()
         {
             if (fpsCamera == null) return;
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             fpsCamera.allowHDR = urp != null && urp.supportsHDR;
             fpsCamera.allowMSAA = urp != null && urp.msaaSampleCount > 1;
-            var camData = fpsCamera.GetUniversalAdditionalCameraData();
-            if (camData != null)
+            if (QualityTierController.Instance != null)
             {
-                camData.renderPostProcessing = true;
-                camData.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
-                camData.antialiasingQuality = AntialiasingQuality.Low;
+                var tierCtrl = QualityTierController.Instance;
+                var camData = fpsCamera.GetUniversalAdditionalCameraData();
+                if (camData != null)
+                {
+                    camData.renderPostProcessing = true;
+                    int aaIdx = GameSettingsManager.Instance != null
+                        ? GameSettingsManager.Instance.AntiAliasing
+                        : (tierCtrl.CurrentTier == GraphicsTier.High ? 2 : (tierCtrl.CurrentTier == GraphicsTier.Medium ? 1 : 0));
+                    camData.antialiasing = aaIdx == 2
+                        ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
+                        : (aaIdx == 1 ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None);
+                    camData.antialiasingQuality = aaIdx == 2 ? AntialiasingQuality.Medium : AntialiasingQuality.Low;
+                }
             }
         }
 
         private void Update()
         {
             var input = FPSInputHub.Instance;
-            if (input == null) return;
+            if (input == null || Time.timeScale <= 0.001f) return;
 
             // Look rotation
             Vector2 look = input.LookDelta;
-            float sensScale = Mathf.Lerp(1f, 0.55f, _adsBlend);
+            float sensScale = Mathf.Lerp(1f, _adsSensMultiplier, _adsBlend);
             _camYaw = Mathf.Repeat(_camYaw + look.x * sensScale, 360f);
             _camPitch = Mathf.Clamp(_camPitch - look.y * sensScale, minPitch, maxPitch);
 
@@ -501,6 +521,7 @@ namespace TacticalFPS
 
         private void LateUpdate()
         {
+            if (Time.timeScale <= 0.001f) return;
             UpdateCameraMountTransform();
             UpdateAimRootTransform();
             ApplyArmTwoBoneIK();
@@ -677,10 +698,10 @@ namespace TacticalFPS
                 + flatForward * eyeForwardOffset
                 + flatRight * (_currentLean * leanOffset);
 
-            if (bodycamEffect != null)
+            if (bodycamEffect != null && _motionScale > 0.001f)
             {
-                eyePos += camRot * bodycamEffect.CurrentPositionOffset;
-                camRot *= Quaternion.Euler(bodycamEffect.CurrentRotationOffset);
+                eyePos += camRot * (bodycamEffect.CurrentPositionOffset * _motionScale);
+                camRot *= Quaternion.Euler(bodycamEffect.CurrentRotationOffset * _motionScale);
             }
 
             cameraMount.position = eyePos;
@@ -723,11 +744,11 @@ namespace TacticalFPS
             _wallLowerBlend = Mathf.Lerp(_wallLowerBlend, targetWallBlend, 14f * Time.deltaTime);
 
             // Organic idle breathing + walk/sprint bob
-            float breathGain = Mathf.Lerp(1f, 0.12f, _adsBlend) * (1f - NormalizedMoveSpeed * 0.6f);
+            float breathGain = Mathf.Lerp(1f, 0.12f, _adsBlend) * (1f - NormalizedMoveSpeed * 0.6f) * _motionScale;
             float breathPhase = Time.time * 1.45f;
             Vector3 breathOffset = new Vector3(Mathf.Cos(breathPhase * 0.5f) * 0.0022f, Mathf.Sin(breathPhase) * 0.0032f, 0f) * breathGain;
 
-            float bobAmp = Mathf.Lerp(0.012f, 0.0016f, _adsBlend) * NormalizedMoveSpeed * (1f + _tacSprintBlend * 0.75f);
+            float bobAmp = Mathf.Lerp(0.012f, 0.0016f, _adsBlend) * NormalizedMoveSpeed * (1f + _tacSprintBlend * 0.75f) * _motionScale;
             _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(7f, 13.5f, NormalizedMoveSpeed) : 1.5f);
             Vector3 bobOffset = breathOffset + new Vector3(
                 Mathf.Cos(_bobPhase * 0.5f) * bobAmp,
@@ -812,8 +833,9 @@ namespace TacticalFPS
 
         public void AddRecoilImpulse(Vector3 posImpulse, Vector3 rotImpulse)
         {
-            _recoilPosOffset += posImpulse;
-            _recoilRotOffset += rotImpulse;
+            float scale = Mathf.Lerp(0.35f, 1f, _motionScale);
+            _recoilPosOffset += posImpulse * scale;
+            _recoilRotOffset += rotImpulse * scale;
         }
 
         public void AddLookKick(float pitchDeg, float yawDeg)

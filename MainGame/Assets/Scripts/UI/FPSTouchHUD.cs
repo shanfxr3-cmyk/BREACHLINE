@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
@@ -28,6 +29,7 @@ namespace TacticalFPS
         private Text _objectiveText;
         private Text _promptText;
         private GameObject _promptPill;
+        private Image _promptPillBg;
         private Text _interactKeyPrompt;
         private Text _reloadKeyPrompt;
         private Image _crosshairReticle;
@@ -41,6 +43,16 @@ namespace TacticalFPS
         private Slider _bodycamSlider;
         private Image _sliderFillImg;
         private Text _bodycamSliderLabel;
+
+        // Settings & Pause Menu Integration
+        private CanvasScaler _hudScaler;
+        private Color _reticleTint = Color.white;
+        private float _reticleScale = 1f;
+        private bool _highContrastHud;
+        private FPSTouchButtonProxy _adsBtnProxy;
+        private GameObject _pauseOverlay;
+        private TacticalOptionsUI _pauseOptionsUI;
+        private bool _isPaused;
 
         // Dynamic HUD visibility groups
         private CanvasGroup _touchControlsGroup;
@@ -82,16 +94,20 @@ namespace TacticalFPS
             {
                 FPSInputHub.Instance.OnInputModeChanged += HandleInputStateChanged;
                 FPSInputHub.Instance.OnHardwareTopologyChanged += RefreshAdaptivePrompts;
+                FPSInputHub.Instance.OnPausePressed += TogglePauseMenu;
             }
             RefreshAdaptivePrompts();
+            GameSettingsManager.Instance?.ApplyAll(false);
         }
 
         private void OnDestroy()
         {
+            Time.timeScale = 1f;
             if (FPSInputHub.Instance != null)
             {
                 FPSInputHub.Instance.OnInputModeChanged -= HandleInputStateChanged;
                 FPSInputHub.Instance.OnHardwareTopologyChanged -= RefreshAdaptivePrompts;
+                FPSInputHub.Instance.OnPausePressed -= TogglePauseMenu;
             }
         }
 
@@ -103,6 +119,11 @@ namespace TacticalFPS
 
         private void Update()
         {
+            if (_isPaused)
+            {
+                if (_moveTouchId != -1 || _lookTouchId != -1) ResetMultiTouch();
+                return;
+            }
             ProcessMultiTouch();
             UpdateDynamicVisibility();
 
@@ -112,9 +133,10 @@ namespace TacticalFPS
             {
                 float adsHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.AdsBlend * 1.45f) : 1f;
                 float sprintHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.TacSprintBlend * 0.7f) : 1f;
-                _crosshairReticle.color = new Color(1f, 1f, 1f, 0.65f * adsHide * sprintHide);
+                float alpha = (_highContrastHud ? 0.92f : 0.65f) * adsHide * sprintHide;
+                _crosshairReticle.color = new Color(_reticleTint.r, _reticleTint.g, _reticleTint.b, alpha);
                 float moveExpand = _fpsController != null ? _fpsController.NormalizedMoveSpeed * 0.32f : 0f;
-                _crosshairReticle.rectTransform.localScale = Vector3.one * (1f + moveExpand + _crosshairKick);
+                _crosshairReticle.rectTransform.localScale = Vector3.one * ((1f + moveExpand + _crosshairKick) * _reticleScale);
             }
 
             if (_hitmarkerImg != null)
@@ -128,7 +150,7 @@ namespace TacticalFPS
                         ? new Color(1f, 0.24f, 0.18f, t)
                         : new Color(1f, 0.98f, 0.94f, t * 0.95f);
                     if (_hitmarkerRt != null)
-                        _hitmarkerRt.localScale = Vector3.one * Mathf.Lerp(0.94f, _hitmarkerCritical ? 1.48f : 1.28f, t);
+                        _hitmarkerRt.localScale = Vector3.one * (Mathf.Lerp(0.94f, _hitmarkerCritical ? 1.48f : 1.28f, t) * _reticleScale);
                 }
                 else if (_hitmarkerImg.enabled)
                 {
@@ -399,6 +421,7 @@ namespace TacticalFPS
             canvas.sortingOrder = 100;
 
             var scaler = canvasGo.GetComponent<CanvasScaler>();
+            _hudScaler = scaler;
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
@@ -453,6 +476,7 @@ namespace TacticalFPS
             // Lower-Center Amber-Rimmed Interact Capsule
             _promptPill = CreateGlassCard(canvasGo.transform, "PromptPill", new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.5f),
                 Vector2.zero, new Vector2(490f, 44f), new Color(0.14f, 0.10f, 0.05f, 0.48f), new Color(0.96f, 0.72f, 0.25f, 0.72f), pill: true);
+            _promptPillBg = _promptPill.GetComponent<Image>();
             _promptText = CreateLabel(_promptPill.transform, "InteractPrompt", font, 18, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.42f, 1f));
             StretchFull(_promptText.rectTransform, 18f, 4f);
             _promptPill.SetActive(false);
@@ -555,6 +579,7 @@ namespace TacticalFPS
                 new Vector2(1f, 0f), new Vector2(-285f, 290f), 104f,
                 new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.32f),
                 toggled => FPSInputHub.Instance?.SetAim(toggled), toggle: true);
+            _adsBtnProxy = touchGroupGo.transform.Find("Btn_ADS")?.GetComponent<FPSTouchButtonProxy>();
 
             CreateCircleButton(touchGroupGo.transform, "Btn_Crouch", font, "CRCH", ProceduralUISprites.IconCrouch,
                 new Vector2(1f, 0f), new Vector2(-315f, 130f), 98f,
@@ -601,6 +626,107 @@ namespace TacticalFPS
             ahRt.pivot = new Vector2(1f, 0f);
             ahRt.anchoredPosition = new Vector2(-36f, 44f);
             ahRt.sizeDelta = new Vector2(360f, 34f);
+
+            BuildPauseOverlayAndButton(canvasGo.transform, font);
+        }
+
+        public void ApplyHudSettings(float hudScale, Color reticleColor, float reticleScale, bool touchAdsHold, bool highContrast, int subtitlesMode = 1, float subtitleBgOpacity = 0.65f)
+        {
+            if (_hudScaler != null)
+            {
+                float s = Mathf.Clamp(hudScale, 0.80f, 1.25f);
+                _hudScaler.referenceResolution = new Vector2(1920f / s, 1080f / s);
+            }
+            _reticleTint = reticleColor;
+            _reticleScale = Mathf.Clamp(reticleScale, 0.80f, 1.60f);
+            _highContrastHud = highContrast;
+            _adsBtnProxy?.SetToggleMode(!touchAdsHold);
+            if (_promptText != null) _promptText.fontSize = subtitlesMode == 2 ? 21 : 18;
+            if (_objectiveText != null) _objectiveText.fontSize = subtitlesMode == 2 ? 18 : 16;
+            if (_promptPillBg != null) _promptPillBg.color = new Color(0.14f, 0.10f, 0.05f, Mathf.Clamp(subtitleBgOpacity, 0.20f, 0.95f));
+        }
+
+        private void BuildPauseOverlayAndButton(Transform canvasRoot, Font font)
+        {
+            // Clean tactical PAUSE / MENU button tucked cleanly between ObjectivePill and WeaponCard
+            var pauseBtn = CreateGlassCard(canvasRoot, "Btn_PauseMenu", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-392f, -20f), new Vector2(96f, 38f),
+                new Color(0.05f, 0.08f, 0.12f, 0.42f), new Color(0.84f, 0.92f, 0.98f, 0.30f), pill: true);
+            pauseBtn.GetComponent<Image>().raycastTarget = true;
+            var pLbl = CreateLabel(pauseBtn.transform, "Lbl", font, 13, TextAnchor.MiddleCenter, Color.white);
+            pLbl.text = "||  MENU";
+            StretchFull(pLbl.rectTransform, 4f, 0f);
+            pauseBtn.AddComponent<Button>().onClick.AddListener(TogglePauseMenu);
+
+            _pauseOverlay = new GameObject("PauseMenuOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            _pauseOverlay.transform.SetParent(canvasRoot, false);
+            StretchFull(_pauseOverlay.GetComponent<RectTransform>(), 0f, 0f);
+            _pauseOverlay.GetComponent<Image>().color = new Color(0.01f, 0.02f, 0.04f, 0.76f);
+
+            var card = CreateGlassCard(_pauseOverlay.transform, "PauseCard", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(460f, 410f),
+                new Color(0.04f, 0.07f, 0.11f, 0.92f), new Color(0.32f, 0.88f, 0.94f, 0.45f), pill: false);
+
+            var hdr = CreateLabel(card.transform, "Title", font, 26, TextAnchor.MiddleCenter, Color.white);
+            hdr.text = "MISSION PAUSED";
+            hdr.rectTransform.anchorMin = new Vector2(0f, 1f); hdr.rectTransform.anchorMax = new Vector2(1f, 1f);
+            hdr.rectTransform.pivot = new Vector2(0.5f, 1f);
+            hdr.rectTransform.anchoredPosition = new Vector2(0f, -22f); hdr.rectTransform.sizeDelta = new Vector2(0f, 40f);
+
+            var sub = CreateLabel(card.transform, "Sub", font, 13, TextAnchor.MiddleCenter, new Color(0.96f, 0.72f, 0.24f, 0.95f));
+            sub.text = "AEGIS-1 // OP-07: BLIND SPOT";
+            sub.rectTransform.anchorMin = new Vector2(0f, 1f); sub.rectTransform.anchorMax = new Vector2(1f, 1f);
+            sub.rectTransform.pivot = new Vector2(0.5f, 1f);
+            sub.rectTransform.anchoredPosition = new Vector2(0f, -62f); sub.rectTransform.sizeDelta = new Vector2(0f, 24f);
+
+            AddPauseAction(card.transform, font, "Btn_Resume", "RESUME OPERATION", -106f, new Color(0.10f, 0.34f, 0.40f, 0.90f),
+                () => SetPaused(false));
+            AddPauseAction(card.transform, font, "Btn_Restart", "RESTART MISSION", -174f, new Color(0.08f, 0.12f, 0.17f, 0.82f),
+                () => { Time.timeScale = 1f; SceneManager.LoadScene("TacticalCQB"); });
+            AddPauseAction(card.transform, font, "Btn_PauseOptions", "OPTIONS & SETTINGS", -242f, new Color(0.08f, 0.12f, 0.17f, 0.82f),
+                () => _pauseOptionsUI?.Show(SettingsCategory.Display));
+            AddPauseAction(card.transform, font, "Btn_MainMenu", "EXIT TO MAIN MENU", -310f, new Color(0.26f, 0.10f, 0.10f, 0.82f),
+                () => { Time.timeScale = 1f; SceneManager.LoadScene("MainMenu"); });
+
+            _pauseOverlay.SetActive(false);
+            _pauseOptionsUI = TacticalOptionsUI.Create(canvasRoot, onClose: () => { if (_pauseOverlay != null) _pauseOverlay.SetActive(true); });
+        }
+
+        private void AddPauseAction(Transform parent, Font font, string name, string label, float yPos, Color bg, Action onClick)
+        {
+            var go = CreateGlassCard(parent, name, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, yPos), new Vector2(380f, 54f), bg, new Color(0.84f, 0.92f, 0.98f, 0.32f), pill: true);
+            go.GetComponent<Image>().raycastTarget = true;
+            var txt = CreateLabel(go.transform, "Lbl", font, 16, TextAnchor.MiddleCenter, Color.white);
+            txt.text = label;
+            StretchFull(txt.rectTransform, 8f, 0f);
+            go.AddComponent<Button>().onClick.AddListener(() =>
+            {
+                FindFirstObjectByType<TacticalAudioManager>()?.PlayUIClick();
+                TacticalHapticsManager.Instance?.TriggerUIMicroClick();
+                onClick();
+            });
+        }
+
+        public void TogglePauseMenu()
+        {
+            if (_pauseOptionsUI != null && _pauseOptionsUI.IsOpen)
+            {
+                _pauseOptionsUI.Hide();
+                if (_pauseOverlay != null) _pauseOverlay.SetActive(true);
+                return;
+            }
+            SetPaused(!_isPaused);
+        }
+
+        public void SetPaused(bool paused)
+        {
+            _isPaused = paused;
+            Time.timeScale = paused ? 0f : 1f;
+            if (_pauseOverlay != null) _pauseOverlay.SetActive(paused);
+            if (!paused && _pauseOptionsUI != null && _pauseOptionsUI.IsOpen) _pauseOptionsUI.Hide();
+            ResetMultiTouch();
+            FPSInputHub.Instance?.SetCursorUnlockedForUI(paused);
         }
 
         private static GameObject CreateGlassCard(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color fill, Color border, bool pill)
@@ -985,6 +1111,17 @@ namespace TacticalFPS
             _active = active;
             _toggle = toggle;
             _callback = callback;
+        }
+
+        public void SetToggleMode(bool toggle)
+        {
+            _toggle = toggle;
+            if (!toggle && _state)
+            {
+                _state = false;
+                _callback?.Invoke(false);
+                Refresh();
+            }
         }
 
         public void OnPointerDown(PointerEventData eventData)

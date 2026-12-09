@@ -8,6 +8,15 @@ jobs:
     name: Build Android APK
     runs-on: ubuntu-latest
     steps:
+      - name: Maximize Build Disk Space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -17,9 +26,19 @@ jobs:
         uses: actions/cache@v4
         with:
           path: MainGame/Library
-          key: Library-Android-${{ hashFiles('MainGame/Assets/**', 'MainGame/Packages/**', 'MainGame/ProjectSettings/**') }}
+          key: Library-6000.3-Android-${{ hashFiles('MainGame/Assets/**', 'MainGame/Packages/**', 'MainGame/ProjectSettings/**') }}
           restore-keys: |
-            Library-Android-
+            Library-6000.3-Android-
+
+      - name: Cache Gradle Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-6000.3-${{ hashFiles('MainGame/ProjectSettings/**') }}
+          restore-keys: |
+            gradle-android-6000.3-
 
       - name: Build Unity Android Project
         uses: game-ci/unity-builder@v4
@@ -29,7 +48,8 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           projectPath: MainGame
-          unityVersion: 6000.0.32f1
+          unityVersion: 6000.3.30f1
+          customImage: unityci/editor:ubuntu-6000.3.30f1-android-4.0.0
           targetPlatform: Android
           buildName: Breachline
           buildsPath: build

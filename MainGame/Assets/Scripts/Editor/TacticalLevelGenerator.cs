@@ -774,11 +774,7 @@ namespace GTA.Editor
 
         private static void RegisterBuildScenes()
         {
-            var scenes = new List<EditorBuildSettingsScene>
-            {
-                new EditorBuildSettingsScene(ScenePath, true)
-            };
-            EditorBuildSettings.scenes = scenes.ToArray();
+            MainMenuGenerator.RegisterAllBuildScenes();
         }
     }
 }

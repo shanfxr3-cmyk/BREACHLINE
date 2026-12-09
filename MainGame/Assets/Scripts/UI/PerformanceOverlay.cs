@@ -18,6 +18,7 @@ namespace GTA.Mobile
 
         public static PerformanceOverlay Instance { get; private set; }
 
+        private GameObject _rootCanvasGo;
         private GameObject _panelGo;
         private GameObject _tierBtnGo;
         private GameObject _benchBtnGo;
@@ -27,6 +28,7 @@ namespace GTA.Mobile
         private Text _benchBtnText;
         private Text _toggleHudText;
         private bool _statsVisible = true;
+        private bool _overlayEnabled = true;
 
         private readonly StringBuilder _sb = new StringBuilder(256);
         private float _accumTime;
@@ -102,6 +104,7 @@ namespace GTA.Mobile
             if (font == null) font = Font.CreateDynamicFontFromOSFont("sans-serif", 18);
 
             var canvasGo = new GameObject("PerfOverlayCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            _rootCanvasGo = canvasGo;
             canvasGo.transform.SetParent(transform, false);
 
             var canvas = canvasGo.GetComponent<Canvas>();
@@ -170,6 +173,17 @@ namespace GTA.Mobile
             _toggleHudText.text = "CLEAN";
 
             RefreshOverlayText();
+            if (!_overlayEnabled && _rootCanvasGo != null)
+                _rootCanvasGo.SetActive(false);
+        }
+
+        public void SetOverlayEnabled(bool enabled)
+        {
+            _overlayEnabled = enabled;
+            if (!enabled && _isBenchmarking)
+                StopBenchmark(completed: false);
+            if (_rootCanvasGo != null && _rootCanvasGo.activeSelf != enabled)
+                _rootCanvasGo.SetActive(enabled);
         }
 
         private static Text CreateText(Transform parent, string name, Font font, int size, TextAnchor anchor, Color color)

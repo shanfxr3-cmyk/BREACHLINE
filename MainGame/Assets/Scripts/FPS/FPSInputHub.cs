@@ -64,6 +64,7 @@ namespace TacticalFPS
         public event Action OnInteractPressed;
         public event Action OnJumpPressed;
         public event Action OnInspectPressed;
+        public event Action OnPausePressed;
         public event Action<ActiveInputMode> OnInputModeChanged;
         public event Action OnHardwareTopologyChanged;
 
@@ -86,6 +87,7 @@ namespace TacticalFPS
         private bool _cursorUnlockedForUI;
         private bool _prevGpFire;
         private bool _prevLegacyFire;
+        private bool _autoSprint;
 
         private void Awake()
         {
@@ -393,10 +395,10 @@ namespace TacticalFPS
                 if (kb.vKey.wasPressedThisFrame || kb.iKey.wasPressedThisFrame) { OnInspectPressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.fKey.wasPressedThisFrame) { OnInteractPressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.spaceKey.wasPressedThisFrame) { OnJumpPressed?.Invoke(); kbmEventThisFrame = true; }
-                if ((!Application.isMobilePlatform && kb.escapeKey.wasPressedThisFrame) || kb.pKey.wasPressedThisFrame)
+                if (kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame)
                 {
-                    SetCursorUnlockedForUI(!_cursorUnlockedForUI);
-                    kbmEventThisFrame = true;
+                    OnPausePressed?.Invoke();
+                    if (!Application.isMobilePlatform) kbmEventThisFrame = true;
                 }
             }
 
@@ -466,6 +468,7 @@ namespace TacticalFPS
                 if (gp.leftShoulder.isPressed) keyLean -= 1f;
                 if (gp.rightShoulder.isPressed) keyLean += 1f;
                 if (gp.leftStickButton.isPressed) keySprint = true;
+                if (gp.startButton.wasPressedThisFrame) { OnPausePressed?.Invoke(); padEventThisFrame = true; }
             }
             else if (Joystick.current != null)
             {
@@ -521,7 +524,8 @@ namespace TacticalFPS
             IsFiring = _touchFire || keyFireHeld;
             IsCrouching = _touchCrouch;
             if (IsCrouching) keySprint = false;
-            IsSprinting = (_touchSprint || keySprint) && MoveInput.sqrMagnitude > 0.05f && !IsAiming && !IsFiring && !IsCrouching;
+            bool autoSprinting = _autoSprint && MoveInput.y > 0.88f && Mathf.Abs(MoveInput.x) < 0.45f;
+            IsSprinting = (_touchSprint || keySprint || autoSprinting) && MoveInput.sqrMagnitude > 0.05f && !IsAiming && !IsFiring && !IsCrouching;
             LeanInput = Mathf.Abs(_touchLean) > 0.05f ? _touchLean : keyLean;
 
             Vector2 rawLook = (_touchLookBuffer * touchLookSensitivity) + mouseLook + gyroLook;
@@ -597,12 +601,37 @@ namespace TacticalFPS
             _touchFire = firing;
         }
 
+        public void ApplyControlSettings(
+            float touchSens,
+            float mouseSens,
+            float gamepadSpeed,
+            bool gyroEnabled,
+            float gyroSens,
+            bool invertLookY,
+            bool autoSprint)
+        {
+            touchLookSensitivity = Mathf.Clamp(touchSens, 0.08f, 0.65f);
+            mouseLookSensitivity = Mathf.Clamp(mouseSens, 0.04f, 0.50f);
+            gamepadLookSpeedDeg = Mathf.Clamp(gamepadSpeed, 60f, 340f);
+            gyroSensitivity = Mathf.Clamp(gyroSens, 8f, 70f);
+            invertY = invertLookY;
+            _autoSprint = autoSprint;
+            if (GyroEnabled != gyroEnabled)
+            {
+                GyroEnabled = gyroEnabled;
+                PlayerPrefs.SetInt(PrefGyro, GyroEnabled ? 1 : 0);
+                ApplyGyroDeviceState();
+            }
+        }
+
         public bool ToggleGyro()
         {
             GyroEnabled = !GyroEnabled;
             PlayerPrefs.SetInt(PrefGyro, GyroEnabled ? 1 : 0);
             PlayerPrefs.Save();
             ApplyGyroDeviceState();
+            if (GameSettingsManager.Instance != null && GameSettingsManager.Instance.GyroEnabled != GyroEnabled)
+                GameSettingsManager.Instance.SetGyroEnabled(GyroEnabled);
             return GyroEnabled;
         }
 
