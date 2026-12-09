@@ -240,16 +240,16 @@ namespace TacticalFPS
 
             CreateButton(_endScreenRoot.transform, "Btn_Retry", font, "RETRY OP", new Vector2(-150f, -155f), () =>
             {
+                Time.timeScale = 1f;
                 FPSInputHub.Instance?.SetCursorUnlockedForUI(false);
                 SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
             });
 
-            CreateButton(_endScreenRoot.transform, "Btn_Showcase", font, "STREET SLICE", new Vector2(150f, -155f), () =>
+            CreateButton(_endScreenRoot.transform, "Btn_MainMenu", font, "MAIN MENU", new Vector2(150f, -155f), () =>
             {
-                if (SceneManager.sceneCountInBuildSettings > 1)
-                    SceneManager.LoadScene(1);
-                else
-                    SceneManager.LoadScene(0);
+                Time.timeScale = 1f;
+                FPSInputHub.Instance?.SetCursorUnlockedForUI(true);
+                SceneManager.LoadScene("MainMenu");
             });
 
             _endScreenRoot.SetActive(false);
