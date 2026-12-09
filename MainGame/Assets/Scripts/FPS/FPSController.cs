@@ -493,7 +493,7 @@ namespace TacticalFPS
                     camData.renderPostProcessing = true;
                     int aaIdx = GameSettingsManager.Instance != null
                         ? GameSettingsManager.Instance.AntiAliasing
-                        : (tierCtrl.CurrentTier == GraphicsTier.High ? 2 : (tierCtrl.CurrentTier == GraphicsTier.Medium ? 1 : 0));
+                        : (tierCtrl.CurrentTier == GTA.Mobile.GraphicsTier.High ? 2 : (tierCtrl.CurrentTier == GTA.Mobile.GraphicsTier.Medium ? 1 : 0));
                     camData.antialiasing = aaIdx == 2
                         ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
                         : (aaIdx == 1 ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None);
