@@ -487,7 +487,7 @@ namespace TacticalFPS
                 fpsCamera.transform.localPosition = Vector3.zero;
                 fpsCamera.transform.localRotation = Quaternion.identity;
                 fpsCamera.tag = "MainCamera";
-                fpsCamera.nearClipPlane = 0.065f;
+                fpsCamera.nearClipPlane = 0.035f;
                 fpsCamera.farClipPlane = 350f;
                 fpsCamera.fieldOfView = _baseFov;
             }

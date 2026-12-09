@@ -28,7 +28,7 @@ namespace TacticalFPS
         [Header("Framing & Animation Tuning")]
         public Vector3 hipLocalPos = new Vector3(0.02f, -0.02f, 0.04f);
         public Quaternion hipLocalRot = Quaternion.identity;
-        public float adsEyeDistance = 0.22f;
+        public float adsEyeDistance = 0.33f;
         public float reloadClipDuration = 1.8f;
 
         private float _smoothedSpeed;
@@ -95,7 +95,7 @@ namespace TacticalFPS
                     targetSpeed = (isSprinting && !isAiming) ? 1.0f : 0.5f;
 
                 // Calm walk animation cadence while ADS so Scope optic reticle stays sharp
-                targetSpeed *= Mathf.Lerp(1f, 0.45f, adsBlend);
+                targetSpeed *= Mathf.Lerp(1f, 0.22f, adsBlend);
                 _smoothedSpeed = Mathf.Lerp(_smoothedSpeed, targetSpeed, 10f * Time.deltaTime);
 
                 animator.SetFloat(HashMoveSpeed, _smoothedSpeed);

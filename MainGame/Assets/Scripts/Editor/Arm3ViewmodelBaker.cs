@@ -148,7 +148,7 @@ namespace GTA.Editor
                 ScopeLens = CreateOrUpdateLitMat("Mat_ACR_ScopeLens", urpLit,
                     FindTex("Scope_albedo"), null, null, null, null,
                     metallicFallback: 0.05f, bumpScale: 0f,
-                    emission: FindTex("Scope_emissive"), emissionColor: new Color(3.4f, 3.4f, 3.4f, 1f),
+                    emission: FindTex("Scope_emissive"), emissionColor: new Color(5.5f, 5.5f, 5.5f, 1f),
                     alphaTex: scopeOpacityTex, transparent: true)
             };
 
@@ -187,7 +187,7 @@ namespace GTA.Editor
                 baseMapOut = BuildTransparentBaseMap($"{MatFolder}/Tex_{matName}_LensAlpha.png", albedo, alphaTex);
 
             mat.SetTexture("_BaseMap", baseMapOut);
-            mat.SetColor("_BaseColor", transparent ? new Color(0.85f, 0.94f, 1.0f, 0.42f) : Color.white);
+            mat.SetColor("_BaseColor", transparent ? new Color(0.85f, 0.94f, 1.0f, 0.26f) : Color.white);
 
             if (normal != null)
             {
@@ -323,9 +323,9 @@ namespace GTA.Editor
                     float u = (x + 0.5f) / outSize;
                     Color32 c = albPx != null ? SampleColor(albPx, aw, ah, u, v) : new Color32(180, 210, 225, 255);
                     byte op = opPx != null ? SampleChannel(opPx, ow, oh, u, v, 0) : (byte)150;
-                    // Remap ScopeOpacity (glass around 147, frame 255) into clean see-through lens alpha
+                    // Remap ScopeOpacity (glass around 147, frame 255) into crisp see-through glass alpha
                     float normA = Mathf.InverseLerp(120f, 255f, op);
-                    byte finalA = (byte)Mathf.RoundToInt(Mathf.Lerp(58f, 220f, normA));
+                    byte finalA = (byte)Mathf.RoundToInt(Mathf.Lerp(26f, 180f, normA));
                     outPx[y * outSize + x] = new Color32(c.r, c.g, c.b, finalA);
                 }
             }
@@ -744,16 +744,21 @@ namespace GTA.Editor
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
 
-            // Re-measure optic lens before hip framing, then apply hipOffset BEFORE placing sockets/bullets
-            Bounds preLensB = (hasLens && scopeLensTransform != null)
-                ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
-                : new Bounds(ComputeSkinnedWorldBounds(rifleSmr).center + new Vector3(0f, 0.08f, -0.02f), Vector3.one * 0.03f);
+            // Re-measure optic window center before hip framing (65% up EOTech scope housing, clear above Picatinny rail)
+            Bounds preScopeB = hasScope
+                ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Scope"))
+                : ComputeSkinnedWorldBounds(rifleSmr);
+            if (hasLens && scopeLensTransform != null)
+                preScopeB.Encapsulate(ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>()));
+            Vector3 preWindowCenter = hasScope
+                ? new Vector3(preScopeB.center.x, Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.65f), preScopeB.center.z)
+                : preScopeB.center + new Vector3(0f, 0.08f, -0.02f);
 
-            Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preLensB.center);
+            Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preWindowCenter);
             Vector3 hipOffset = new Vector3(
-                0.082f - scopeLocalPre.x,
-                -0.068f - scopeLocalPre.y,
-                0.38f - scopeLocalPre.z);
+                0.098f - scopeLocalPre.x,
+                -0.078f - scopeLocalPre.y,
+                0.465f - scopeLocalPre.z);
             visualRoot.transform.localPosition = hipOffset;
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
@@ -763,9 +768,15 @@ namespace GTA.Editor
             Bounds alignedSuppB = (hasSilencer && suppressorGo != null)
                 ? ComputeSkinnedWorldBounds(suppressorGo.GetComponent<SkinnedMeshRenderer>())
                 : alignedRifleB;
-            Bounds alignedLensB = (hasLens && scopeLensTransform != null)
-                ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
-                : new Bounds(alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.72f, -0.02f), Vector3.one * 0.03f);
+            Bounds alignedScopeFullB = hasScope
+                ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Scope"))
+                : new Bounds(alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.72f, -0.02f), Vector3.one * 0.05f);
+            if (hasLens && scopeLensTransform != null)
+                alignedScopeFullB.Encapsulate(ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>()));
+            Vector3 windowCenterW = hasScope
+                ? new Vector3(alignedScopeFullB.center.x, Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.65f), alignedScopeFullB.center.z)
+                : alignedScopeFullB.center;
+            Bounds alignedLensB = new Bounds(windowCenterW, alignedScopeFullB.size * 0.5f);
             Bounds alignedPmagB = hasPmag
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Pmag"))
                 : new Bounds(alignedRifleB.center - new Vector3(0f, 0.06f, 0f), new Vector3(0.03f, 0.14f, 0.07f));
@@ -776,14 +787,14 @@ namespace GTA.Editor
                              ?? armInst.transform;
             Transform pmagBone = FindBoneRecursive(armInst.transform, "Pmag");
 
-            // Attach Bullet, Bullet001, Bullet002 from model.FBX onto Armature/Pmag!
-            GameObject[] attachedBullets = AttachBulletsToPmag(pmagBone, alignedPmagB, alignRot, mats.Pmag);
+            // Attach Bullet, Bullet001, Bullet002 from model.FBX neatly inside top of Armature/Pmag
+            GameObject[] attachedBullets = AttachBulletsToPmag(pmagBone, alignedPmagB, mats.Pmag);
 
             int weaponLayer = LayerMask.NameToLayer("Weapon");
 
             var sightGo = new GameObject("SightPoint");
             sightGo.transform.SetParent(rifBone, false);
-            sightGo.transform.position = alignedLensB.center;
+            sightGo.transform.position = windowCenterW;
             sightGo.transform.rotation = root.transform.rotation;
 
             var muzzleGo = new GameObject("MuzzlePoint");
@@ -850,7 +861,7 @@ namespace GTA.Editor
             ctrl.muzzleLight = mLight;
             ctrl.hipLocalPos = hipOffset;
             ctrl.hipLocalRot = Quaternion.identity;
-            ctrl.adsEyeDistance = 0.22f;
+            ctrl.adsEyeDistance = 0.33f;
             ctrl.reloadClipDuration = reloadDuration;
 
             if (weaponLayer >= 0)
@@ -863,7 +874,7 @@ namespace GTA.Editor
             UnityEngine.Object.DestroyImmediate(root);
         }
 
-        private static GameObject[] AttachBulletsToPmag(Transform pmagBone, Bounds alignedPmagB, Quaternion alignRot, Material pmagMat)
+        private static GameObject[] AttachBulletsToPmag(Transform pmagBone, Bounds alignedPmagB, Material pmagMat)
         {
             if (pmagBone == null || !File.Exists(ModelFbxPath)) return Array.Empty<GameObject>();
             var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(ModelFbxPath);
@@ -874,46 +885,49 @@ namespace GTA.Editor
             if (PrefabUtility.IsPartOfPrefabInstance(inst))
                 PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
 
-            MeshFilter srcPmagMf = null;
             var srcBullets = new List<MeshFilter>();
             foreach (var mf in inst.GetComponentsInChildren<MeshFilter>(true))
             {
-                string low = mf.name.ToLowerInvariant();
-                if (low == "pmag") srcPmagMf = mf;
-                else if (low.StartsWith("bullet")) srcBullets.Add(mf);
+                if (mf.name.ToLowerInvariant().StartsWith("bullet") && mf.sharedMesh != null)
+                    srcBullets.Add(mf);
             }
 
             var spawned = new List<GameObject>();
-            if (srcPmagMf != null && srcPmagMf.sharedMesh != null && srcBullets.Count > 0)
+            for (int i = 0; i < srcBullets.Count; i++)
             {
-                Bounds modPmagB = ComputeStaticMeshWorldBounds(srcPmagMf);
-                float ratio = alignedPmagB.size.y / Mathf.Max(0.01f, modPmagB.size.y);
+                var bMf = srcBullets[i];
+                var go = new GameObject(bMf.name);
+                go.transform.SetParent(pmagBone, false);
+                go.transform.localScale = Vector3.one;
 
-                for (int i = 0; i < srcBullets.Count; i++)
-                {
-                    var bMf = srcBullets[i];
-                    if (bMf.sharedMesh == null) continue;
-                    Bounds modBulB = ComputeStaticMeshWorldBounds(bMf);
-                    Vector3 delta = (alignRot * (modBulB.center - modPmagB.center)) * ratio;
-                    Vector3 targetWorldCenter = alignedPmagB.center + delta;
+                var newMf = go.AddComponent<MeshFilter>();
+                newMf.sharedMesh = bMf.sharedMesh;
+                var newMr = go.AddComponent<MeshRenderer>();
+                newMr.sharedMaterial = pmagMat;
+                newMr.shadowCastingMode = ShadowCastingMode.Off;
 
-                    var go = new GameObject(bMf.name);
-                    go.transform.SetParent(pmagBone, false);
-                    go.transform.rotation = alignRot * bMf.transform.rotation;
-                    float bulScale = (bMf.transform.lossyScale.y * ratio) / Mathf.Max(1e-5f, pmagBone.lossyScale.y);
-                    go.transform.localScale = Vector3.one * bulScale;
+                // Orient cartridge nose along barrel (+Z) using longest mesh axis
+                Bounds rawB = bMf.sharedMesh.bounds;
+                Vector3 rawSz = rawB.size;
+                Vector3 longAxis = rawSz.x >= rawSz.y && rawSz.x >= rawSz.z ? Vector3.right
+                                 : (rawSz.y >= rawSz.z ? Vector3.up : Vector3.forward);
+                go.transform.rotation = Quaternion.FromToRotation(longAxis, Vector3.forward);
 
-                    var newMf = go.AddComponent<MeshFilter>();
-                    newMf.sharedMesh = bMf.sharedMesh;
-                    var newMr = go.AddComponent<MeshRenderer>();
-                    newMr.sharedMaterial = pmagMat;
-                    newMr.shadowCastingMode = ShadowCastingMode.Off;
+                // Normalize directly to exact 5.56mm NATO cartridge length (~5.2 cm) regardless of FBX scale
+                Bounds nowB = ComputeStaticMeshWorldBounds(newMf);
+                float maxDim = Mathf.Max(nowB.size.x, Mathf.Max(nowB.size.y, nowB.size.z));
+                if (maxDim > 1e-5f)
+                    go.transform.localScale *= (0.052f / maxDim);
 
-                    // Shift after scale & rotation so bullet mesh sits centered inside the animated Pmag feed lips
-                    Bounds bakedSelfB = ComputeStaticMeshWorldBounds(newMf);
-                    go.transform.position += (targetWorldCenter - bakedSelfB.center);
-                    spawned.Add(go);
-                }
+                // Tuck cleanly into the top feed lips of Pmag (staggered stack inside magazine)
+                Bounds finalB = ComputeStaticMeshWorldBounds(newMf);
+                float sideOffset = (i == 0) ? 0f : ((i % 2 == 1) ? -0.0042f : 0.0042f);
+                Vector3 targetCenter = new Vector3(
+                    alignedPmagB.center.x + sideOffset,
+                    alignedPmagB.max.y - 0.015f - i * 0.0065f,
+                    alignedPmagB.center.z + 0.004f);
+                go.transform.position += (targetCenter - finalB.center);
+                spawned.Add(go);
             }
 
             UnityEngine.Object.DestroyImmediate(inst);
