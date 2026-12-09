@@ -28,7 +28,8 @@ namespace TacticalFPS
         [Header("Framing & Animation Tuning")]
         public Vector3 hipLocalPos = new Vector3(0.02f, -0.02f, 0.04f);
         public Quaternion hipLocalRot = Quaternion.identity;
-        public float adsEyeDistance = 0.27f;
+        public Vector3 bakedSightOffsetFromVisual = Vector3.zero;
+        public float adsEyeDistance = 0.30f;
         public float reloadClipDuration = 1.8f;
 
         private float _smoothedSpeed;
@@ -104,13 +105,11 @@ namespace TacticalFPS
 
             if (visualRoot == null) return;
 
-            // Compute exact ADS offset so SightPoint sits centered in front of FPS_Camera without feedback loop
-            Vector3 adsPos = hipLocalPos + new Vector3(-0.045f, 0.025f, -0.02f);
-            if (sightPoint != null)
-            {
-                Vector3 sightOffset = transform.InverseTransformPoint(sightPoint.position) - visualRoot.localPosition;
-                adsPos = new Vector3(0f, 0f, adsEyeDistance) - sightOffset;
-            }
+            // Use Idle-calibrated SightPoint offset relative to VisualRoot so Draw/Shoot never yank ADS off-axis
+            Vector3 sightOffset = bakedSightOffsetFromVisual.sqrMagnitude > 1e-6f
+                ? bakedSightOffsetFromVisual
+                : (sightPoint != null ? transform.InverseTransformPoint(sightPoint.position) - visualRoot.localPosition : Vector3.zero);
+            Vector3 adsPos = new Vector3(0f, 0f, adsEyeDistance) - sightOffset;
 
             Vector3 targetPos = Vector3.Lerp(hipLocalPos, adsPos, adsBlend);
             targetPos += new Vector3(-lookSway.x * 0.45f, -lookSway.y * 0.45f, 0f) * Mathf.Lerp(1f, 0.25f, adsBlend);

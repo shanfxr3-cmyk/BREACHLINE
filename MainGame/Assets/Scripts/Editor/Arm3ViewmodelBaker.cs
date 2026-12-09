@@ -759,9 +759,9 @@ namespace GTA.Editor
 
             Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preWindowCenter);
             Vector3 hipOffset = new Vector3(
-                0.092f - scopeLocalPre.x,
-                -0.088f - scopeLocalPre.y,
-                0.485f - scopeLocalPre.z);
+                0.088f - scopeLocalPre.x,
+                -0.105f - scopeLocalPre.y,
+                0.520f - scopeLocalPre.z);
             visualRoot.transform.localPosition = hipOffset;
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
@@ -783,6 +783,10 @@ namespace GTA.Editor
                 : (hasScope
                     ? new Vector3(alignedScopeFullB.center.x, Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.66f), alignedScopeFullB.center.z)
                     : alignedScopeFullB.center);
+            if (windowCenterW.y < alignedRifleB.center.y + 0.02f)
+                windowCenterW = alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.68f, -0.01f);
+            Vector3 calibratedSightFromVisual = visualRoot.transform.InverseTransformPoint(windowCenterW);
+            Debug.Log($"[Arm3ViewmodelBaker] rifleSize={alignedRifleB.size}, scopePre={scopeLocalPre}, sightInVisual={calibratedSightFromVisual}, hipOffset={hipOffset}");
             Bounds alignedLensB = new Bounds(windowCenterW, alignedScopeFullB.size * 0.5f);
             Bounds alignedPmagB = hasPmag
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Pmag"))
@@ -868,7 +872,8 @@ namespace GTA.Editor
             ctrl.muzzleLight = mLight;
             ctrl.hipLocalPos = hipOffset;
             ctrl.hipLocalRot = Quaternion.identity;
-            ctrl.adsEyeDistance = 0.27f;
+            ctrl.bakedSightOffsetFromVisual = calibratedSightFromVisual;
+            ctrl.adsEyeDistance = 0.30f;
             ctrl.reloadClipDuration = reloadDuration;
 
             if (weaponLayer >= 0)
