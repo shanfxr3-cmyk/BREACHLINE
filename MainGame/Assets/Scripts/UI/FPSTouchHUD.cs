@@ -575,6 +575,11 @@ namespace TacticalFPS
                 new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
                 down => { if (down) FPSInputHub.Instance?.TriggerReload(); }, toggle: false);
 
+            CreateCircleButton(touchGroupGo.transform, "Btn_Jump", font, "JMP", null,
+                new Vector2(1f, 0f), new Vector2(-145f, 448f), 86f,
+                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
+                down => { if (down) FPSInputHub.Instance?.TriggerJump(); }, toggle: false);
+
             CreateCircleButton(touchGroupGo.transform, "Btn_ADS", font, "ADS", ProceduralUISprites.IconScope,
                 new Vector2(1f, 0f), new Vector2(-285f, 290f), 104f,
                 new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.32f),

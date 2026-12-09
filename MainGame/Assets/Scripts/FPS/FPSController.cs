@@ -27,8 +27,8 @@ namespace TacticalFPS
         [SerializeField] private TacticalAudioManager audioManager;
 
         [Header("Head Camera & Body Yaw")]
-        [SerializeField] private float eyeForwardOffset = 0.04f;
-        [SerializeField] private float eyeUpOffset = 0.06f;
+        [SerializeField] private float eyeForwardOffset = 0.13f;
+        [SerializeField] private float eyeUpOffset = 0.08f;
         [SerializeField] private float minPitch = -68f;
         [SerializeField] private float maxPitch = 82f;
         [SerializeField] private float bodyFollowThresholdDeg = 70f;
@@ -40,15 +40,15 @@ namespace TacticalFPS
         [SerializeField] private float crouchSpeed = 1.9f;
         [SerializeField] private float adsSpeed = 2.0f;
         [SerializeField] private float standHeight = 1.78f;
-        [SerializeField] private float crouchHeight = 1.18f;
+        [SerializeField] private float crouchHeight = 1.24f;
         [SerializeField] private float leanOffset = 0.28f;
         [SerializeField] private float leanRollDeg = 10f;
         [SerializeField] private float gravity = -22f;
         [SerializeField] private float jumpHeight = 1.1f;
 
         [Header("Weapon AimRoot & Wall Lowering")]
-        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.155f, -0.125f, 0.27f);
-        [SerializeField] private float adsEyeDistance = 0.20f;
+        [SerializeField] private Vector3 hipRootOffset = new Vector3(0.155f, -0.120f, 0.30f);
+        [SerializeField] private float adsEyeDistance = 0.23f;
         [SerializeField] private float wallCheckDistance = 0.62f;
         [SerializeField] private LayerMask wallMask = ~0;
 
@@ -76,6 +76,7 @@ namespace TacticalFPS
         private float _tacSprintBlend;
         private float _inspectTimer;
         private float _reloadAnimEndTime;
+        private float _reloadAnimDuration = 1.4f;
         private float _drawAnimEndTime;
         private bool _wasAds;
         private float _wallLowerBlend;
@@ -165,7 +166,8 @@ namespace TacticalFPS
         public void NotifyReloadTilt(float duration)
         {
             _inspectTimer = 0f;
-            _reloadAnimEndTime = Time.time + Mathf.Clamp(duration, 0.5f, 2.5f);
+            _reloadAnimDuration = Mathf.Clamp(duration, 0.5f, 2.5f);
+            _reloadAnimEndTime = Time.time + _reloadAnimDuration;
         }
 
         public void NotifyDrawTilt()
@@ -450,7 +452,7 @@ namespace TacticalFPS
                 fpsCamera.transform.localPosition = Vector3.zero;
                 fpsCamera.transform.localRotation = Quaternion.identity;
                 fpsCamera.tag = "MainCamera";
-                fpsCamera.nearClipPlane = 0.05f;
+                fpsCamera.nearClipPlane = 0.065f;
                 fpsCamera.farClipPlane = 350f;
                 fpsCamera.fieldOfView = _baseFov;
             }
@@ -693,9 +695,14 @@ namespace TacticalFPS
             Vector3 flatForward = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.forward;
             Vector3 flatRight = Quaternion.Euler(0f, _camYaw, 0f) * Vector3.right;
 
+            // Extra forward clearance when crouching or pitching down steeply so chest/thighs never intersect camera
+            float crouchT = Mathf.InverseLerp(standHeight, crouchHeight, _currentHeight);
+            float downLookT = Mathf.Clamp01(_camPitch / 85f);
+            float dynamicFwd = eyeForwardOffset + crouchT * 0.07f + downLookT * 0.05f;
+
             Vector3 eyePos = headWorldPos
                 + Vector3.up * eyeUpOffset
-                + flatForward * eyeForwardOffset
+                + flatForward * dynamicFwd
                 + flatRight * (_currentLean * leanOffset);
 
             if (bodycamEffect != null && _motionScale > 0.001f)
@@ -749,11 +756,15 @@ namespace TacticalFPS
             Vector3 breathOffset = new Vector3(Mathf.Cos(breathPhase * 0.5f) * 0.0022f, Mathf.Sin(breathPhase) * 0.0032f, 0f) * breathGain;
 
             float bobAmp = Mathf.Lerp(0.012f, 0.0016f, _adsBlend) * NormalizedMoveSpeed * (1f + _tacSprintBlend * 0.75f) * _motionScale;
-            _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(7f, 13.5f, NormalizedMoveSpeed) : 1.5f);
+            _bobPhase += Time.deltaTime * (NormalizedMoveSpeed > 0.1f ? Mathf.Lerp(6.8f, 12.8f, NormalizedMoveSpeed) : 1.5f);
+            float stepWave = Mathf.Sin(_bobPhase);
+            float strideL = Mathf.Sin(_bobPhase * 0.5f);
+            float strideHarm = Mathf.Sin(_bobPhase * 0.5f + 0.65f) * 0.32f + Mathf.Sin(_bobPhase * 0.25f) * 0.20f;
+            float heelStrike = -Mathf.Pow(Mathf.Abs(Mathf.Cos(_bobPhase * 0.5f)), 2.4f);
             Vector3 bobOffset = breathOffset + new Vector3(
-                Mathf.Cos(_bobPhase * 0.5f) * bobAmp,
-                Mathf.Sin(_bobPhase) * bobAmp * 1.15f,
-                0f);
+                (Mathf.Cos(_bobPhase * 0.5f) * 0.85f + strideHarm) * bobAmp,
+                (stepWave * 0.68f + heelStrike * 0.55f) * bobAmp * 1.15f,
+                Mathf.Sin(_bobPhase + 0.4f) * bobAmp * 0.28f);
 
             // Decay spring recoil
             float recoilDecay = Mathf.Lerp(16f, 21f, _adsBlend) * Time.deltaTime;
@@ -775,27 +786,37 @@ namespace TacticalFPS
             Vector3 baseLocalPos = Vector3.Lerp(hipRootOffset, adsPos, _adsBlend);
             baseLocalPos += bobOffset + new Vector3(-_lookSway.x, -_lookSway.y, 0f) + _recoilPosOffset;
 
-            // CoD diagonal up-left across-chest Tactical Sprint cant
-            Vector3 tacSprintPos = new Vector3(-0.085f, 0.026f, -0.055f) * _tacSprintBlend;
+            // CoD diagonal up-left across-chest Tactical Sprint cant with organic stride cadence
+            Vector3 tacSprintPos = new Vector3(
+                -0.082f + strideL * 0.011f,
+                0.022f + heelStrike * 0.014f,
+                -0.048f + Mathf.Sin(_bobPhase + 0.5f) * 0.014f) * _tacSprintBlend;
             Quaternion tacSprintRot = Quaternion.Euler(
-                -20f * _tacSprintBlend + Mathf.Sin(_bobPhase) * 3.5f * _tacSprintBlend,
-                -38f * _tacSprintBlend,
-                24f * _tacSprintBlend + Mathf.Cos(_bobPhase * 0.5f) * 4f * _tacSprintBlend);
+                (-20f + stepWave * 2.8f + Mathf.Sin(_bobPhase * 1.5f) * 1.1f) * _tacSprintBlend,
+                (-36f + strideL * 4.2f) * _tacSprintBlend,
+                (23f + Mathf.Cos(_bobPhase * 0.5f + 0.3f) * 4.6f) * _tacSprintBlend);
 
-            // Smooth weapon inspect tilt, reload dip & swap draw rise
+            // Smooth weapon inspect tilt, multi-stage tactical reload & crisp swap draw rise
             float inspectWeight = _inspectTimer > 0f ? Mathf.Sin(Mathf.Clamp01(_inspectTimer / 2.6f) * Mathf.PI) : 0f;
-            float reloadDip = _reloadAnimEndTime > Time.time ? Mathf.Sin(Mathf.Clamp01((_reloadAnimEndTime - Time.time) / 1.4f) * Mathf.PI) : 0f;
+            Vector3 reloadPos = Vector3.zero;
+            Vector3 reloadRot = Vector3.zero;
+            if (_reloadAnimEndTime > Time.time)
+            {
+                float u = Mathf.Clamp01(1f - (_reloadAnimEndTime - Time.time) / Mathf.Max(0.4f, _reloadAnimDuration));
+                EvaluateReloadPose(u, out reloadPos, out reloadRot);
+            }
             float drawDrop = _drawAnimEndTime > Time.time ? Mathf.Clamp01((_drawAnimEndTime - Time.time) / 0.28f) : 0f;
             drawDrop *= drawDrop;
             Vector3 inspectPos = new Vector3(-0.02f, 0.025f, -0.045f) * inspectWeight
-                               + new Vector3(-0.03f, -0.10f, -0.04f) * (reloadDip + drawDrop * 0.9f);
+                               + reloadPos
+                               + new Vector3(-0.025f, -0.085f, -0.03f) * drawDrop;
             Quaternion inspectRot = Quaternion.Euler(
-                -14f * inspectWeight + 18f * reloadDip + 24f * drawDrop,
-                -48f * inspectWeight - 14f * reloadDip,
-                -26f * inspectWeight + 22f * reloadDip);
+                new Vector3(-14f, -48f, -26f) * inspectWeight
+                + reloadRot
+                + new Vector3(24f, 0f, 0f) * drawDrop);
 
-            // Lower/compress when close to wall
-            Vector3 wallPosOffset = new Vector3(-0.04f, -0.14f, -0.18f) * _wallLowerBlend;
+            // Lower/compress when close to wall without shoving receiver into camera near clip plane
+            Vector3 wallPosOffset = new Vector3(-0.04f, -0.12f, -0.10f) * _wallLowerBlend;
             Quaternion wallRotOffset = Quaternion.Euler(34f * _wallLowerBlend, -26f * _wallLowerBlend, 12f * _wallLowerBlend);
 
             Quaternion swayRot = Quaternion.Euler(-_lookSway.y * 140f, _lookSway.x * 160f, -_lookSway.x * 120f + _strafeRoll);
@@ -803,6 +824,25 @@ namespace TacticalFPS
 
             aimRoot.localPosition = baseLocalPos + tacSprintPos + inspectPos + wallPosOffset;
             aimRoot.localRotation = swayRot * recoilRot * tacSprintRot * inspectRot * wallRotOffset;
+        }
+
+        private static void EvaluateReloadPose(float u, out Vector3 pos, out Vector3 rot)
+        {
+            float cantIn = u < 0.16f ? Mathf.SmoothStep(0f, 1f, u / 0.16f)
+                         : (u > 0.86f ? Mathf.SmoothStep(1f, 0f, (u - 0.86f) / 0.14f) : 1f);
+            float eject = u >= 0.16f && u <= 0.42f ? Mathf.Sin(((u - 0.16f) / 0.26f) * Mathf.PI) : 0f;
+            float magSeat = u >= 0.42f && u <= 0.68f ? Mathf.Pow(Mathf.Sin(((u - 0.42f) / 0.26f) * Mathf.PI), 0.7f) : 0f;
+            float boltRack = u >= 0.68f && u <= 0.88f ? Mathf.Sin(((u - 0.68f) / 0.20f) * Mathf.PI) : 0f;
+
+            pos = new Vector3(-0.022f, -0.044f, -0.020f) * cantIn
+                + new Vector3(0.004f, -0.048f, -0.014f) * eject
+                + new Vector3(-0.006f, 0.026f, 0.016f) * magSeat
+                + new Vector3(0.010f, 0.008f, -0.028f) * boltRack;
+
+            rot = new Vector3(10f, -18f, 32f) * cantIn
+                + new Vector3(10f, 5f, -7f) * eject
+                + new Vector3(-12f, 4f, 9f) * magSeat
+                + new Vector3(-7f, -10f, -14f) * boltRack;
         }
 
         private void ApplyArmTwoBoneIK()

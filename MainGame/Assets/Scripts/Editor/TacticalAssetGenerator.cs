@@ -1565,9 +1565,10 @@ namespace GTA.Editor
                         float armW = SumBoneFlagWeight(w, armFlags);
                         float legW = SumBoneFlagWeight(w, legFlags);
 
-                        bool farFromHead = headBone == null || Vector3.Distance(worldVerts[v], headBone.position) > 0.30f;
-                        bool keepArm = armW >= 0.20f && blockW < 0.15f && farFromHead;
-                        bool keepLower = blockW < 0.15f && worldVerts[v].y <= waistY + 0.08f && (legW >= 0.20f || worldVerts[v].y <= waistY);
+                        bool farFromHead = headBone == null || Vector3.Distance(worldVerts[v], headBone.position) > 0.36f;
+                        bool keepArm = armW >= 0.20f && blockW < 0.10f && farFromHead;
+                        // Keep shins/boots below upper thigh/pelvis so crouched thighs & belt pouches never clip camera
+                        bool keepLower = blockW < 0.10f && legW >= 0.45f && worldVerts[v].y <= waistY - 0.18f;
                         keepVert[v] = keepArm || keepLower;
                     }
 
