@@ -33,6 +33,7 @@ namespace TacticalFPS
             public int Reserve;
             public bool Suppressed;
             public WeaponViewInstance View;
+            public Arm3ViewmodelController Arm3;
         }
 
         private WeaponRuntimeState[] _states;
@@ -230,15 +231,56 @@ namespace TacticalFPS
             {
                 WeaponConfig cfg = arsenal[i];
                 GameObject bundled = bundledWeaponPrefabs != null && i < bundledWeaponPrefabs.Length ? bundledWeaponPrefabs[i] : null;
-                WeaponViewInstance view = WeaponViewFactory.BuildView(cfg, aimRoot, muzzleFlashMaterial, bundled, defaultWeaponMaterial);
+                Arm3ViewmodelController arm3Ctrl = null;
+                WeaponViewInstance view = null;
+
+                if (cfg != null && cfg.weaponId == "m47carbine")
+                {
+                    var arm3Prefab = Resources.Load<GameObject>("Weapons/Arm3_ACR_Viewmodel");
+                    if (arm3Prefab != null)
+                    {
+                        var arm3Root = Instantiate(arm3Prefab, aimRoot, false);
+                        arm3Root.name = $"Weapon_{cfg.displayName}_Arm3";
+                        int weaponLayer = LayerMask.NameToLayer("Weapon");
+                        if (weaponLayer >= 0)
+                        {
+                            foreach (Transform child in arm3Root.GetComponentsInChildren<Transform>(true))
+                                child.gameObject.layer = weaponLayer;
+                        }
+                        arm3Ctrl = arm3Root.GetComponent<Arm3ViewmodelController>();
+                        if (arm3Ctrl != null)
+                        {
+                            view = new WeaponViewInstance
+                            {
+                                Root = arm3Root,
+                                GripPoint = null,
+                                SupportPoint = null,
+                                SightPoint = arm3Ctrl.sightPoint,
+                                MuzzlePoint = arm3Ctrl.muzzlePoint,
+                                LaserPoint = arm3Ctrl.laserPoint,
+                                SuppressorObject = arm3Ctrl.suppressorObject,
+                                MuzzleFlashRenderer = arm3Ctrl.muzzleFlashRenderer,
+                                MuzzleLight = arm3Ctrl.muzzleLight
+                            };
+                        }
+                    }
+                }
+
+                if (view == null)
+                    view = WeaponViewFactory.BuildView(cfg, aimRoot, muzzleFlashMaterial, bundled, defaultWeaponMaterial);
                 view.Root.SetActive(false);
+
+                bool startSupp = cfg.supportsSuppressor && cfg.startSuppressed;
+                if (arm3Ctrl != null)
+                    arm3Ctrl.UpdateBulletsAndSuppressor(cfg.magazineSize, cfg.reserveAmmoMax, isReloading: false, startSupp);
 
                 _states[i] = new WeaponRuntimeState
                 {
                     Mag = cfg.magazineSize,
                     Reserve = cfg.reserveAmmoMax,
-                    Suppressed = cfg.supportsSuppressor && cfg.startSuppressed,
-                    View = view
+                    Suppressed = startSupp,
+                    View = view,
+                    Arm3 = arm3Ctrl
                 };
             }
         }
@@ -255,6 +297,9 @@ namespace TacticalFPS
                 if (_states[i].View?.Root != null)
                     _states[i].View.Root.SetActive(i == _equippedIndex);
             }
+            var activeState = _states[_equippedIndex];
+            fpsController?.SetExternalViewmodelActive(activeState.Arm3 != null, activeState.Arm3);
+            activeState.Arm3?.UpdateBulletsAndSuppressor(activeState.Mag, activeState.Reserve, isReloading: false, activeState.Suppressed);
             _recoilStep = 0;
             fpsController?.NotifyDrawTilt();
             PushHUD();
@@ -269,6 +314,11 @@ namespace TacticalFPS
             _states[_equippedIndex].Suppressed = !_states[_equippedIndex].Suppressed;
             if (_states[_equippedIndex].View.SuppressorObject != null)
                 _states[_equippedIndex].View.SuppressorObject.SetActive(_states[_equippedIndex].Suppressed);
+            _states[_equippedIndex].Arm3?.UpdateBulletsAndSuppressor(
+                _states[_equippedIndex].Mag,
+                _states[_equippedIndex].Reserve,
+                _isReloading,
+                _states[_equippedIndex].Suppressed);
             TacticalHapticsManager.Instance?.TriggerSuppressorClick();
             PushHUD();
         }
@@ -292,11 +342,17 @@ namespace TacticalFPS
             if (!input.IsFiring)
             {
                 _triggerReleasedSinceShot = true;
+                if (_states != null && _equippedIndex >= 0 && _equippedIndex < _states.Length)
+                    _states[_equippedIndex].Arm3?.SetAutoFiring(false);
                 return;
             }
 
             WeaponConfig cfg = CurrentConfig;
             if (cfg == null) return;
+
+            bool blockedAuto = _isReloading || (fpsController != null && fpsController.IsWallLowered);
+            if (_states != null && _equippedIndex >= 0 && _equippedIndex < _states.Length)
+                _states[_equippedIndex].Arm3?.SetAutoFiring(cfg.fireMode == WeaponFireMode.Auto && !blockedAuto && _states[_equippedIndex].Mag > 0);
 
             if (cfg.fireMode == WeaponFireMode.Auto && Time.time >= _nextFireTime)
             {
@@ -319,6 +375,11 @@ namespace TacticalFPS
             _isReloading = true;
             _reloadingIndex = _equippedIndex;
             _reloadCompleteTime = Time.time + CurrentConfig.reloadDuration;
+            _states[_reloadingIndex].Arm3?.UpdateBulletsAndSuppressor(
+                _states[_reloadingIndex].Mag,
+                _states[_reloadingIndex].Reserve,
+                isReloading: true,
+                _states[_reloadingIndex].Suppressed);
             fpsController?.NotifyReloadTilt(CurrentConfig.reloadDuration);
             audioManager?.PlayReload(transform.position);
             TacticalHapticsManager.Instance?.TriggerReloadBeat();
@@ -378,6 +439,9 @@ namespace TacticalFPS
                 new Vector3(-cfg.kickPitchDeg, UnityEngine.Random.Range(-0.8f, 0.8f), UnityEngine.Random.Range(-1.4f, 1.4f)));
 
             TriggerMuzzleVFX(state.View, state.Suppressed);
+            state.Arm3?.NotifyShot(cfg.fireMode == WeaponFireMode.Auto);
+            state.Arm3?.UpdateBulletsAndSuppressor(state.Mag, state.Reserve, _isReloading, state.Suppressed);
+            _states[_equippedIndex] = state;
             if (GameSettingsManager.Instance == null || GameSettingsManager.Instance.FxDensity > 0)
                 SpawnBrassCasing(state.View, fpsController != null ? fpsController.FPSCamera : Camera.main);
 
@@ -659,6 +723,7 @@ namespace TacticalFPS
                     state.Mag += take;
                     state.Reserve -= take;
                     _states[_reloadingIndex] = state;
+                    state.Arm3?.UpdateBulletsAndSuppressor(state.Mag, state.Reserve, isReloading: false, state.Suppressed);
                 }
             }
 
@@ -808,8 +873,11 @@ namespace TacticalFPS
                 _casingRing[slot] = tf;
             }
 
-            Transform portAnchor = view.Root.transform;
-            tf.position = portAnchor.TransformPoint(new Vector3(0.028f, 0.028f, 0.02f));
+            Transform customEject = (_equippedIndex >= 0 && _states != null && _equippedIndex < _states.Length)
+                ? _states[_equippedIndex].Arm3?.ejectPoint
+                : null;
+            Transform portAnchor = customEject != null ? customEject : view.Root.transform;
+            tf.position = customEject != null ? customEject.position : portAnchor.TransformPoint(new Vector3(0.028f, 0.028f, 0.02f));
             tf.rotation = portAnchor.rotation * Quaternion.Euler(UnityEngine.Random.Range(0f, 360f), 90f, 0f);
             Vector3 right = cam != null ? cam.transform.right : portAnchor.right;
             Vector3 up = cam != null ? cam.transform.up : portAnchor.up;

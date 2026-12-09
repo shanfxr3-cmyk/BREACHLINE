@@ -41,6 +41,7 @@ namespace GTA.Editor
             GenerateKitMaterials();
             EnsureSharedResourceMaterials();
             SyncExternalModelsAndMaterials();
+            Arm3ViewmodelBaker.BakeAll();
             BakeBundledWeaponPrefabs();
             GenerateDefaultUIInputActions();
 
@@ -162,8 +163,8 @@ namespace GTA.Editor
                 cfg.kickPitchDeg = 4.2f;
                 cfg.supportsSuppressor = true;
                 cfg.startSuppressed = true;
-                cfg.opticType = OpticType.Iron;
-                cfg.adsFov = 48f;
+                cfg.opticType = OpticType.Reflex;
+                cfg.adsFov = 42f;
                 cfg.receiverLength = 0.40f;
                 cfg.barrelLength = 0.38f;
                 cfg.gripLocalPos = new Vector3(0f, -0.070f, -0.055f);
@@ -629,6 +630,7 @@ namespace GTA.Editor
             for (int i = 0; i < extTexGuids.Length; i++)
             {
                 string tp = AssetDatabase.GUIDToAssetPath(extTexGuids[i]);
+                if (IsDedicatedFpsPackPath(tp)) continue;
                 string tl = Path.GetFileNameWithoutExtension(tp).ToLowerInvariant();
                 bool isNrm = tl.Contains("normal") || tl.Contains("_nrm") || tl.Contains("norm") || tl.EndsWith("_n");
                 bool isMet = tl.Contains("metal") || tl.EndsWith("_m");
@@ -681,6 +683,7 @@ namespace GTA.Editor
             for (int i = 0; i < allModels.Length; i++)
             {
                 string mPath = AssetDatabase.GUIDToAssetPath(allModels[i]);
+                if (IsDedicatedFpsPackPath(mPath)) continue;
                 var mi = AssetImporter.GetAtPath(mPath) as ModelImporter;
                 if (mi == null) continue;
 
@@ -717,6 +720,7 @@ namespace GTA.Editor
             for (int i = 0; i < matGuids.Length; i++)
             {
                 string mPath = AssetDatabase.GUIDToAssetPath(matGuids[i]);
+                if (IsDedicatedFpsPackPath(mPath)) continue;
                 var mat = AssetDatabase.LoadAssetAtPath<Material>(mPath);
                 if (mat == null) continue;
 
@@ -743,6 +747,7 @@ namespace GTA.Editor
                     for (int i = 0; i < modelGuids.Length; i++)
                     {
                         string mPath = AssetDatabase.GUIDToAssetPath(modelGuids[i]);
+                        if (IsDedicatedFpsPackPath(mPath)) continue;
                         string nameLower = Path.GetFileNameWithoutExtension(mPath).ToLowerInvariant();
                         bool matched = false;
                         for (int k = 0; k < b.keys.Length; k++)
@@ -759,6 +764,13 @@ namespace GTA.Editor
             }
 
             BindExternalPackAssets();
+        }
+
+        private static bool IsDedicatedFpsPackPath(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath)) return false;
+            string low = assetPath.Replace('\\', '/').ToLowerInvariant();
+            return low.Contains("/fpshands/") || low.Contains("/fpsanims/") || low.Contains("/fpsrifle/");
         }
 
         private static bool SaveAlignedWeaponExternalPrefab(string sourcePath, string outPrefabPath, string weaponId, WeaponConfig matchedCfg)

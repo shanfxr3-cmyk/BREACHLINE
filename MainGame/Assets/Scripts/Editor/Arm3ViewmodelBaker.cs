@@ -1,0 +1,1195 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+using UnityEngine.Rendering;
+using TacticalFPS;
+
+namespace GTA.Editor
+{
+    /// <summary>
+    /// Dedicated Editor baker for the Sketchfab Arm3 FPS hands + modular Adaptive Combat Rifle (ACR):
+    /// - Caps & configures all 4K textures for mobile Adreno 618 (1024/512) with proper URP Normal/Linear flags
+    /// - Packs Metallic + Roughness into URP _MetallicGlossMap PNGs and binds Albedo, Normal, AO, ScopeOpacity & Scope_emissive
+    /// - Splits ACR_Suppressor and transparent/emissive ACR_ScopeLens as animated child SkinnedMeshRenderers on the Arm3 armature
+    /// - Mounts Bullet, Bullet001, Bullet002 onto the animated Pmag bone so rounds appear in reload/inspect
+    /// - Builds Arm3_ACR_Controller.controller from all 8 native Arm3 FBX animations and saves Arm3_ACR_Viewmodel.prefab
+    /// </summary>
+    public static class Arm3ViewmodelBaker
+    {
+        public const string Arm3FbxPath = "Assets/Models/External/FPSAnims/source/Arm3.fbx";
+        public const string ModelFbxPath = "Assets/Models/External/FPSRifle/source/model/model.FBX";
+        public const string MatFolder = "Assets/Resources/Materials/FPSViewmodel";
+        public const string MeshFolder = "Assets/Resources/Weapons/Meshes_Arm3";
+        public const string PrefabOutPath = "Assets/Resources/Weapons/Arm3_ACR_Viewmodel.prefab";
+        public const string ControllerOutPath = "Assets/Resources/Weapons/Arm3_ACR_Controller.controller";
+        public const string ShowcaseOutPath = "Assets/Resources/Models/External/ACR_FullShowcase.prefab";
+
+        private static readonly string[] TexSearchRoots =
+        {
+            "Assets/Models/External/FPSAnims/textures",
+            "Assets/Models/External/FPSRifle/textures",
+            "Assets/Models/External/FPSRifle/source/model/textures"
+        };
+
+        public static void BakeAll()
+        {
+            if (!File.Exists(Arm3FbxPath))
+            {
+                Debug.Log("[Arm3ViewmodelBaker] Arm3.fbx not present; skipping dedicated FPS ACR bake.");
+                return;
+            }
+
+            EnsureFolder("Assets/Resources", "Weapons");
+            EnsureFolder("Assets/Resources/Weapons", "Meshes_Arm3");
+            EnsureFolder("Assets/Resources", "Materials");
+            EnsureFolder("Assets/Resources/Materials", "FPSViewmodel");
+            EnsureFolder("Assets/Resources", "Models");
+            EnsureFolder("Assets/Resources/Models", "External");
+
+            ConfigureSourceTextures();
+            var mats = BuildPbrMaterials(out Texture2D scopeOpacityTex);
+
+            ConfigureArm3Fbx(mats);
+            ConfigureShowcaseFbx(mats);
+
+            BuildAnimatorController(out AnimatorController controller, out float reloadDuration);
+            BakeShowcasePrefab(mats);
+            BakeArm3ViewmodelPrefab(mats, scopeOpacityTex, controller, reloadDuration);
+
+            Debug.Log("[Arm3ViewmodelBaker] Baked Arm3_ACR_Viewmodel, AnimatorController (8 clips), PBR materials, Scope lens, Suppressor, and Pmag bullets.");
+        }
+
+        private static void ConfigureSourceTextures()
+        {
+            var roots = new List<string>();
+            foreach (string r in TexSearchRoots)
+            {
+                if (Directory.Exists(r)) roots.Add(r);
+            }
+            if (roots.Count == 0) return;
+
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", roots.ToArray());
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (ti == null) continue;
+
+                string low = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+                bool isNormal = low.Contains("normal");
+                bool isLinear = isNormal || low.Contains("roughness") || low.Contains("metallic") ||
+                                low.Contains("ao") || low.Contains("opacity");
+
+                int targetSize = (low.Contains("armcolor") || low.Contains("armnormal") ||
+                                  low.Contains("rifle_") || low.Contains("scopeopacity") ||
+                                  low.Contains("scope_albedo") || low.Contains("scope_emissive"))
+                    ? 1024 : 512;
+
+                TextureImporterType wantType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                bool wantSrgb = !isLinear;
+
+                bool dirty = ti.textureType != wantType ||
+                             ti.sRGBTexture != wantSrgb ||
+                             ti.maxTextureSize != targetSize ||
+                             !ti.mipmapEnabled ||
+                             ti.textureCompression != TextureImporterCompression.Compressed;
+
+                if (dirty)
+                {
+                    ti.textureType = wantType;
+                    ti.sRGBTexture = wantSrgb;
+                    ti.maxTextureSize = targetSize;
+                    ti.mipmapEnabled = true;
+                    ti.textureCompression = TextureImporterCompression.Compressed;
+                    ti.SaveAndReimport();
+                }
+            }
+        }
+
+        private struct FpsMaterials
+        {
+            public Material Arms;
+            public Material Rifle;
+            public Material Pmag;
+            public Material Foregrip;
+            public Material Silencer;
+            public Material ScopeBody;
+            public Material ScopeLens;
+        }
+
+        private static FpsMaterials BuildPbrMaterials(out Texture2D scopeOpacityTex)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            scopeOpacityTex = FindTex("ScopeOpacity");
+
+            var mats = new FpsMaterials
+            {
+                Arms = CreateOrUpdateLitMat("Mat_Arm3_Hands", urpLit,
+                    FindTex("armColor"), FindTex("armNormal"), null, FindTex("armRoughness"), FindTex("armAO"),
+                    metallicFallback: 0.04f, bumpScale: 0.9f, emission: null, emissionColor: Color.black, alphaTex: null, transparent: false),
+                Rifle = CreateOrUpdateLitMat("Mat_ACR_Rifle", urpLit,
+                    FindTex("Rifle_albedo"), FindTex("Rifle_normal"), FindTex("Rifle_metallic"), FindTex("Rifle_roughness"), FindTex("Rifle_AO"),
+                    metallicFallback: 0.72f, bumpScale: 0.85f, emission: null, emissionColor: Color.black, alphaTex: null, transparent: false),
+                Pmag = CreateOrUpdateLitMat("Mat_ACR_Pmag", urpLit,
+                    FindTex("Pmag_albedo"), FindTex("Pmag_normal"), FindTex("Pmag_metallic"), FindTex("Pmag_roughness"), FindTex("Pmag_AO"),
+                    metallicFallback: 0.18f, bumpScale: 0.8f, emission: null, emissionColor: Color.black, alphaTex: null, transparent: false),
+                Foregrip = CreateOrUpdateLitMat("Mat_ACR_Foregrip", urpLit,
+                    FindTex("Foregrip_albedo"), FindTex("Foregrip_normal"), FindTex("Foregrip_metallic"), FindTex("Foregrip_roughness"), FindTex("Foregrip_AO"),
+                    metallicFallback: 0.12f, bumpScale: 0.8f, emission: null, emissionColor: Color.black, alphaTex: null, transparent: false),
+                Silencer = CreateOrUpdateLitMat("Mat_ACR_Silencer", urpLit,
+                    FindTex("Silencer_albedo"), FindTex("Silencer_normal"), FindTex("Silencer_metallic"), FindTex("Silencer_roughness"), FindTex("Silencer_AO"),
+                    metallicFallback: 0.75f, bumpScale: 0.85f, emission: null, emissionColor: Color.black, alphaTex: null, transparent: false),
+                ScopeBody = CreateOrUpdateLitMat("Mat_ACR_ScopeBody", urpLit,
+                    FindTex("Scope_albedo"), FindTex("ACRSketchfab_Scope_Normal", "Scope_normal"), FindTex("Scope_metallic"), FindTex("Scope_roughness"), FindTex("Scope_AO"),
+                    metallicFallback: 0.75f, bumpScale: 0.85f, emission: null, emissionColor: Color.black, alphaTex: null, transparent: false),
+                ScopeLens = CreateOrUpdateLitMat("Mat_ACR_ScopeLens", urpLit,
+                    FindTex("Scope_albedo"), null, null, null, null,
+                    metallicFallback: 0.05f, bumpScale: 0f,
+                    emission: FindTex("Scope_emissive"), emissionColor: new Color(3.4f, 3.4f, 3.4f, 1f),
+                    alphaTex: scopeOpacityTex, transparent: true)
+            };
+
+            return mats;
+        }
+
+        private static Material CreateOrUpdateLitMat(
+            string matName,
+            Shader shader,
+            Texture2D albedo,
+            Texture2D normal,
+            Texture2D metallic,
+            Texture2D roughness,
+            Texture2D ao,
+            float metallicFallback,
+            float bumpScale,
+            Texture2D emission,
+            Color emissionColor,
+            Texture2D alphaTex,
+            bool transparent)
+        {
+            string matPath = $"{MatFolder}/{matName}.mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+
+            Texture2D baseMapOut = albedo;
+            if (transparent && alphaTex != null)
+                baseMapOut = BuildTransparentBaseMap($"{MatFolder}/Tex_{matName}_LensAlpha.png", albedo, alphaTex);
+
+            mat.SetTexture("_BaseMap", baseMapOut);
+            mat.SetColor("_BaseColor", transparent ? new Color(0.85f, 0.94f, 1.0f, 0.42f) : Color.white);
+
+            if (normal != null)
+            {
+                mat.EnableKeyword("_NORMALMAP");
+                mat.SetTexture("_BumpMap", normal);
+                mat.SetFloat("_BumpScale", bumpScale);
+            }
+            else
+            {
+                mat.DisableKeyword("_NORMALMAP");
+                mat.SetTexture("_BumpMap", null);
+            }
+
+            if (metallic != null || roughness != null)
+            {
+                Texture2D packed = PackMetallicSmoothness($"{MatFolder}/Tex_{matName}_MetSmooth.png", metallic, roughness, metallicFallback);
+                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                mat.SetTexture("_MetallicGlossMap", packed);
+                mat.SetFloat("_Metallic", 1f);
+                mat.SetFloat("_Smoothness", 1f);
+            }
+            else
+            {
+                mat.DisableKeyword("_METALLICSPECGLOSSMAP");
+                mat.SetTexture("_MetallicGlossMap", null);
+                mat.SetFloat("_Metallic", metallicFallback);
+                mat.SetFloat("_Smoothness", transparent ? 0.92f : 0.45f);
+            }
+
+            if (ao != null)
+            {
+                mat.SetTexture("_OcclusionMap", ao);
+                mat.SetFloat("_OcclusionStrength", 0.72f);
+            }
+            else
+            {
+                mat.SetTexture("_OcclusionMap", null);
+            }
+
+            if (emission != null)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetTexture("_EmissionMap", emission);
+                mat.SetColor("_EmissionColor", emissionColor);
+            }
+            else
+            {
+                mat.DisableKeyword("_EMISSION");
+                mat.SetTexture("_EmissionMap", null);
+                mat.SetColor("_EmissionColor", Color.black);
+            }
+
+            if (transparent)
+            {
+                mat.SetFloat("_Surface", 1f);
+                mat.SetFloat("_Blend", 0f);
+                mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                mat.SetFloat("_ZWrite", 0f);
+                mat.SetFloat("_Cull", 0f);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.SetOverrideTag("RenderType", "Transparent");
+                mat.renderQueue = (int)RenderQueue.Transparent;
+            }
+            else
+            {
+                mat.SetFloat("_Surface", 0f);
+                mat.SetFloat("_SrcBlend", (float)BlendMode.One);
+                mat.SetFloat("_DstBlend", (float)BlendMode.Zero);
+                mat.SetFloat("_ZWrite", 1f);
+                mat.SetFloat("_Cull", 2f);
+                mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.SetOverrideTag("RenderType", "Opaque");
+                mat.renderQueue = (int)RenderQueue.Geometry;
+            }
+
+            mat.enableInstancing = !transparent;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Texture2D PackMetallicSmoothness(string outPath, Texture2D metallicTex, Texture2D roughnessTex, float metallicFallback)
+        {
+            Color32[] metPx = ReadPixelsReadable(metallicTex, out int mw, out int mh);
+            Color32[] rghPx = ReadPixelsReadable(roughnessTex, out int rw, out int rh);
+
+            int outSize = 512;
+            var outPx = new Color32[outSize * outSize];
+            for (int y = 0; y < outSize; y++)
+            {
+                float v = (y + 0.5f) / outSize;
+                for (int x = 0; x < outSize; x++)
+                {
+                    float u = (x + 0.5f) / outSize;
+                    byte met = metPx != null ? SampleChannel(metPx, mw, mh, u, v, 0) : (byte)Mathf.RoundToInt(Mathf.Clamp01(metallicFallback) * 255f);
+                    byte rgh = rghPx != null ? SampleChannel(rghPx, rw, rh, u, v, 1) : (byte)128;
+                    byte smooth = (byte)(255 - rgh);
+                    outPx[y * outSize + x] = new Color32(met, met, met, smooth);
+                }
+            }
+
+            var tex = new Texture2D(outSize, outSize, TextureFormat.RGBA32, false);
+            tex.SetPixels32(outPx);
+            tex.Apply();
+            File.WriteAllBytes(outPath, tex.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(tex);
+
+            AssetDatabase.ImportAsset(outPath, ImportAssetOptions.ForceSynchronousImport);
+            var ti = AssetImporter.GetAtPath(outPath) as TextureImporter;
+            if (ti != null)
+            {
+                ti.sRGBTexture = false;
+                ti.maxTextureSize = 512;
+                ti.mipmapEnabled = true;
+                ti.textureCompression = TextureImporterCompression.Compressed;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(outPath);
+        }
+
+        private static Texture2D BuildTransparentBaseMap(string outPath, Texture2D albedo, Texture2D opacity)
+        {
+            Color32[] albPx = ReadPixelsReadable(albedo, out int aw, out int ah);
+            Color32[] opPx = ReadPixelsReadable(opacity, out int ow, out int oh);
+            int outSize = 512;
+            var outPx = new Color32[outSize * outSize];
+
+            for (int y = 0; y < outSize; y++)
+            {
+                float v = (y + 0.5f) / outSize;
+                for (int x = 0; x < outSize; x++)
+                {
+                    float u = (x + 0.5f) / outSize;
+                    Color32 c = albPx != null ? SampleColor(albPx, aw, ah, u, v) : new Color32(180, 210, 225, 255);
+                    byte op = opPx != null ? SampleChannel(opPx, ow, oh, u, v, 0) : (byte)150;
+                    // Remap ScopeOpacity (glass around 147, frame 255) into clean see-through lens alpha
+                    float normA = Mathf.InverseLerp(120f, 255f, op);
+                    byte finalA = (byte)Mathf.RoundToInt(Mathf.Lerp(58f, 220f, normA));
+                    outPx[y * outSize + x] = new Color32(c.r, c.g, c.b, finalA);
+                }
+            }
+
+            var tex = new Texture2D(outSize, outSize, TextureFormat.RGBA32, false);
+            tex.SetPixels32(outPx);
+            tex.Apply();
+            File.WriteAllBytes(outPath, tex.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(tex);
+
+            AssetDatabase.ImportAsset(outPath, ImportAssetOptions.ForceSynchronousImport);
+            var ti = AssetImporter.GetAtPath(outPath) as TextureImporter;
+            if (ti != null)
+            {
+                ti.sRGBTexture = true;
+                ti.alphaIsTransparency = true;
+                ti.maxTextureSize = 512;
+                ti.mipmapEnabled = true;
+                ti.textureCompression = TextureImporterCompression.Compressed;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(outPath);
+        }
+
+        private static Color32[] ReadPixelsReadable(Texture2D tex, out int w, out int h)
+        {
+            w = 0;
+            h = 0;
+            if (tex == null) return null;
+            string path = AssetDatabase.GetAssetPath(tex);
+            var ti = !string.IsNullOrEmpty(path) ? AssetImporter.GetAtPath(path) as TextureImporter : null;
+            bool wasReadable = ti != null && ti.isReadable;
+            if (ti != null && !wasReadable)
+            {
+                ti.isReadable = true;
+                ti.SaveAndReimport();
+                tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            }
+
+            w = tex.width;
+            h = tex.height;
+            Color32[] px = tex.GetPixels32();
+
+            if (ti != null && !wasReadable)
+            {
+                ti.isReadable = false;
+                ti.SaveAndReimport();
+            }
+            return px;
+        }
+
+        private static byte SampleChannel(Color32[] px, int w, int h, float u, float v, int channel)
+        {
+            Color32 c = SampleColor(px, w, h, u, v);
+            if (channel == 0) return c.r;
+            if (channel == 1) return c.g;
+            return c.b;
+        }
+
+        private static Color32 SampleColor(Color32[] px, int w, int h, float u, float v)
+        {
+            u = Mathf.Repeat(u, 1f);
+            v = Mathf.Repeat(v, 1f);
+            int ix = Mathf.Clamp(Mathf.FloorToInt(u * (w - 1)), 0, w - 1);
+            int iy = Mathf.Clamp(Mathf.FloorToInt(v * (h - 1)), 0, h - 1);
+            return px[iy * w + ix];
+        }
+
+        private static Texture2D FindTex(params string[] exactNames)
+        {
+            foreach (string root in TexSearchRoots)
+            {
+                if (!Directory.Exists(root)) continue;
+                foreach (string name in exactNames)
+                {
+                    string[] guids = AssetDatabase.FindAssets(name, new[] { root });
+                    for (int i = 0; i < guids.Length; i++)
+                    {
+                        string p = AssetDatabase.GUIDToAssetPath(guids[i]);
+                        if (string.Equals(Path.GetFileNameWithoutExtension(p), name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var t = AssetDatabase.LoadAssetAtPath<Texture2D>(p);
+                            if (t != null) return t;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static void ConfigureArm3Fbx(FpsMaterials mats)
+        {
+            var mi = AssetImporter.GetAtPath(Arm3FbxPath) as ModelImporter;
+            if (mi == null) return;
+
+            mi.animationType = ModelImporterAnimationType.Generic;
+            mi.meshCompression = ModelImporterMeshCompression.Off;
+            mi.isReadable = true;
+            mi.importCameras = false;
+            mi.importLights = false;
+            mi.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
+
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "arms"), mats.Arms);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Rifle"), mats.Rifle);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Pmag"), mats.Pmag);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Foregrip"), mats.Foregrip);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Silencer"), mats.Silencer);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Scope"), mats.ScopeBody);
+
+            ModelImporterClipAnimation[] clips = mi.clipAnimations;
+            if (clips == null || clips.Length == 0)
+                clips = mi.defaultClipAnimations;
+
+            for (int i = 0; i < clips.Length; i++)
+            {
+                string low = clips[i].name.ToLowerInvariant();
+                clips[i].loopTime = low.Contains("idle") ||
+                                    low.Contains("walk") ||
+                                    low.Contains("run") ||
+                                    (low.Contains("shoot") && !low.Contains("one"));
+            }
+            mi.clipAnimations = clips;
+            mi.SaveAndReimport();
+        }
+
+        private static void ConfigureShowcaseFbx(FpsMaterials mats)
+        {
+            if (!File.Exists(ModelFbxPath)) return;
+            var mi = AssetImporter.GetAtPath(ModelFbxPath) as ModelImporter;
+            if (mi == null) return;
+
+            mi.animationType = ModelImporterAnimationType.None;
+            mi.meshCompression = ModelImporterMeshCompression.Off;
+            mi.isReadable = true;
+            mi.importCameras = false;
+            mi.importLights = false;
+            mi.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
+
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Rifle"), mats.Rifle);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Pmag"), mats.Pmag);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Foregrip"), mats.Foregrip);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Silencer"), mats.Silencer);
+            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Scope"), mats.ScopeBody);
+            mi.SaveAndReimport();
+        }
+
+        private static void BuildAnimatorController(out AnimatorController controller, out float reloadDuration)
+        {
+            reloadDuration = 1.8f;
+            if (AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerOutPath) != null)
+                AssetDatabase.DeleteAsset(ControllerOutPath);
+
+            controller = AnimatorController.CreateAnimatorControllerAtPath(ControllerOutPath);
+            controller.AddParameter("MoveSpeed", AnimatorControllerParameterType.Float);
+            controller.AddParameter("IsADS", AnimatorControllerParameterType.Bool);
+            controller.AddParameter("IsFiringAuto", AnimatorControllerParameterType.Bool);
+            controller.AddParameter(new AnimatorControllerParameter { name = "ReloadSpeed", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
+            controller.AddParameter("TriggerDraw", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("TriggerFire", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("TriggerReload", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("TriggerInspect", AnimatorControllerParameterType.Trigger);
+
+            AnimationClip idle = null, walk = null, run = null, draw = null, shoot = null, oneShot = null, reloadFast = null, inspect = null;
+            foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(Arm3FbxPath))
+            {
+                if (!(asset is AnimationClip clip) || clip.name.StartsWith("__preview__")) continue;
+                string low = clip.name.ToLowerInvariant();
+                if (low.Contains("idle")) idle = clip;
+                else if (low.Contains("walk")) walk = clip;
+                else if (low.Contains("run")) run = clip;
+                else if (low.Contains("draw")) draw = clip;
+                else if (low.Contains("oneshot")) oneShot = clip;
+                else if (low.Contains("shoot")) shoot = clip;
+                else if (low.Contains("reload")) reloadFast = clip;
+                else if (low.Contains("inspect")) inspect = clip;
+            }
+
+            if (reloadFast != null)
+                reloadDuration = Mathf.Max(0.5f, reloadFast.length);
+
+            AnimatorStateMachine sm = controller.layers[0].stateMachine;
+
+            // Locomotion BlendTree (Idle 0.0 -> Walk 0.5 -> Run 1.0)
+            var locoState = controller.CreateBlendTreeInController("Locomotion", out BlendTree locoTree, 0);
+            locoTree.blendType = BlendTreeType.Simple1D;
+            locoTree.blendParameter = "MoveSpeed";
+            locoTree.useAutomaticThresholds = false;
+            if (idle != null) locoTree.AddChild(idle, 0.0f);
+            if (walk != null) locoTree.AddChild(walk, 0.5f);
+            if (run != null) locoTree.AddChild(run, 1.0f);
+            sm.defaultState = locoState;
+
+            if (draw != null)
+            {
+                var stDraw = sm.AddState("Draw");
+                stDraw.motion = draw;
+                var anyDraw = sm.AddAnyStateTransition(stDraw);
+                anyDraw.hasExitTime = false;
+                anyDraw.duration = 0.05f;
+                anyDraw.AddCondition(AnimatorConditionMode.If, 0f, "TriggerDraw");
+                var exitDraw = stDraw.AddTransition(locoState);
+                exitDraw.hasExitTime = true;
+                exitDraw.exitTime = 0.90f;
+                exitDraw.duration = 0.12f;
+            }
+
+            if (shoot != null)
+            {
+                var stShoot = sm.AddState("Shoot_Auto");
+                stShoot.motion = shoot;
+                var anyShoot = sm.AddAnyStateTransition(stShoot);
+                anyShoot.hasExitTime = false;
+                anyShoot.duration = 0.03f;
+                anyShoot.canTransitionToSelf = false;
+                anyShoot.AddCondition(AnimatorConditionMode.If, 0f, "IsFiringAuto");
+                var exitShoot = stShoot.AddTransition(locoState);
+                exitShoot.hasExitTime = false;
+                exitShoot.duration = 0.08f;
+                exitShoot.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsFiringAuto");
+            }
+
+            if (oneShot != null)
+            {
+                var stOne = sm.AddState("Fire_OneShot");
+                stOne.motion = oneShot;
+                var anyOne = sm.AddAnyStateTransition(stOne);
+                anyOne.hasExitTime = false;
+                anyOne.duration = 0.02f;
+                anyOne.AddCondition(AnimatorConditionMode.If, 0f, "TriggerFire");
+                var exitOne = stOne.AddTransition(locoState);
+                exitOne.hasExitTime = true;
+                exitOne.exitTime = 0.84f;
+                exitOne.duration = 0.08f;
+            }
+
+            if (reloadFast != null)
+            {
+                var stReload = sm.AddState("Reload_Fast");
+                stReload.motion = reloadFast;
+                stReload.speedParameterActive = true;
+                stReload.speedParameter = "ReloadSpeed";
+                var anyReload = sm.AddAnyStateTransition(stReload);
+                anyReload.hasExitTime = false;
+                anyReload.duration = 0.06f;
+                anyReload.canTransitionToSelf = false;
+                anyReload.AddCondition(AnimatorConditionMode.If, 0f, "TriggerReload");
+                var exitReload = stReload.AddTransition(locoState);
+                exitReload.hasExitTime = true;
+                exitReload.exitTime = 0.95f;
+                exitReload.duration = 0.12f;
+            }
+
+            if (inspect != null)
+            {
+                var stInspect = sm.AddState("Inspect");
+                stInspect.motion = inspect;
+                var anyInsp = sm.AddAnyStateTransition(stInspect);
+                anyInsp.hasExitTime = false;
+                anyInsp.duration = 0.08f;
+                anyInsp.AddCondition(AnimatorConditionMode.If, 0f, "TriggerInspect");
+                var exitInsp = stInspect.AddTransition(locoState);
+                exitInsp.hasExitTime = true;
+                exitInsp.exitTime = 0.96f;
+                exitInsp.duration = 0.14f;
+
+                var cancelAds = stInspect.AddTransition(locoState);
+                cancelAds.hasExitTime = false;
+                cancelAds.duration = 0.08f;
+                cancelAds.AddCondition(AnimatorConditionMode.If, 0f, "IsADS");
+
+                var cancelSprint = stInspect.AddTransition(locoState);
+                cancelSprint.hasExitTime = false;
+                cancelSprint.duration = 0.10f;
+                cancelSprint.AddCondition(AnimatorConditionMode.Greater, 0.72f, "MoveSpeed");
+            }
+
+            EditorUtility.SetDirty(controller);
+        }
+
+        private static void BakeShowcasePrefab(FpsMaterials mats)
+        {
+            if (!File.Exists(ModelFbxPath)) return;
+            var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(ModelFbxPath);
+            if (modelObj == null) return;
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(modelObj);
+            if (inst == null) return;
+            if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            foreach (Transform t in inst.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null || t == inst.transform) continue;
+                if (t.name.ToLowerInvariant().Contains("groundplane"))
+                    UnityEngine.Object.DestroyImmediate(t.gameObject);
+            }
+
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                string low = r.name.ToLowerInvariant();
+                Material target = mats.Rifle;
+                if (low.Contains("pmag") || low.Contains("bullet")) target = mats.Pmag;
+                else if (low.Contains("foregrip")) target = mats.Foregrip;
+                else if (low.Contains("scope")) target = mats.ScopeBody;
+                else if (low.Contains("suppresor") || low.Contains("silencer")) target = mats.Silencer;
+                r.sharedMaterial = target;
+            }
+
+            PrefabUtility.SaveAsPrefabAsset(inst, ShowcaseOutPath);
+            UnityEngine.Object.DestroyImmediate(inst);
+        }
+
+        private static void BakeArm3ViewmodelPrefab(FpsMaterials mats, Texture2D scopeOpacityTex, AnimatorController controller, float reloadDuration)
+        {
+            var arm3Src = AssetDatabase.LoadAssetAtPath<GameObject>(Arm3FbxPath);
+            if (arm3Src == null) return;
+
+            var root = new GameObject("Arm3_ACR_Viewmodel");
+            var visualRoot = new GameObject("VisualRoot");
+            visualRoot.transform.SetParent(root.transform, false);
+
+            var armInst = (GameObject)PrefabUtility.InstantiatePrefab(arm3Src);
+            if (PrefabUtility.IsPartOfPrefabInstance(armInst))
+                PrefabUtility.UnpackPrefabInstance(armInst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            armInst.name = "Arm3_Rig";
+            armInst.transform.SetParent(visualRoot.transform, false);
+
+            var anim = armInst.GetComponent<Animator>() ?? armInst.AddComponent<Animator>();
+            anim.runtimeAnimatorController = controller;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+            // Sample Idle pose at t=0 so skinned bounds & bone landmarks match live gameplay framing
+            AnimationClip idleClip = null;
+            foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(Arm3FbxPath))
+            {
+                if (asset is AnimationClip clip && clip.name.ToLowerInvariant().Contains("idle") && !clip.name.StartsWith("__preview__"))
+                {
+                    idleClip = clip;
+                    break;
+                }
+            }
+            if (idleClip != null)
+                idleClip.SampleAnimation(armInst, 0f);
+
+            // Split ACRRifle submeshes so Suppressor toggles independently & Scope lens renders transparent glass + emissive reticle
+            SkinnedMeshRenderer rifleSmr = null;
+            SkinnedMeshRenderer armsSmr = null;
+            foreach (var smr in armInst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                string low = smr.name.ToLowerInvariant();
+                if (low.Contains("arms")) armsSmr = smr;
+                else if (low.Contains("acr") || low.Contains("rifle")) rifleSmr = smr;
+            }
+
+            if (armsSmr != null)
+            {
+                armsSmr.sharedMaterial = mats.Arms;
+                armsSmr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            GameObject suppressorGo = null;
+            Transform scopeLensTransform = null;
+            Bounds silencerBoundsW = default, rifleBoundsW = default, scopeBoundsW = default, pmagBoundsW = default, lensBoundsW = default;
+            bool hasSilencer = false, hasScope = false, hasPmag = false, hasLens = false;
+
+            if (rifleSmr != null && rifleSmr.sharedMesh != null)
+            {
+                rifleSmr.shadowCastingMode = ShadowCastingMode.Off;
+                SplitRifleSubmeshes(
+                    rifleSmr,
+                    mats,
+                    scopeOpacityTex,
+                    out suppressorGo,
+                    out scopeLensTransform,
+                    out rifleBoundsW,
+                    out silencerBoundsW, out hasSilencer,
+                    out scopeBoundsW, out hasScope,
+                    out pmagBoundsW, out hasPmag,
+                    out lensBoundsW, out hasLens);
+            }
+
+            // Compute true +Z (muzzle forward) and +Y (scope up) in world space from actual rifle submesh landmarks
+            Vector3 fwd = hasSilencer
+                ? (silencerBoundsW.center - rifleBoundsW.center)
+                : rifleBoundsW.extents;
+            if (fwd.sqrMagnitude < 1e-6f) fwd = Vector3.forward;
+            fwd.Normalize();
+
+            Vector3 upHint = (hasScope && hasPmag)
+                ? (scopeBoundsW.center - pmagBoundsW.center)
+                : Vector3.up;
+            if (upHint.sqrMagnitude < 1e-6f) upHint = Vector3.up;
+            upHint.Normalize();
+            Vector3.OrthoNormalize(ref fwd, ref upHint);
+
+            Quaternion alignRot = Quaternion.Inverse(Quaternion.LookRotation(fwd, upHint));
+            armInst.transform.localRotation = alignRot * armInst.transform.localRotation;
+
+            // Re-sample Idle after orientation so world bounds reflect aligned rifle
+            if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
+
+            Bounds alignedRifleB = ComputeSkinnedWorldBounds(rifleSmr);
+            if (hasSilencer && suppressorGo != null)
+                alignedRifleB.Encapsulate(ComputeSkinnedWorldBounds(suppressorGo.GetComponent<SkinnedMeshRenderer>()));
+
+            float lenZ = alignedRifleB.size.z;
+            if (lenZ > 0.01f && (lenZ < 0.45f || lenZ > 1.35f))
+            {
+                float targetTotalLen = hasSilencer ? 0.88f : 0.74f;
+                float s = Mathf.Clamp(targetTotalLen / lenZ, 0.005f, 120f);
+                armInst.transform.localScale *= s;
+            }
+
+            if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
+
+            // Re-measure optic lens before hip framing, then apply hipOffset BEFORE placing sockets/bullets
+            Bounds preLensB = (hasLens && scopeLensTransform != null)
+                ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
+                : new Bounds(ComputeSkinnedWorldBounds(rifleSmr).center + new Vector3(0f, 0.08f, -0.02f), Vector3.one * 0.03f);
+
+            Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preLensB.center);
+            Vector3 hipOffset = new Vector3(
+                0.082f - scopeLocalPre.x,
+                -0.068f - scopeLocalPre.y,
+                0.38f - scopeLocalPre.z);
+            visualRoot.transform.localPosition = hipOffset;
+
+            if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
+
+            // Final post-shift world bounds for exact sockets & Pmag bullets
+            alignedRifleB = ComputeSkinnedWorldBounds(rifleSmr);
+            Bounds alignedSuppB = (hasSilencer && suppressorGo != null)
+                ? ComputeSkinnedWorldBounds(suppressorGo.GetComponent<SkinnedMeshRenderer>())
+                : alignedRifleB;
+            Bounds alignedLensB = (hasLens && scopeLensTransform != null)
+                ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
+                : new Bounds(alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.72f, -0.02f), Vector3.one * 0.03f);
+            Bounds alignedPmagB = hasPmag
+                ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Pmag"))
+                : new Bounds(alignedRifleB.center - new Vector3(0f, 0.06f, 0f), new Vector3(0.03f, 0.14f, 0.07f));
+
+            // Parent SightPoint, MuzzlePoint, LaserPoint, EjectPoint onto Rif bone (so sockets follow all FBX animations!)
+            Transform rifBone = FindBoneRecursive(armInst.transform, "Rif")
+                             ?? FindBoneRecursive(armInst.transform, "ACRRifle")
+                             ?? armInst.transform;
+            Transform pmagBone = FindBoneRecursive(armInst.transform, "Pmag");
+
+            // Attach Bullet, Bullet001, Bullet002 from model.FBX onto Armature/Pmag!
+            GameObject[] attachedBullets = AttachBulletsToPmag(pmagBone, alignedPmagB, alignRot, mats.Pmag);
+
+            int weaponLayer = LayerMask.NameToLayer("Weapon");
+
+            var sightGo = new GameObject("SightPoint");
+            sightGo.transform.SetParent(rifBone, false);
+            sightGo.transform.position = alignedLensB.center;
+            sightGo.transform.rotation = root.transform.rotation;
+
+            var muzzleGo = new GameObject("MuzzlePoint");
+            muzzleGo.transform.SetParent(rifBone, false);
+            float muzzleZ = hasSilencer ? alignedSuppB.max.z : alignedRifleB.max.z;
+            float muzzleY = hasSilencer ? alignedSuppB.center.y : alignedLensB.center.y - 0.055f;
+            float muzzleX = hasSilencer ? alignedSuppB.center.x : alignedRifleB.center.x;
+            muzzleGo.transform.position = root.transform.TransformPoint(new Vector3(muzzleX, muzzleY, muzzleZ + 0.01f));
+            muzzleGo.transform.rotation = root.transform.rotation;
+
+            var laserGo = new GameObject("LaserPoint");
+            laserGo.transform.SetParent(rifBone, false);
+            laserGo.transform.position = root.transform.TransformPoint(new Vector3(
+                alignedRifleB.center.x + 0.034f,
+                muzzleY + 0.014f,
+                (hasSilencer ? alignedSuppB.min.z : alignedRifleB.max.z) - 0.14f));
+            laserGo.transform.rotation = root.transform.rotation;
+
+            var ejectGo = new GameObject("EjectPoint");
+            ejectGo.transform.SetParent(rifBone, false);
+            ejectGo.transform.position = root.transform.TransformPoint(new Vector3(
+                alignedRifleB.center.x + 0.028f,
+                muzzleY + 0.018f,
+                alignedLensB.center.z + 0.035f));
+            ejectGo.transform.rotation = root.transform.rotation;
+
+            // Muzzle flash quad + point light
+            Material flashMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat")
+                             ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_MuzzleFlash.mat");
+            var flashQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            flashQuad.name = "MuzzleFlash";
+            UnityEngine.Object.DestroyImmediate(flashQuad.GetComponent<Collider>());
+            flashQuad.transform.SetParent(muzzleGo.transform, false);
+            flashQuad.transform.localPosition = Vector3.forward * 0.04f;
+            flashQuad.transform.localScale = new Vector3(0.20f, 0.20f, 1f);
+            var flashRend = flashQuad.GetComponent<Renderer>();
+            if (flashRend != null)
+            {
+                if (flashMat != null) flashRend.sharedMaterial = flashMat;
+                flashRend.shadowCastingMode = ShadowCastingMode.Off;
+                flashRend.enabled = false;
+            }
+
+            var lightGo = new GameObject("MuzzleLight");
+            lightGo.transform.SetParent(muzzleGo.transform, false);
+            var mLight = lightGo.AddComponent<Light>();
+            mLight.type = LightType.Point;
+            mLight.color = new Color(1f, 0.68f, 0.28f, 1f);
+            mLight.intensity = 9f;
+            mLight.range = 7f;
+            mLight.shadows = LightShadows.None;
+            mLight.enabled = false;
+
+            var ctrl = root.AddComponent<Arm3ViewmodelController>();
+            ctrl.animator = anim;
+            ctrl.visualRoot = visualRoot.transform;
+            ctrl.sightPoint = sightGo.transform;
+            ctrl.muzzlePoint = muzzleGo.transform;
+            ctrl.laserPoint = laserGo.transform;
+            ctrl.ejectPoint = ejectGo.transform;
+            ctrl.suppressorObject = suppressorGo;
+            ctrl.magBullets = attachedBullets;
+            ctrl.muzzleFlashRenderer = flashRend;
+            ctrl.muzzleLight = mLight;
+            ctrl.hipLocalPos = hipOffset;
+            ctrl.hipLocalRot = Quaternion.identity;
+            ctrl.adsEyeDistance = 0.22f;
+            ctrl.reloadClipDuration = reloadDuration;
+
+            if (weaponLayer >= 0)
+            {
+                foreach (Transform child in root.GetComponentsInChildren<Transform>(true))
+                    child.gameObject.layer = weaponLayer;
+            }
+
+            PrefabUtility.SaveAsPrefabAsset(root, PrefabOutPath);
+            UnityEngine.Object.DestroyImmediate(root);
+        }
+
+        private static GameObject[] AttachBulletsToPmag(Transform pmagBone, Bounds alignedPmagB, Quaternion alignRot, Material pmagMat)
+        {
+            if (pmagBone == null || !File.Exists(ModelFbxPath)) return Array.Empty<GameObject>();
+            var modelObj = AssetDatabase.LoadAssetAtPath<GameObject>(ModelFbxPath);
+            if (modelObj == null) return Array.Empty<GameObject>();
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(modelObj);
+            if (inst == null) return Array.Empty<GameObject>();
+            if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            MeshFilter srcPmagMf = null;
+            var srcBullets = new List<MeshFilter>();
+            foreach (var mf in inst.GetComponentsInChildren<MeshFilter>(true))
+            {
+                string low = mf.name.ToLowerInvariant();
+                if (low == "pmag") srcPmagMf = mf;
+                else if (low.StartsWith("bullet")) srcBullets.Add(mf);
+            }
+
+            var spawned = new List<GameObject>();
+            if (srcPmagMf != null && srcPmagMf.sharedMesh != null && srcBullets.Count > 0)
+            {
+                Bounds modPmagB = ComputeStaticMeshWorldBounds(srcPmagMf);
+                float ratio = alignedPmagB.size.y / Mathf.Max(0.01f, modPmagB.size.y);
+
+                for (int i = 0; i < srcBullets.Count; i++)
+                {
+                    var bMf = srcBullets[i];
+                    if (bMf.sharedMesh == null) continue;
+                    Bounds modBulB = ComputeStaticMeshWorldBounds(bMf);
+                    Vector3 delta = (alignRot * (modBulB.center - modPmagB.center)) * ratio;
+                    Vector3 targetWorldCenter = alignedPmagB.center + delta;
+
+                    var go = new GameObject(bMf.name);
+                    go.transform.SetParent(pmagBone, false);
+                    go.transform.rotation = alignRot * bMf.transform.rotation;
+                    float bulScale = (bMf.transform.lossyScale.y * ratio) / Mathf.Max(1e-5f, pmagBone.lossyScale.y);
+                    go.transform.localScale = Vector3.one * bulScale;
+
+                    var newMf = go.AddComponent<MeshFilter>();
+                    newMf.sharedMesh = bMf.sharedMesh;
+                    var newMr = go.AddComponent<MeshRenderer>();
+                    newMr.sharedMaterial = pmagMat;
+                    newMr.shadowCastingMode = ShadowCastingMode.Off;
+
+                    // Shift after scale & rotation so bullet mesh sits centered inside the animated Pmag feed lips
+                    Bounds bakedSelfB = ComputeStaticMeshWorldBounds(newMf);
+                    go.transform.position += (targetWorldCenter - bakedSelfB.center);
+                    spawned.Add(go);
+                }
+            }
+
+            UnityEngine.Object.DestroyImmediate(inst);
+            return spawned.ToArray();
+        }
+
+        private static void SplitRifleSubmeshes(
+            SkinnedMeshRenderer rifleSmr,
+            FpsMaterials mats,
+            Texture2D scopeOpacityTex,
+            out GameObject suppressorGo,
+            out Transform scopeLensTransform,
+            out Bounds rifleBoundsW,
+            out Bounds silencerBoundsW, out bool hasSilencer,
+            out Bounds scopeBoundsW, out bool hasScope,
+            out Bounds pmagBoundsW, out bool hasPmag,
+            out Bounds lensBoundsW, out bool hasLens)
+        {
+            suppressorGo = null;
+            scopeLensTransform = null;
+            rifleBoundsW = ComputeSkinnedWorldBounds(rifleSmr);
+            silencerBoundsW = default; hasSilencer = false;
+            scopeBoundsW = default; hasScope = false;
+            pmagBoundsW = default; hasPmag = false;
+            lensBoundsW = default; hasLens = false;
+
+            Mesh src = rifleSmr.sharedMesh;
+            Material[] srcMats = rifleSmr.sharedMaterials;
+            int subCount = Mathf.Min(src.subMeshCount, srcMats.Length);
+
+            Color32[] opPx = ReadPixelsReadable(scopeOpacityTex, out int ow, out int oh);
+            Vector2[] uvs = src.uv;
+
+            Vector3[] bakedVerts = BakeSkinnedLocalVertices(rifleSmr, out Matrix4x4 l2w);
+
+            var keepSubTris = new List<int[]>();
+            var keepMats = new List<Material>();
+            int[] silencerTris = null;
+            int[] lensTris = null;
+
+            for (int s = 0; s < subCount; s++)
+            {
+                string mn = srcMats[s] != null ? srcMats[s].name.ToLowerInvariant() : string.Empty;
+                int[] tris = src.GetTriangles(s);
+                if (tris.Length == 0) continue;
+
+                if (mn.Contains("silencer") || mn.Contains("suppresor"))
+                {
+                    silencerTris = tris;
+                    hasSilencer = true;
+                    silencerBoundsW = ComputeTriBoundsWorld(tris, bakedVerts, l2w);
+                    continue;
+                }
+
+                if (mn.Contains("pmag"))
+                {
+                    hasPmag = true;
+                    pmagBoundsW = ComputeTriBoundsWorld(tris, bakedVerts, l2w);
+                    keepSubTris.Add(tris);
+                    keepMats.Add(mats.Pmag);
+                    continue;
+                }
+
+                if (mn.Contains("foregrip"))
+                {
+                    keepSubTris.Add(tris);
+                    keepMats.Add(mats.Foregrip);
+                    continue;
+                }
+
+                if (mn.Contains("scope"))
+                {
+                    hasScope = true;
+                    scopeBoundsW = ComputeTriBoundsWorld(tris, bakedVerts, l2w);
+
+                    if (opPx != null && uvs != null && uvs.Length == src.vertexCount)
+                    {
+                        var bodyT = new List<int>(tris.Length);
+                        var lensT = new List<int>();
+                        for (int t = 0; t + 2 < tris.Length; t += 3)
+                        {
+                            int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                            Vector2 uvMid = (uvs[i0] + uvs[i1] + uvs[i2]) / 3f;
+                            float a0 = SampleChannel(opPx, ow, oh, uvs[i0].x, uvs[i0].y, 0) / 255f;
+                            float am = SampleChannel(opPx, ow, oh, uvMid.x, uvMid.y, 0) / 255f;
+                            if (Mathf.Min(a0, am) < 0.90f)
+                            {
+                                lensT.Add(i0); lensT.Add(i1); lensT.Add(i2);
+                            }
+                            else
+                            {
+                                bodyT.Add(i0); bodyT.Add(i1); bodyT.Add(i2);
+                            }
+                        }
+
+                        if (bodyT.Count > 0)
+                        {
+                            keepSubTris.Add(bodyT.ToArray());
+                            keepMats.Add(mats.ScopeBody);
+                        }
+                        if (lensT.Count > 0)
+                        {
+                            lensTris = lensT.ToArray();
+                            hasLens = true;
+                            lensBoundsW = ComputeTriBoundsWorld(lensTris, bakedVerts, l2w);
+                        }
+                    }
+                    else
+                    {
+                        keepSubTris.Add(tris);
+                        keepMats.Add(mats.ScopeBody);
+                    }
+                    continue;
+                }
+
+                rifleBoundsW = ComputeTriBoundsWorld(tris, bakedVerts, l2w);
+                keepSubTris.Add(tris);
+                keepMats.Add(mats.Rifle);
+            }
+
+            // Body mesh preserves remaining rifle, stock, foregrip, pmag, and opaque scope housing
+            Mesh bodyMesh = CloneSkinnedMeshWithTris(src, "Arm3_ACR_BodyMesh", keepSubTris);
+            SaveMeshAsset(bodyMesh, $"{MeshFolder}/Arm3_ACR_BodyMesh.asset");
+            rifleSmr.sharedMesh = bodyMesh;
+            rifleSmr.sharedMaterials = keepMats.ToArray();
+            rifleSmr.localBounds = bodyMesh.bounds;
+
+            if (silencerTris != null && silencerTris.Length > 0)
+            {
+                Mesh suppMesh = CloneSkinnedMeshWithTris(src, "Arm3_ACR_SuppressorMesh", new List<int[]> { silencerTris });
+                SaveMeshAsset(suppMesh, $"{MeshFolder}/Arm3_ACR_SuppressorMesh.asset");
+                suppressorGo = new GameObject("ACR_Suppressor");
+                suppressorGo.transform.SetParent(rifleSmr.transform.parent, false);
+                var sSmr = suppressorGo.AddComponent<SkinnedMeshRenderer>();
+                sSmr.bones = rifleSmr.bones;
+                sSmr.rootBone = rifleSmr.rootBone;
+                sSmr.sharedMesh = suppMesh;
+                sSmr.sharedMaterial = mats.Silencer;
+                sSmr.localBounds = suppMesh.bounds;
+                sSmr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            if (lensTris != null && lensTris.Length > 0)
+            {
+                Mesh lMesh = CloneSkinnedMeshWithTris(src, "Arm3_ACR_ScopeLensMesh", new List<int[]> { lensTris });
+                SaveMeshAsset(lMesh, $"{MeshFolder}/Arm3_ACR_ScopeLensMesh.asset");
+                var lensGo = new GameObject("ACR_ScopeLens");
+                lensGo.transform.SetParent(rifleSmr.transform.parent, false);
+                var lSmr = lensGo.AddComponent<SkinnedMeshRenderer>();
+                lSmr.bones = rifleSmr.bones;
+                lSmr.rootBone = rifleSmr.rootBone;
+                lSmr.sharedMesh = lMesh;
+                lSmr.sharedMaterial = mats.ScopeLens;
+                lSmr.localBounds = lMesh.bounds;
+                lSmr.shadowCastingMode = ShadowCastingMode.Off;
+                scopeLensTransform = lensGo.transform;
+            }
+        }
+
+        private static Mesh CloneSkinnedMeshWithTris(Mesh src, string meshName, List<int[]> subTris)
+        {
+            Mesh copy = UnityEngine.Object.Instantiate(src);
+            copy.name = meshName;
+            copy.subMeshCount = subTris.Count;
+            for (int s = 0; s < subTris.Count; s++)
+                copy.SetTriangles(subTris[s], s, calculateBounds: s == subTris.Count - 1);
+            copy.RecalculateBounds();
+            return copy;
+        }
+
+        private static void SaveMeshAsset(Mesh mesh, string assetPath)
+        {
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(assetPath) != null)
+                AssetDatabase.DeleteAsset(assetPath);
+            AssetDatabase.CreateAsset(mesh, assetPath);
+        }
+
+        private static int FindSubmeshByMaterial(SkinnedMeshRenderer smr, string token)
+        {
+            if (smr == null) return -1;
+            var mats = smr.sharedMaterials;
+            string lowTok = token.ToLowerInvariant();
+            for (int i = 0; i < mats.Length; i++)
+            {
+                if (mats[i] != null && mats[i].name.ToLowerInvariant().Contains(lowTok))
+                    return i;
+            }
+            return -1;
+        }
+
+        private static Vector3[] BakeSkinnedLocalVertices(SkinnedMeshRenderer smr, out Matrix4x4 l2w)
+        {
+            l2w = Matrix4x4.identity;
+            if (smr == null || smr.sharedMesh == null) return Array.Empty<Vector3>();
+            bool prev = smr.updateWhenOffscreen;
+            smr.updateWhenOffscreen = true;
+            Bounds liveB = smr.bounds;
+            var baked = new Mesh();
+            smr.BakeMesh(baked, false);
+            smr.updateWhenOffscreen = prev;
+
+            Vector3[] lv = baked.vertices;
+            Vector3 bakedSz = baked.bounds.size;
+            Vector3 scaledSz = Vector3.Scale(bakedSz, smr.transform.lossyScale);
+            bool applyLossyScale = liveB.size.magnitude > 0.005f &&
+                Mathf.Abs(scaledSz.magnitude - liveB.size.magnitude) < Mathf.Abs(bakedSz.magnitude - liveB.size.magnitude);
+            l2w = Matrix4x4.TRS(
+                smr.transform.position,
+                smr.transform.rotation,
+                applyLossyScale ? smr.transform.lossyScale : Vector3.one);
+            UnityEngine.Object.DestroyImmediate(baked);
+            return lv;
+        }
+
+        private static Bounds ComputeSubmeshWorldBounds(SkinnedMeshRenderer smr, int subIdx)
+        {
+            if (smr == null || smr.sharedMesh == null || subIdx < 0 || subIdx >= smr.sharedMesh.subMeshCount)
+                return ComputeSkinnedWorldBounds(smr);
+            Vector3[] verts = BakeSkinnedLocalVertices(smr, out Matrix4x4 l2w);
+            return ComputeTriBoundsWorld(smr.sharedMesh.GetTriangles(subIdx), verts, l2w);
+        }
+
+        private static Bounds ComputeTriBoundsWorld(int[] tris, Vector3[] localVerts, Matrix4x4 l2w)
+        {
+            if (tris == null || tris.Length == 0 || localVerts == null || localVerts.Length == 0)
+                return new Bounds();
+            Vector3 first = l2w.MultiplyPoint3x4(localVerts[Mathf.Clamp(tris[0], 0, localVerts.Length - 1)]);
+            var b = new Bounds(first, Vector3.zero);
+            for (int i = 1; i < tris.Length; i++)
+            {
+                int vi = tris[i];
+                if ((uint)vi < (uint)localVerts.Length)
+                    b.Encapsulate(l2w.MultiplyPoint3x4(localVerts[vi]));
+            }
+            return b;
+        }
+
+        private static Bounds ComputeSkinnedWorldBounds(SkinnedMeshRenderer smr)
+        {
+            Vector3[] verts = BakeSkinnedLocalVertices(smr, out Matrix4x4 l2w);
+            var b = verts.Length > 0 ? new Bounds(l2w.MultiplyPoint3x4(verts[0]), Vector3.zero) : new Bounds();
+            for (int i = 1; i < verts.Length; i++)
+                b.Encapsulate(l2w.MultiplyPoint3x4(verts[i]));
+            return b;
+        }
+
+        private static Bounds ComputeStaticMeshWorldBounds(MeshFilter mf)
+        {
+            if (mf == null || mf.sharedMesh == null) return new Bounds();
+            Vector3[] verts = mf.sharedMesh.vertices;
+            Matrix4x4 l2w = mf.transform.localToWorldMatrix;
+            var b = verts.Length > 0 ? new Bounds(l2w.MultiplyPoint3x4(verts[0]), Vector3.zero) : new Bounds();
+            for (int i = 1; i < verts.Length; i++)
+                b.Encapsulate(l2w.MultiplyPoint3x4(verts[i]));
+            return b;
+        }
+
+        private static Transform FindBoneRecursive(Transform root, string exactName)
+        {
+            if (root == null) return null;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (string.Equals(t.name, exactName, StringComparison.OrdinalIgnoreCase))
+                    return t;
+            }
+            return null;
+        }
+
+        private static void EnsureFolder(string parent, string folder)
+        {
+            string full = $"{parent}/{folder}";
+            if (!AssetDatabase.IsValidFolder(full))
+            {
+                if (!Directory.Exists(full))
+                    AssetDatabase.CreateFolder(parent, folder);
+                else
+                    AssetDatabase.ImportAsset(full, ImportAssetOptions.ImportRecursive);
+            }
+        }
+    }
+}
