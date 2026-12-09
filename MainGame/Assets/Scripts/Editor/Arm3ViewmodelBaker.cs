@@ -422,6 +422,7 @@ namespace GTA.Editor
             if (mi == null) return;
 
             mi.animationType = ModelImporterAnimationType.Generic;
+            mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
             mi.meshCompression = ModelImporterMeshCompression.Off;
             mi.isReadable = true;
             mi.importCameras = false;
@@ -653,7 +654,8 @@ namespace GTA.Editor
             armInst.name = "Arm3_Rig";
             armInst.transform.SetParent(visualRoot.transform, false);
 
-            var anim = armInst.GetComponent<Animator>() ?? armInst.AddComponent<Animator>();
+            var anim = armInst.GetComponent<Animator>();
+            if (anim == null) anim = armInst.AddComponent<Animator>();
             anim.runtimeAnimatorController = controller;
             anim.applyRootMotion = false;
             anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
