@@ -763,7 +763,7 @@ namespace TacticalFPS
             if (aimRoot == null || cameraMount == null) return;
 
             var input = FPSInputHub.Instance;
-            bool wantsAds = input != null && input.IsAiming && !input.IsSprinting && !IsWallLowered;
+            bool wantsAds = input != null && input.IsAiming && !IsWallLowered;
             if (wantsAds && !_wasAds)
             {
                 bool heavy = weaponController != null && weaponController.CurrentConfig != null &&

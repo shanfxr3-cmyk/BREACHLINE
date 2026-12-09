@@ -21,6 +21,7 @@ namespace GTA.Editor
     public static class TacticalLevelGenerator
     {
         public const string ScenePath = "Assets/Scenes/TacticalCQB.unity";
+        private const string WarehouseGlbPath = "Assets/Models/External/Maps/AbandonedWarehouse.glb";
         private const string TestFloorMatPath = "Assets/Resources/Materials/Test_WhiteFloor.mat";
         private const string TestGridTexPath = "Assets/Resources/Materials/Tex_WhiteTestGrid.png";
 
@@ -28,6 +29,7 @@ namespace GTA.Editor
         private static Vector3 _intelWorldPos;
         private static Vector3 _playerSpawnPos;
         private static Quaternion _playerSpawnRot = Quaternion.identity;
+        private static bool _usingWarehouseMap;
 
         [MenuItem("Tools/TacticalFPS/Build Tactical CQB Level")]
         public static void GenerateLevel()
@@ -70,17 +72,17 @@ namespace GTA.Editor
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.70f, 0.77f, 0.86f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.64f, 0.66f, 0.69f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.54f, 0.56f, 0.58f, 1f);
-            RenderSettings.ambientIntensity = 0.78f;
+            RenderSettings.ambientSkyColor = new Color(0.76f, 0.81f, 0.88f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.68f, 0.70f, 0.74f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.56f, 0.58f, 0.62f, 1f);
+            RenderSettings.ambientIntensity = 0.96f;
 
-            // Blend endless outer floor seamlessly into pale studio horizon
+            // Blend outer horizon smoothly while keeping interior warehouse crisp
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.91f, 0.93f, 0.96f, 1f);
-            RenderSettings.fogStartDistance = 90f;
-            RenderSettings.fogEndDistance = 240f;
+            RenderSettings.fogColor = new Color(0.86f, 0.89f, 0.93f, 1f);
+            RenderSettings.fogStartDistance = 65f;
+            RenderSettings.fogEndDistance = 190f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
@@ -107,14 +109,23 @@ namespace GTA.Editor
             var navRoot = new GameObject("NavMeshRoot");
             navRoot.layer = envLayer;
             var navBuilder = navRoot.AddComponent<RuntimeNavMeshBuilder>();
-            navBuilder.ConfigureBounds(new Vector3(0f, 3f, 26f), new Vector3(84f, 24f, 96f), 0.35f);
 
-            // 1) Endless White Starter Studio Floor (1200m x 1200m at y = 0)
+            GameObject warehouseAsset = File.Exists(WarehouseGlbPath)
+                ? AssetDatabase.LoadAssetAtPath<GameObject>(WarehouseGlbPath)
+                : null;
+            _usingWarehouseMap = warehouseAsset != null;
+
+            navBuilder.ConfigureBounds(
+                _usingWarehouseMap ? new Vector3(0f, 2.5f, 16f) : new Vector3(0f, 3f, 26f),
+                _usingWarehouseMap ? new Vector3(40f, 10f, 40f) : new Vector3(84f, 24f, 96f),
+                0.35f);
+
+            // 1) Safety Ground Plane under arena (at y = -0.06 when Warehouse loaded so zero z-fighting with warehouse floor)
             var floorGo = GameObject.CreatePrimitive(PrimitiveType.Plane);
             floorGo.name = "TestRange_WhiteFloor";
             floorGo.layer = envLayer;
             floorGo.transform.SetParent(navRoot.transform, false);
-            floorGo.transform.position = Vector3.zero;
+            floorGo.transform.position = _usingWarehouseMap ? new Vector3(0f, -0.35f, 0f) : Vector3.zero;
             floorGo.transform.rotation = Quaternion.identity;
             floorGo.transform.localScale = new Vector3(120f, 1f, 120f);
 
@@ -150,6 +161,13 @@ namespace GTA.Editor
             var coverRoot = new GameObject("Killhouse_CoverNodes");
             coverRoot.layer = envLayer;
             coverRoot.transform.SetParent(arenaRoot.transform, false);
+
+            if (_usingWarehouseMap)
+            {
+                BuildAbandonedWarehouseArena(warehouseAsset, arenaRoot.transform, coverRoot.transform, matBarrier, matWood, envLayer);
+                BuildStudioProbe();
+                return;
+            }
 
             // 2) Compound Perimeter Walls (46m x 64m open-sky tactical compound)
             CreateArenaWall(arenaRoot.transform, "Perimeter_West", new Vector3(-22.5f, 1.7f, 26f), new Vector3(0.65f, 3.4f, 64f), 0f, matWall, matSteel, envLayer);
@@ -234,6 +252,244 @@ namespace GTA.Editor
                 new Vector3(6.2f, 0.55f, 46.5f), new Vector3(3.2f, 1.1f, 0.72f), 14f, matBarrier, envLayer, SurfaceMaterial.Concrete, 3, addCoverFrontBack: true, addCoverSides: false);
 
             BuildStudioProbe();
+        }
+
+        private static void BuildAbandonedWarehouseArena(
+            GameObject warehouseAsset,
+            Transform arenaRoot,
+            Transform coverRoot,
+            Material matBarrier,
+            Material matWood,
+            int envLayer)
+        {
+            var wh = (GameObject)PrefabUtility.InstantiatePrefab(warehouseAsset, arenaRoot);
+            wh.name = "Warehouse_Interior";
+            if (PrefabUtility.IsPartOfPrefabInstance(wh))
+                PrefabUtility.UnpackPrefabInstance(wh, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            // 1) Upgrade all glTFast materials to standard URP/Lit so zero Android shader stripping occurs
+            UpgradeWarehouseMaterialsToURP(wh);
+
+            // 2) Detect interior floor height & total bounds, then center around (0, 0, +16) with floor at y = 0
+            Bounds? totalB = null;
+            Renderer mainFloorRend = null;
+            float bestFloorArea = 0f;
+            foreach (var r in wh.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                r.gameObject.layer = envLayer;
+                if (!totalB.HasValue) totalB = r.bounds;
+                else { var b = totalB.Value; b.Encapsulate(r.bounds); totalB = b; }
+
+                string rl = r.name.ToLowerInvariant();
+                if (rl.Contains("plane") && r.bounds.size.y < 1.2f)
+                {
+                    float area = r.bounds.size.x * r.bounds.size.z;
+                    if (area > bestFloorArea)
+                    {
+                        bestFloorArea = area;
+                        mainFloorRend = r;
+                    }
+                }
+            }
+
+            if (totalB.HasValue)
+            {
+                Bounds tb = totalB.Value;
+                float floorY = mainFloorRend != null
+                    ? Mathf.Lerp(mainFloorRend.bounds.min.y, mainFloorRend.bounds.max.y, 0.35f)
+                    : tb.min.y;
+                wh.transform.position += new Vector3(-tb.center.x, -floorY, 16f - tb.center.z);
+                Physics.SyncTransforms();
+            }
+
+            // 3) Attach colliders, penetrable SurfaceTags, and automatic tactical CoverNodes
+            foreach (var mf in wh.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                var go = mf.gameObject;
+                go.layer = envLayer;
+                string nl = go.name.ToLowerInvariant();
+                var mr = go.GetComponent<MeshRenderer>();
+                string matLower = (mr != null && mr.sharedMaterial != null) ? mr.sharedMaterial.name.ToLowerInvariant() : string.Empty;
+                string combo = nl + " " + matLower;
+
+                if (mr != null)
+                {
+                    mr.receiveShadows = true;
+                    mr.shadowCastingMode = (combo.Contains("graffiti") || combo.Contains("pandagun") || combo.Contains("plane_0") || go == mainFloorRend?.gameObject)
+                        ? ShadowCastingMode.Off : ShadowCastingMode.On;
+                }
+
+                // Skip colliders on decals & overhead roof beams/corrugated ceiling so NavMesh + spawn SphereCast stay clean inside
+                bool isDecal = combo.Contains("graffiti") || combo.Contains("pandagun");
+                bool isRoof = combo.Contains("toiture") || combo.Contains("poutre-toit");
+                if (isDecal || isRoof) continue;
+
+                var mc = go.GetComponent<MeshCollider>() ?? go.AddComponent<MeshCollider>();
+                mc.sharedMesh = mf.sharedMesh;
+                mc.convex = false;
+
+                bool isWood = combo.Contains("cardboard") || combo.Contains("palette") || combo.Contains("doorswood") || combo.Contains("chaise");
+                bool isMetal = combo.Contains("doorsrollup");
+                SurfaceMaterial surf = isWood ? SurfaceMaterial.Wood : (isMetal ? SurfaceMaterial.Metal : SurfaceMaterial.Concrete);
+                int penCost = isWood ? 1 : 3;
+                (go.GetComponent<SurfaceTag>() ?? go.AddComponent<SurfaceTag>()).Configure(surf, penCost);
+
+                // Register waist-to-shoulder props/columns inside floor area as AI CoverNodes
+                if (mr != null && go != mainFloorRend?.gameObject)
+                {
+                    Bounds rb = mr.bounds;
+                    if (rb.size.y >= 0.7f && rb.size.y <= 3.6f && rb.size.x >= 0.45f && rb.size.x <= 5.5f && rb.size.z >= 0.45f && rb.size.z <= 5.5f)
+                    {
+                        Vector3 groundPt = new Vector3(rb.center.x, 0f, rb.center.z);
+                        float ox = rb.extents.x + 0.9f;
+                        float oz = rb.extents.z + 0.9f;
+                        CreateCoverNode($"{go.name}_CovS", coverRoot, groundPt - Vector3.forward * oz, -Vector3.forward);
+                        CreateCoverNode($"{go.name}_CovN", coverRoot, groundPt + Vector3.forward * oz, Vector3.forward);
+                        CreateCoverNode($"{go.name}_CovW", coverRoot, groundPt - Vector3.right * ox, -Vector3.right);
+                        CreateCoverNode($"{go.name}_CovE", coverRoot, groundPt + Vector3.right * ox, Vector3.right);
+                    }
+                }
+            }
+
+            // 4) Add central CQB tactical barriers so middle firefight lane always has clean waist-high cover
+            CreateArenaBlock(arenaRoot, coverRoot, "WH_Barrier_South", new Vector3(-2.6f, 0.55f, 8.2f), new Vector3(3.0f, 1.1f, 0.68f), 8f, matBarrier, envLayer, SurfaceMaterial.Concrete, 3, true, false);
+            CreateArenaBlock(arenaRoot, coverRoot, "WH_Crate_Mid", new Vector3(2.8f, 0.65f, 15.5f), new Vector3(1.8f, 1.3f, 1.5f), -12f, matWood, envLayer, SurfaceMaterial.Wood, 1, true, true);
+            CreateArenaBlock(arenaRoot, coverRoot, "WH_Barrier_North", new Vector3(-2.4f, 0.55f, 23.0f), new Vector3(3.0f, 1.1f, 0.68f), -6f, matBarrier, envLayer, SurfaceMaterial.Concrete, 3, true, false);
+
+            // 5) Overhead industrial bay lights (Shadows = None -> crisp warehouse atmosphere at 55+ FPS)
+            var lightAnchors = new Vector3[]
+            {
+                new Vector3(-7.5f, 5.2f, 8.5f),
+                new Vector3(7.5f, 5.2f, 8.5f),
+                new Vector3(-7.5f, 5.2f, 23.5f),
+                new Vector3(7.5f, 5.2f, 23.5f),
+            };
+            for (int i = 0; i < lightAnchors.Length; i++)
+            {
+                var lGo = new GameObject($"WH_BayLight_{i + 1}");
+                lGo.transform.SetParent(arenaRoot, false);
+                lGo.transform.position = lightAnchors[i];
+                var l = lGo.AddComponent<Light>();
+                l.type = LightType.Point;
+                l.color = i % 2 == 0 ? new Color(0.95f, 0.92f, 0.84f, 1f) : new Color(0.84f, 0.91f, 1.0f, 1f);
+                l.intensity = 3.8f;
+                l.range = 22f;
+                l.shadows = LightShadows.None;
+            }
+        }
+
+        private static void UpgradeWarehouseMaterialsToURP(GameObject whRoot)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (!AssetDatabase.IsValidFolder("Assets/Resources/Maps"))
+                AssetDatabase.CreateFolder("Assets/Resources", "Maps");
+            if (!AssetDatabase.IsValidFolder("Assets/Resources/Maps/WarehouseMaterials"))
+                AssetDatabase.CreateFolder("Assets/Resources/Maps", "WarehouseMaterials");
+
+            var converted = new Dictionary<Material, Material>();
+            foreach (var r in whRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                var mats = r.sharedMaterials;
+                bool anyChanged = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material src = mats[i];
+                    if (src == null) continue;
+                    if (!converted.TryGetValue(src, out Material dst))
+                    {
+                        string safe = System.Text.RegularExpressions.Regex.Replace(src.name ?? "", @"[^A-Za-z0-9_-]", "_");
+                        if (string.IsNullOrEmpty(safe)) safe = $"Slot_{converted.Count}";
+                        string mPath = $"Assets/Resources/Maps/WarehouseMaterials/Mat_WH_{safe}.mat";
+                        dst = AssetDatabase.LoadAssetAtPath<Material>(mPath);
+                        if (dst == null)
+                        {
+                            dst = new Material(urpLit);
+                            AssetDatabase.CreateAsset(dst, mPath);
+                        }
+                        else if (dst.shader != urpLit)
+                        {
+                            dst.shader = urpLit;
+                        }
+
+                        Texture baseTex = GetFirstMatTex(src, "baseColorTexture", "_BaseMap", "_MainTex");
+                        Texture nrmTex = GetFirstMatTex(src, "normalTexture", "_BumpMap", "_Bump");
+                        Texture metRghTex = GetFirstMatTex(src, "metallicRoughnessTexture", "_MetallicGlossMap");
+                        Texture occTex = GetFirstMatTex(src, "occlusionTexture", "_OcclusionMap");
+                        Texture emiTex = GetFirstMatTex(src, "emissiveTexture", "_EmissionMap");
+
+                        Color col = src.HasProperty("baseColorFactor") ? src.GetColor("baseColorFactor")
+                            : (src.HasProperty("_BaseColor") ? src.GetColor("_BaseColor")
+                            : (src.HasProperty("_Color") ? src.GetColor("_Color") : Color.white));
+
+                        dst.SetTexture("_BaseMap", baseTex);
+                        dst.SetColor("_BaseColor", baseTex != null && col.maxColorComponent < 0.05f ? Color.white : col);
+
+                        if (nrmTex != null)
+                        {
+                            dst.EnableKeyword("_NORMALMAP");
+                            dst.SetTexture("_BumpMap", nrmTex);
+                            dst.SetFloat("_BumpScale", 0.85f);
+                        }
+                        if (metRghTex != null)
+                        {
+                            dst.EnableKeyword("_METALLICSPECGLOSSMAP");
+                            dst.SetTexture("_MetallicGlossMap", metRghTex);
+                        }
+                        if (occTex != null) dst.SetTexture("_OcclusionMap", occTex);
+
+                        string low = src.name.ToLowerInvariant();
+                        bool isMetal = low.Contains("toiture") || low.Contains("rollup") || low.Contains("poutre");
+                        dst.SetFloat("_Metallic", isMetal ? 0.55f : 0.06f);
+                        dst.SetFloat("_Smoothness", isMetal ? 0.42f : 0.24f);
+
+                        if (low.Contains("windowsbacklit"))
+                        {
+                            dst.EnableKeyword("_EMISSION");
+                            if (baseTex != null) dst.SetTexture("_EmissionMap", baseTex);
+                            dst.SetColor("_EmissionColor", new Color(0.62f, 0.70f, 0.80f, 1f));
+                        }
+                        else if (emiTex != null)
+                        {
+                            dst.EnableKeyword("_EMISSION");
+                            dst.SetTexture("_EmissionMap", emiTex);
+                            dst.SetColor("_EmissionColor", Color.white);
+                        }
+
+                        if (low.Contains("alphamasked") || low.Contains("graffiti") || low.Contains("pandagun"))
+                        {
+                            dst.SetFloat("_AlphaClip", 1f);
+                            dst.SetFloat("_Cutoff", 0.42f);
+                            dst.SetFloat("_Cull", 0f);
+                            dst.EnableKeyword("_ALPHATEST_ON");
+                            dst.SetOverrideTag("RenderType", "TransparentCutout");
+                            dst.renderQueue = (int)RenderQueue.AlphaTest;
+                        }
+
+                        dst.enableInstancing = true;
+                        EditorUtility.SetDirty(dst);
+                        converted[src] = dst;
+                    }
+                    mats[i] = dst;
+                    anyChanged = true;
+                }
+                if (anyChanged) r.sharedMaterials = mats;
+            }
+        }
+
+        private static Texture GetFirstMatTex(Material m, params string[] names)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (m.HasProperty(names[i]))
+                {
+                    Texture t = m.GetTexture(names[i]);
+                    if (t != null) return t;
+                }
+            }
+            return null;
         }
 
         private static void CreateArenaWall(Transform parent, string name, Vector3 pos, Vector3 scale, float yawDeg, Material wallMat, Material capMat, int layer)
@@ -398,7 +654,9 @@ namespace GTA.Editor
         private static bool IsFloorCollider(Collider c)
         {
             if (c == null) return false;
-            return c is TerrainCollider || (c.gameObject != null && c.gameObject.name == "TestRange_WhiteFloor");
+            if (c is TerrainCollider || (c.gameObject != null && c.gameObject.name == "TestRange_WhiteFloor"))
+                return true;
+            return c.gameObject != null && c.gameObject.name.ToLowerInvariant().Contains("plane") && (c.bounds.size.x * c.bounds.size.z) > 60f;
         }
 
         private static bool HasHorizontalClearance(Vector3 groundPos, float radius)
@@ -426,11 +684,13 @@ namespace GTA.Editor
                     float z = targetZ + Mathf.Sin(ang) * r;
                     float gy = SampleTerrainWorldY(x, z);
 
-                    Vector3 origin = new Vector3(x, gy + 14f, z);
-                    if (Physics.SphereCast(origin, 0.45f, Vector3.down, out RaycastHit hit, 20f, ~0, QueryTriggerInteraction.Ignore))
+                    Vector3 origin = new Vector3(x, gy + (_usingWarehouseMap ? 2.6f : 14f), z);
+                    if (Physics.SphereCast(origin, 0.45f, Vector3.down, out RaycastHit hit, _usingWarehouseMap ? 4.5f : 20f, ~0, QueryTriggerInteraction.Ignore))
                     {
                         if (!IsFloorCollider(hit.collider) && hit.point.y > gy + 0.55f)
                             continue;
+                        if (IsFloorCollider(hit.collider))
+                            gy = hit.point.y;
                     }
 
                     Vector3 candidate = new Vector3(x, gy, z);
@@ -475,8 +735,10 @@ namespace GTA.Editor
             var missionGo = new GameObject("MissionManager");
             missionGo.AddComponent<MissionManager>();
 
-            // Objective 1: Inside the CQB Breach House (Command Killhouse)
-            _intelWorldPos = new Vector3(15.6f, 0f, 24.8f);
+            // Objective 1: Inside East Bay / Killhouse
+            _intelWorldPos = _usingWarehouseMap
+                ? FindClearGroundPoint(8.5f, 18.5f, 0f, 1.0f)
+                : new Vector3(15.6f, 0f, 24.8f);
             var intelGo = new GameObject("Objective_IntelTerminal");
             intelGo.transform.position = _intelWorldPos;
             var colIntel = intelGo.AddComponent<BoxCollider>();
@@ -512,8 +774,10 @@ namespace GTA.Editor
             }
             intelGo.AddComponent<ObjectiveInteractable>().Configure(ObjectiveKind.IntelTerminal, 2.8f, 2.0f);
 
-            // Objective 2: North Courtyard Extraction Zone Pad
-            Vector3 exfilPos = new Vector3(0f, 0.02f, 49.5f);
+            // Objective 2: North Courtyard / Warehouse Door Extraction Zone Pad
+            Vector3 exfilPos = _usingWarehouseMap
+                ? FindClearGroundPoint(0f, 29.0f, 0.02f, 1.2f)
+                : new Vector3(0f, 0.02f, 49.5f);
             var exfilGo = new GameObject("Objective_ExtractionZone");
             exfilGo.transform.position = exfilPos;
             CreateDecorativePart("Exfil_PadMarker", PrimitiveType.Cylinder, exfilGo.transform, new Vector3(0f, 0.01f, 0f), new Vector3(3.0f, 0.02f, 3.0f), matExfil, 0, localSpace: true);
@@ -578,8 +842,10 @@ namespace GTA.Editor
             int playerLayer = LayerMask.NameToLayer("Player");
             if (playerLayer < 0) playerLayer = 0;
 
-            _playerSpawnPos = new Vector3(0f, 0.08f, -1.5f);
-            _playerSpawnRot = Quaternion.LookRotation(new Vector3(0.25f, 0f, 1f).normalized, Vector3.up);
+            _playerSpawnPos = _usingWarehouseMap
+                ? FindClearGroundPoint(0f, 2.5f, 0.08f, 1.0f)
+                : new Vector3(0f, 0.08f, -1.5f);
+            _playerSpawnRot = Quaternion.LookRotation(new Vector3(0.15f, 0f, 1f).normalized, Vector3.up);
 
             var playerGo = new GameObject("FPS_Player");
             playerGo.tag = "Player";
@@ -688,15 +954,25 @@ namespace GTA.Editor
 
         private static void BuildHostiles()
         {
-            var positions = new Vector2[]
-            {
-                new Vector2(3.2f, 21.2f),   // Behind Mid Jersey Barrier
-                new Vector2(-1.4f, 29.5f),  // Center Wood Crate stack
-                new Vector2(-11.2f, 19.0f), // Left Shipping Container Flank
-                new Vector2(-12.2f, 38.5f), // NW Container Lane
-                new Vector2(10.8f, 26.5f),  // Inside CQB Breach House
-                new Vector2(5.2f, 44.5f),   // North EVAC Overwatch
-            };
+            var positions = _usingWarehouseMap
+                ? new Vector2[]
+                {
+                    new Vector2(-5.5f, 12.5f),
+                    new Vector2(4.2f, 14.0f),
+                    new Vector2(-9.5f, 19.5f),
+                    new Vector2(7.5f, 21.0f),
+                    new Vector2(-3.5f, 26.0f),
+                    new Vector2(4.5f, 27.5f),
+                }
+                : new Vector2[]
+                {
+                    new Vector2(3.2f, 21.2f),   // Behind Mid Jersey Barrier
+                    new Vector2(-1.4f, 29.5f),  // Center Wood Crate stack
+                    new Vector2(-11.2f, 19.0f), // Left Shipping Container Flank
+                    new Vector2(-12.2f, 38.5f), // NW Container Lane
+                    new Vector2(10.8f, 26.5f),  // Inside CQB Breach House
+                    new Vector2(5.2f, 44.5f),   // North EVAC Overwatch
+                };
 
             for (int i = 0; i < positions.Length; i++)
             {

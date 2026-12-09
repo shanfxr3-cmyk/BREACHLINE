@@ -770,7 +770,7 @@ namespace GTA.Editor
         {
             if (string.IsNullOrEmpty(assetPath)) return false;
             string low = assetPath.Replace('\\', '/').ToLowerInvariant();
-            return low.Contains("/fpshands/") || low.Contains("/fpsanims/") || low.Contains("/fpsrifle/");
+            return low.Contains("/fpshands/") || low.Contains("/fpsanims/") || low.Contains("/fpsrifle/") || low.Contains("/maps/");
         }
 
         private static bool SaveAlignedWeaponExternalPrefab(string sourcePath, string outPrefabPath, string weaponId, WeaponConfig matchedCfg)
