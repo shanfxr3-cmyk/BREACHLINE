@@ -560,7 +560,7 @@ namespace TacticalFPS
 
         private void TriggerMuzzleVFX(WeaponViewInstance view, bool suppressed)
         {
-            _flashTimer = 0.045f;
+            _flashTimer = 0.032f;
             if (view.MuzzleFlashRenderer != null)
             {
                 view.MuzzleFlashRenderer.enabled = !suppressed;

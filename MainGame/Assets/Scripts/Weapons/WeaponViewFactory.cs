@@ -115,7 +115,7 @@ namespace TacticalFPS
             Renderer flashRend = null;
             if (muzzleFlashMat != null)
             {
-                var flashGo = CreatePart("MuzzleFlash", PrimitiveType.Quad, muzzlePt, Vector3.forward * 0.05f, new Vector3(0.22f, 0.22f, 1f), muzzleFlashMat, weaponLayer);
+                var flashGo = CreatePart("MuzzleFlash", PrimitiveType.Quad, muzzlePt, Vector3.forward * 0.05f, new Vector3(0.095f, 0.095f, 1f), muzzleFlashMat, weaponLayer);
                 flashRend = flashGo.GetComponent<Renderer>();
                 flashRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 flashRend.enabled = false;
@@ -126,8 +126,8 @@ namespace TacticalFPS
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = new Color(1f, 0.68f, 0.28f, 1f);
-            light.intensity = 10f;
-            light.range = 7f;
+            light.intensity = 2.0f;
+            light.range = 3.2f;
             light.shadows = LightShadows.None;
             light.enabled = false;
 

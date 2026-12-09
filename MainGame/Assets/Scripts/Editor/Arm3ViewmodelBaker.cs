@@ -744,21 +744,24 @@ namespace GTA.Editor
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
 
-            // Re-measure optic window center before hip framing (65% up EOTech scope housing, clear above Picatinny rail)
+            // Re-measure exact optic reticle window center using BakeMesh(..., true)
             Bounds preScopeB = hasScope
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Scope"))
                 : ComputeSkinnedWorldBounds(rifleSmr);
-            if (hasLens && scopeLensTransform != null)
-                preScopeB.Encapsulate(ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>()));
-            Vector3 preWindowCenter = hasScope
-                ? new Vector3(preScopeB.center.x, Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.65f), preScopeB.center.z)
-                : preScopeB.center + new Vector3(0f, 0.08f, -0.02f);
+            Bounds preLensB = (hasLens && scopeLensTransform != null)
+                ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
+                : default;
+            Vector3 preWindowCenter = hasLens
+                ? preLensB.center
+                : (hasScope
+                    ? new Vector3(preScopeB.center.x, Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.66f), preScopeB.center.z)
+                    : preScopeB.center + new Vector3(0f, 0.08f, -0.02f));
 
             Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preWindowCenter);
             Vector3 hipOffset = new Vector3(
-                0.098f - scopeLocalPre.x,
-                -0.078f - scopeLocalPre.y,
-                0.465f - scopeLocalPre.z);
+                0.092f - scopeLocalPre.x,
+                -0.088f - scopeLocalPre.y,
+                0.485f - scopeLocalPre.z);
             visualRoot.transform.localPosition = hipOffset;
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
@@ -771,11 +774,15 @@ namespace GTA.Editor
             Bounds alignedScopeFullB = hasScope
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Scope"))
                 : new Bounds(alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.72f, -0.02f), Vector3.one * 0.05f);
-            if (hasLens && scopeLensTransform != null)
-                alignedScopeFullB.Encapsulate(ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>()));
-            Vector3 windowCenterW = hasScope
-                ? new Vector3(alignedScopeFullB.center.x, Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.65f), alignedScopeFullB.center.z)
-                : alignedScopeFullB.center;
+            Bounds alignedLensRawB = (hasLens && scopeLensTransform != null)
+                ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
+                : default;
+            if (hasLens) alignedScopeFullB.Encapsulate(alignedLensRawB);
+            Vector3 windowCenterW = hasLens
+                ? alignedLensRawB.center
+                : (hasScope
+                    ? new Vector3(alignedScopeFullB.center.x, Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.66f), alignedScopeFullB.center.z)
+                    : alignedScopeFullB.center);
             Bounds alignedLensB = new Bounds(windowCenterW, alignedScopeFullB.size * 0.5f);
             Bounds alignedPmagB = hasPmag
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Pmag"))
@@ -829,7 +836,7 @@ namespace GTA.Editor
             UnityEngine.Object.DestroyImmediate(flashQuad.GetComponent<Collider>());
             flashQuad.transform.SetParent(muzzleGo.transform, false);
             flashQuad.transform.localPosition = Vector3.forward * 0.04f;
-            flashQuad.transform.localScale = new Vector3(0.20f, 0.20f, 1f);
+            flashQuad.transform.localScale = new Vector3(0.08f, 0.08f, 1f);
             var flashRend = flashQuad.GetComponent<Renderer>();
             if (flashRend != null)
             {
@@ -843,8 +850,8 @@ namespace GTA.Editor
             var mLight = lightGo.AddComponent<Light>();
             mLight.type = LightType.Point;
             mLight.color = new Color(1f, 0.68f, 0.28f, 1f);
-            mLight.intensity = 9f;
-            mLight.range = 7f;
+            mLight.intensity = 1.8f;
+            mLight.range = 3.0f;
             mLight.shadows = LightShadows.None;
             mLight.enabled = false;
 
@@ -861,7 +868,7 @@ namespace GTA.Editor
             ctrl.muzzleLight = mLight;
             ctrl.hipLocalPos = hipOffset;
             ctrl.hipLocalRot = Quaternion.identity;
-            ctrl.adsEyeDistance = 0.33f;
+            ctrl.adsEyeDistance = 0.27f;
             ctrl.reloadClipDuration = reloadDuration;
 
             if (weaponLayer >= 0)
@@ -1124,20 +1131,13 @@ namespace GTA.Editor
             if (smr == null || smr.sharedMesh == null) return Array.Empty<Vector3>();
             bool prev = smr.updateWhenOffscreen;
             smr.updateWhenOffscreen = true;
-            Bounds liveB = smr.bounds;
             var baked = new Mesh();
-            smr.BakeMesh(baked, false);
+            // useScale: true bakes transform.lossyScale accurately without relying on stale smr.bounds
+            smr.BakeMesh(baked, true);
             smr.updateWhenOffscreen = prev;
 
             Vector3[] lv = baked.vertices;
-            Vector3 bakedSz = baked.bounds.size;
-            Vector3 scaledSz = Vector3.Scale(bakedSz, smr.transform.lossyScale);
-            bool applyLossyScale = liveB.size.magnitude > 0.005f &&
-                Mathf.Abs(scaledSz.magnitude - liveB.size.magnitude) < Mathf.Abs(bakedSz.magnitude - liveB.size.magnitude);
-            l2w = Matrix4x4.TRS(
-                smr.transform.position,
-                smr.transform.rotation,
-                applyLossyScale ? smr.transform.lossyScale : Vector3.one);
+            l2w = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
             UnityEngine.Object.DestroyImmediate(baked);
             return lv;
         }

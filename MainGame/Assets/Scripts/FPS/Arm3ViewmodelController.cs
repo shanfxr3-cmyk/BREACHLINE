@@ -28,7 +28,7 @@ namespace TacticalFPS
         [Header("Framing & Animation Tuning")]
         public Vector3 hipLocalPos = new Vector3(0.02f, -0.02f, 0.04f);
         public Quaternion hipLocalRot = Quaternion.identity;
-        public float adsEyeDistance = 0.33f;
+        public float adsEyeDistance = 0.27f;
         public float reloadClipDuration = 1.8f;
 
         private float _smoothedSpeed;
