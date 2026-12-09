@@ -326,7 +326,8 @@ namespace GTA.Editor
                 bool isRoof = combo.Contains("toiture") || combo.Contains("poutre-toit");
                 if (isDecal || isRoof) continue;
 
-                var mc = go.GetComponent<MeshCollider>() ?? go.AddComponent<MeshCollider>();
+                var mc = go.GetComponent<MeshCollider>();
+                if (mc == null) mc = go.AddComponent<MeshCollider>();
                 mc.sharedMesh = mf.sharedMesh;
                 mc.convex = false;
 
@@ -334,7 +335,9 @@ namespace GTA.Editor
                 bool isMetal = combo.Contains("doorsrollup");
                 SurfaceMaterial surf = isWood ? SurfaceMaterial.Wood : (isMetal ? SurfaceMaterial.Metal : SurfaceMaterial.Concrete);
                 int penCost = isWood ? 1 : 3;
-                (go.GetComponent<SurfaceTag>() ?? go.AddComponent<SurfaceTag>()).Configure(surf, penCost);
+                var stag = go.GetComponent<SurfaceTag>();
+                if (stag == null) stag = go.AddComponent<SurfaceTag>();
+                stag.Configure(surf, penCost);
 
                 // Register waist-to-shoulder props/columns inside floor area as AI CoverNodes
                 if (mr != null && go != mainFloorRend?.gameObject)
