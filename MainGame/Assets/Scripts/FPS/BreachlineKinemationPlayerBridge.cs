@@ -266,6 +266,10 @@ namespace TacticalFPS
             _scopeRt = new RenderTexture(512, 512, 16, RenderTextureFormat.Default);
             _scopeRt.name = "BREACHLINE_ScopeRT";
             _scopeRt.Create();
+            RenderTexture prevRt = RenderTexture.active;
+            RenderTexture.active = _scopeRt;
+            GL.Clear(true, true, new Color(0.06f, 0.08f, 0.10f, 1f));
+            RenderTexture.active = prevRt;
 
             var camGo = new GameObject("PIP_ScopeCamera");
             camGo.transform.SetParent(fpsCamera.transform, false);
@@ -279,10 +283,7 @@ namespace TacticalFPS
             _scopeCam.targetTexture = _scopeRt;
             _scopeCam.enabled = false;
 
-            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
-            if (unlit == null && tracerMaterial != null) unlit = tracerMaterial.shader;
-            if (unlit == null) unlit = Shader.Find("Sprites/Default");
-            if (unlit == null) unlit = Shader.Find("UI/Default");
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Lit");
             if (unlit == null) return;
 
             _scopeLensMat = new Material(unlit);
@@ -290,6 +291,7 @@ namespace TacticalFPS
             if (_scopeLensMat.HasProperty("_MainTex")) _scopeLensMat.SetTexture("_MainTex", _scopeRt);
             if (_scopeLensMat.HasProperty("_BaseColor")) _scopeLensMat.SetColor("_BaseColor", Color.white);
             if (_scopeLensMat.HasProperty("_Color")) _scopeLensMat.SetColor("_Color", Color.white);
+            if (_scopeLensMat.HasProperty("_Smoothness")) _scopeLensMat.SetFloat("_Smoothness", 0.9f);
         }
 
         private void UpdatePipScope()
@@ -309,13 +311,11 @@ namespace TacticalFPS
                     {
                         var mats = r.sharedMaterials;
                         bool changed = false;
-                        string rName = r.name.ToLowerInvariant();
                         for (int i = 0; i < mats.Length; i++)
                         {
                             Material m = mats[i];
                             string mName = m != null ? m.name.ToLowerInvariant() : string.Empty;
-                            bool nameMatch = mName.Contains("lens") || mName.Contains("glass") || mName.Contains("scope") || mName.Contains("optic") || mName.Contains("sight") || mName.Contains("reticle")
-                                             || rName.Contains("lens") || rName.Contains("glass") || rName.Contains("scope") || rName.Contains("optic");
+                            bool nameMatch = mName.Contains("lens") || mName.Contains("glass");
                             if (_scopeLensMat != null && (nameMatch || (isMgx5 && mats.Length >= 2 && i == 1)))
                             {
                                 mats[i] = _scopeLensMat;
