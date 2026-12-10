@@ -21,7 +21,6 @@ namespace TacticalFPS
         private float _nextFireTime;
         private float _repathTimer;
         private LayerMask _losMask = ~0;
-        private WeaponViewFactory.AIWeaponMount _weaponMount;
         private readonly RaycastHit[] _losHits = new RaycastHit[8];
         private static TacticalAudioManager _sharedAudio;
         private static Transform _sharedLeader;
@@ -64,7 +63,6 @@ namespace TacticalFPS
                 _animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
                 _animator.SetBool(HashOnGround, true);
             }
-            AttachAIWeaponProp();
             EnsureOnNavMesh();
             SanitizeRenderers();
         }
@@ -78,19 +76,6 @@ namespace TacticalFPS
                 if (FPSController.IsJunkCharacterRenderer(r))
                     r.enabled = false;
             }
-        }
-
-        private void AttachAIWeaponProp()
-        {
-            _weaponMount = WeaponViewFactory.CreateAndAttachAIWeapon(_animator, transform, isFriendly: true);
-        }
-
-        private void LateUpdate()
-        {
-            if (_weaponMount == null) return;
-            if (followLeader != null && (transform.position - followLeader.position).sqrMagnitude > 30f * 30f)
-                return;
-            WeaponViewFactory.UpdateAIWeaponTwoHandIK(_weaponMount);
         }
 
         private void EnsureOnNavMesh()

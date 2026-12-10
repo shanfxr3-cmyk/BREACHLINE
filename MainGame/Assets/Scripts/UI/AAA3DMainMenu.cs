@@ -46,7 +46,6 @@ namespace TacticalFPS
 
         private MenuPage _page = MenuPage.Home;
         private Font _font;
-        private WeaponViewFactory.AIWeaponMount _heroWeaponMount;
         private TacticalAudioManager _audio;
         private TacticalOptionsUI _optionsUI;
 
@@ -64,7 +63,6 @@ namespace TacticalFPS
 
         // Armory runtime
         private int _inspectIndex = 2;
-        private WeaponViewInstance _activePreviewWeapon;
         private float _armoryYaw = 28f;
         private bool _previewSuppressed;
         private Text _armoryNameText;
@@ -170,14 +168,7 @@ namespace TacticalFPS
                     if (FPSController.IsJunkCharacterRenderer(r))
                         r.enabled = false;
                 }
-                _heroWeaponMount = WeaponViewFactory.CreateAndAttachAIWeapon(heroAnimator, heroOperatorRoot, isFriendly: true);
             }
-        }
-
-        private void LateUpdate()
-        {
-            if (_heroWeaponMount != null)
-                WeaponViewFactory.UpdateAIWeaponTwoHandIK(_heroWeaponMount);
         }
 
         private void Update()
@@ -541,8 +532,6 @@ namespace TacticalFPS
             {
                 PlayClick(1.12f);
                 _previewSuppressed = !_previewSuppressed;
-                if (_activePreviewWeapon?.SuppressorObject != null)
-                    _activePreviewWeapon.SuppressorObject.SetActive(_previewSuppressed);
             });
 
             var eqBtn = MakeGlass(card.transform, "Btn_EquipPrimary", new Vector2(0.50f, 0.04f), new Vector2(0.96f, 0.16f), Vector2.zero, Vector2.zero, Vector2.zero,
@@ -603,15 +592,7 @@ namespace TacticalFPS
 
             WeaponConfig cfg = arsenal[Mathf.Clamp(index, 0, arsenal.Length - 1)];
             if (cfg == null) return;
-            _activePreviewWeapon = WeaponViewFactory.BuildView(cfg, weaponPivot, null, null, defaultWeaponMaterial);
             _previewSuppressed = cfg.supportsSuppressor && cfg.startSuppressed;
-            if (_activePreviewWeapon?.Root != null)
-            {
-                _activePreviewWeapon.Root.transform.localPosition = Vector3.zero;
-                _activePreviewWeapon.Root.transform.localScale = Vector3.one * 2.15f;
-                if (_activePreviewWeapon.SuppressorObject != null)
-                    _activePreviewWeapon.SuppressorObject.SetActive(_previewSuppressed);
-            }
         }
 
         private void RefreshArmoryStats()
