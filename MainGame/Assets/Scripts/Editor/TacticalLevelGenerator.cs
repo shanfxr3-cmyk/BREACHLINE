@@ -61,38 +61,41 @@ namespace GTA.Editor
 
         private static void ConfigureEnvironmentLighting()
         {
+            bool hasWarehouse = File.Exists(WarehouseGlbPath);
             var sky = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/GTA_PhotorealSky.mat")
                 ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/GTA_GoldenHourSky.mat");
             if (sky != null)
             {
-                if (sky.HasProperty("_ZenithColor")) sky.SetColor("_ZenithColor", new Color(0.70f, 0.80f, 0.92f, 1f));
-                if (sky.HasProperty("_HorizonColor")) sky.SetColor("_HorizonColor", new Color(0.91f, 0.93f, 0.96f, 1f));
+                if (sky.HasProperty("_ZenithColor"))
+                    sky.SetColor("_ZenithColor", hasWarehouse ? new Color(0.26f, 0.31f, 0.39f, 1f) : new Color(0.70f, 0.80f, 0.92f, 1f));
+                if (sky.HasProperty("_HorizonColor"))
+                    sky.SetColor("_HorizonColor", hasWarehouse ? new Color(0.42f, 0.47f, 0.54f, 1f) : new Color(0.91f, 0.93f, 0.96f, 1f));
                 EditorUtility.SetDirty(sky);
                 RenderSettings.skybox = sky;
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.76f, 0.81f, 0.88f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.68f, 0.70f, 0.74f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.56f, 0.58f, 0.62f, 1f);
-            RenderSettings.ambientIntensity = 0.96f;
+            RenderSettings.ambientSkyColor = hasWarehouse ? new Color(0.44f, 0.49f, 0.57f, 1f) : new Color(0.76f, 0.81f, 0.88f, 1f);
+            RenderSettings.ambientEquatorColor = hasWarehouse ? new Color(0.34f, 0.37f, 0.42f, 1f) : new Color(0.68f, 0.70f, 0.74f, 1f);
+            RenderSettings.ambientGroundColor = hasWarehouse ? new Color(0.24f, 0.25f, 0.28f, 1f) : new Color(0.56f, 0.58f, 0.62f, 1f);
+            RenderSettings.ambientIntensity = hasWarehouse ? 0.62f : 0.96f;
 
-            // Blend outer horizon smoothly while keeping interior warehouse crisp
+            // Blend outer horizon smoothly while keeping interior warehouse moody and high-contrast
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.86f, 0.89f, 0.93f, 1f);
-            RenderSettings.fogStartDistance = 65f;
-            RenderSettings.fogEndDistance = 190f;
+            RenderSettings.fogColor = hasWarehouse ? new Color(0.32f, 0.35f, 0.40f, 1f) : new Color(0.86f, 0.89f, 0.93f, 1f);
+            RenderSettings.fogStartDistance = hasWarehouse ? 42f : 65f;
+            RenderSettings.fogEndDistance = hasWarehouse ? 135f : 190f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1.0f, 0.97f, 0.92f, 1f);
-            sun.intensity = 1.25f;
+            sun.color = hasWarehouse ? new Color(0.94f, 0.95f, 0.98f, 1f) : new Color(1.0f, 0.97f, 0.92f, 1f);
+            sun.intensity = hasWarehouse ? 0.85f : 1.25f;
             sun.shadows = LightShadows.Hard;
-            sun.shadowStrength = 0.56f;
-            sun.shadowBias = 0.025f;
-            sun.shadowNormalBias = 0.28f;
+            sun.shadowStrength = hasWarehouse ? 0.42f : 0.56f;
+            sun.shadowBias = hasWarehouse ? 0.065f : 0.025f;
+            sun.shadowNormalBias = hasWarehouse ? 0.42f : 0.28f;
             sunGo.transform.rotation = Quaternion.Euler(46f, -30f, 0f);
             RenderSettings.sun = sun;
         }
@@ -138,7 +141,28 @@ namespace GTA.Editor
             var floorRend = floorGo.GetComponent<Renderer>();
             if (floorRend != null)
             {
-                floorRend.sharedMaterial = GetOrCreateWhiteTestFloorMaterial();
+                Material floorMat = GetOrCreateWhiteTestFloorMaterial();
+                if (_usingWarehouseMap && floorMat != null)
+                {
+                    const string asphaltPath = "Assets/Resources/Materials/Warehouse_OuterAsphalt.mat";
+                    Material darkFloorMat = AssetDatabase.LoadAssetAtPath<Material>(asphaltPath);
+                    if (darkFloorMat == null)
+                    {
+                        darkFloorMat = new Material(floorMat);
+                        AssetDatabase.CreateAsset(darkFloorMat, asphaltPath);
+                    }
+                    else
+                    {
+                        darkFloorMat.CopyPropertiesFromMaterial(floorMat);
+                    }
+                    darkFloorMat.SetColor("_BaseColor", new Color(0.16f, 0.17f, 0.19f, 1f));
+                    EditorUtility.SetDirty(darkFloorMat);
+                    floorRend.sharedMaterial = darkFloorMat;
+                }
+                else
+                {
+                    floorRend.sharedMaterial = floorMat;
+                }
                 floorRend.shadowCastingMode = ShadowCastingMode.Off;
                 floorRend.receiveShadows = true;
             }
@@ -301,6 +325,35 @@ namespace GTA.Editor
                     : tb.min.y;
                 wh.transform.position += new Vector3(-tb.center.x, -floorY, 16f - tb.center.z);
                 Physics.SyncTransforms();
+
+                // Measure post-shift bounds and seal the open West (-X) and South (-Z) sides of the GLB diorama
+                Bounds? postOpt = null;
+                foreach (var r in wh.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null) continue;
+                    if (!postOpt.HasValue) postOpt = r.bounds;
+                    else { var b = postOpt.Value; b.Encapsulate(r.bounds); postOpt = b; }
+                }
+                if (postOpt.HasValue)
+                {
+                    Bounds pb = postOpt.Value;
+                    Material matEnclosure = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Maps/WarehouseMaterials/Mat_WH_mur-arriere.mat")
+                                         ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Maps/WarehouseMaterials/Mat_WH_mur-droite.mat")
+                                         ?? LoadMat("Tac_WallExterior");
+                    Material matTrim = LoadMat("Tac_SteelDark") ?? matBarrier;
+                    float wallH = Mathf.Clamp(pb.size.y, 6.2f, 8.2f);
+                    float wallCy = wallH * 0.5f - 0.15f;
+                    CreateArenaWall(arenaRoot, "WH_Enclosure_West",
+                        new Vector3(pb.min.x + 0.45f, wallCy, pb.center.z),
+                        new Vector3(0.55f, wallH, pb.size.z + 0.6f), 0f, matEnclosure, matTrim, envLayer);
+                    CreateArenaWall(arenaRoot, "WH_Enclosure_South",
+                        new Vector3(pb.center.x, wallCy, pb.min.z + 0.45f),
+                        new Vector3(pb.size.x + 0.6f, wallH, 0.55f), 0f, matEnclosure, matTrim, envLayer);
+                    // Dark industrial roll-up gate accent along South bay
+                    CreateArenaBlock(arenaRoot, coverRoot, "WH_SouthBayDoor",
+                        new Vector3(pb.center.x, 2.2f, pb.min.z + 0.8f),
+                        new Vector3(5.2f, 4.4f, 0.25f), 0f, matTrim, envLayer, SurfaceMaterial.Metal, 3, false, false);
+                }
             }
 
             // 3) Attach colliders, penetrable SurfaceTags, and automatic tactical CoverNodes
@@ -314,16 +367,23 @@ namespace GTA.Editor
                 string matLower = (mr != null && mr.sharedMaterial != null) ? mr.sharedMaterial.name.ToLowerInvariant() : string.Empty;
                 string combo = nl + " " + matLower;
 
+                if (combo.Contains("pandagun"))
+                {
+                    go.SetActive(false);
+                    continue;
+                }
+
+                bool isDecal = combo.Contains("graffiti");
+                bool isRoof = combo.Contains("toiture") || combo.Contains("poutre-toit");
+
                 if (mr != null)
                 {
                     mr.receiveShadows = true;
-                    mr.shadowCastingMode = (combo.Contains("graffiti") || combo.Contains("pandagun") || combo.Contains("plane_0") || go == mainFloorRend?.gameObject)
+                    mr.shadowCastingMode = (isDecal || isRoof || combo.Contains("plane_0") || go == mainFloorRend?.gameObject)
                         ? ShadowCastingMode.Off : ShadowCastingMode.On;
                 }
 
                 // Skip colliders on decals & overhead roof beams/corrugated ceiling so NavMesh + spawn SphereCast stay clean inside
-                bool isDecal = combo.Contains("graffiti") || combo.Contains("pandagun");
-                bool isRoof = combo.Contains("toiture") || combo.Contains("poutre-toit");
                 if (isDecal || isRoof) continue;
 
                 var mc = go.GetComponent<MeshCollider>();
@@ -376,9 +436,9 @@ namespace GTA.Editor
                 lGo.transform.position = lightAnchors[i];
                 var l = lGo.AddComponent<Light>();
                 l.type = LightType.Point;
-                l.color = i % 2 == 0 ? new Color(0.95f, 0.92f, 0.84f, 1f) : new Color(0.84f, 0.91f, 1.0f, 1f);
-                l.intensity = 3.8f;
-                l.range = 22f;
+                l.color = i % 2 == 0 ? new Color(0.95f, 0.90f, 0.80f, 1f) : new Color(0.80f, 0.88f, 1.0f, 1f);
+                l.intensity = 2.4f;
+                l.range = 20f;
                 l.shadows = LightShadows.None;
             }
         }
@@ -428,7 +488,10 @@ namespace GTA.Editor
                             : (src.HasProperty("_Color") ? src.GetColor("_Color") : Color.white));
 
                         dst.SetTexture("_BaseMap", baseTex);
-                        dst.SetColor("_BaseColor", baseTex != null && col.maxColorComponent < 0.05f ? Color.white : col);
+                        Color baseTone = baseTex != null && col.maxColorComponent < 0.05f ? Color.white : col;
+                        if (baseTex == null && baseTone.maxColorComponent > 0.60f)
+                            baseTone *= 0.55f;
+                        dst.SetColor("_BaseColor", baseTone);
 
                         if (nrmTex != null)
                         {
@@ -649,8 +712,8 @@ namespace GTA.Editor
             rp.hdr = false;
             rp.resolution = 64;
             rp.size = new Vector3(400f, 80f, 400f);
-            rp.intensity = 0.72f;
-            rp.backgroundColor = new Color(0.84f, 0.88f, 0.92f, 1f);
+            rp.intensity = _usingWarehouseMap ? 0.45f : 0.72f;
+            rp.backgroundColor = _usingWarehouseMap ? new Color(0.32f, 0.36f, 0.42f, 1f) : new Color(0.84f, 0.88f, 0.92f, 1f);
             rp.cullingMask = ~LayerMask.GetMask("Player", "Weapon", "UI", "Water");
         }
 
@@ -846,7 +909,7 @@ namespace GTA.Editor
             if (playerLayer < 0) playerLayer = 0;
 
             _playerSpawnPos = _usingWarehouseMap
-                ? FindClearGroundPoint(0f, 2.5f, 0.08f, 1.0f)
+                ? FindClearGroundPoint(0f, 5.2f, 0.08f, 1.0f)
                 : new Vector3(0f, 0.08f, -1.5f);
             _playerSpawnRot = Quaternion.LookRotation(new Vector3(0.15f, 0f, 1f).normalized, Vector3.up);
 

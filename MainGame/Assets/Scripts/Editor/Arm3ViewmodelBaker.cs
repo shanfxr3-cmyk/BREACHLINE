@@ -687,6 +687,7 @@ namespace GTA.Editor
             {
                 armsSmr.sharedMaterial = mats.Arms;
                 armsSmr.shadowCastingMode = ShadowCastingMode.Off;
+                TrimArmShoulderFlare(armsSmr);
             }
 
             GameObject suppressorGo = null;
@@ -744,24 +745,26 @@ namespace GTA.Editor
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
 
-            // Re-measure exact optic reticle window center using BakeMesh(..., true)
+            // Measure full EOTech housing and anchor optical reticle window at 74% height (dead-on glowing circle-dot)
             Bounds preScopeB = hasScope
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Scope"))
                 : ComputeSkinnedWorldBounds(rifleSmr);
             Bounds preLensB = (hasLens && scopeLensTransform != null)
                 ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
                 : default;
-            Vector3 preWindowCenter = hasLens
-                ? preLensB.center
-                : (hasScope
-                    ? new Vector3(preScopeB.center.x, Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.66f), preScopeB.center.z)
-                    : preScopeB.center + new Vector3(0f, 0.08f, -0.02f));
+            if (hasLens) preScopeB.Encapsulate(preLensB);
+            Vector3 preWindowCenter = hasScope
+                ? new Vector3(
+                    hasLens ? preLensB.center.x : preScopeB.center.x,
+                    Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.74f),
+                    hasLens ? preLensB.center.z : preScopeB.center.z)
+                : preScopeB.center + new Vector3(0f, 0.08f, -0.02f);
 
             Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preWindowCenter);
             Vector3 hipOffset = new Vector3(
-                0.088f - scopeLocalPre.x,
-                -0.105f - scopeLocalPre.y,
-                0.520f - scopeLocalPre.z);
+                0.095f - scopeLocalPre.x,
+                -0.112f - scopeLocalPre.y,
+                0.525f - scopeLocalPre.z);
             visualRoot.transform.localPosition = hipOffset;
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
@@ -778,13 +781,14 @@ namespace GTA.Editor
                 ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
                 : default;
             if (hasLens) alignedScopeFullB.Encapsulate(alignedLensRawB);
-            Vector3 windowCenterW = hasLens
-                ? alignedLensRawB.center
-                : (hasScope
-                    ? new Vector3(alignedScopeFullB.center.x, Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.66f), alignedScopeFullB.center.z)
-                    : alignedScopeFullB.center);
+            Vector3 windowCenterW = hasScope
+                ? new Vector3(
+                    hasLens ? alignedLensRawB.center.x : alignedScopeFullB.center.x,
+                    Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.74f),
+                    hasLens ? alignedLensRawB.center.z : alignedScopeFullB.center.z)
+                : alignedScopeFullB.center;
             if (windowCenterW.y < alignedRifleB.center.y + 0.02f)
-                windowCenterW = alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.68f, -0.01f);
+                windowCenterW = alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.72f, -0.01f);
             Vector3 calibratedSightFromVisual = visualRoot.transform.InverseTransformPoint(windowCenterW);
             Debug.Log($"[Arm3ViewmodelBaker] rifleSize={alignedRifleB.size}, scopePre={scopeLocalPre}, sightInVisual={calibratedSightFromVisual}, hipOffset={hipOffset}");
             Bounds alignedLensB = new Bounds(windowCenterW, alignedScopeFullB.size * 0.5f);
@@ -873,7 +877,7 @@ namespace GTA.Editor
             ctrl.hipLocalPos = hipOffset;
             ctrl.hipLocalRot = Quaternion.identity;
             ctrl.bakedSightOffsetFromVisual = calibratedSightFromVisual;
-            ctrl.adsEyeDistance = 0.30f;
+            ctrl.adsEyeDistance = 0.36f;
             ctrl.reloadClipDuration = reloadDuration;
 
             if (weaponLayer >= 0)
@@ -1096,6 +1100,66 @@ namespace GTA.Editor
                 lSmr.localBounds = lMesh.bounds;
                 lSmr.shadowCastingMode = ShadowCastingMode.Off;
                 scopeLensTransform = lensGo.transform;
+            }
+        }
+
+        private static void TrimArmShoulderFlare(SkinnedMeshRenderer armsSmr)
+        {
+            if (armsSmr == null || armsSmr.sharedMesh == null) return;
+            Mesh src = armsSmr.sharedMesh;
+            Transform[] bones = armsSmr.bones;
+            BoneWeight[] bw = src.boneWeights;
+            if (bones == null || bones.Length == 0 || bw == null || bw.Length != src.vertexCount) return;
+
+            var shoulderFlags = new bool[bones.Length];
+            bool anyShoulderBone = false;
+            for (int b = 0; b < bones.Length; b++)
+            {
+                if (bones[b] == null) continue;
+                string bn = bones[b].name.ToLowerInvariant();
+                if (bn == "arm_l" || bn == "arm_r")
+                {
+                    shoulderFlags[b] = true;
+                    anyShoulderBone = true;
+                }
+            }
+            if (!anyShoulderBone) return;
+
+            var hideVert = new bool[src.vertexCount];
+            for (int v = 0; v < bw.Length; v++)
+            {
+                BoneWeight w = bw[v];
+                float sw = 0f;
+                if (w.boneIndex0 < shoulderFlags.Length && shoulderFlags[w.boneIndex0]) sw += w.weight0;
+                if (w.boneIndex1 < shoulderFlags.Length && shoulderFlags[w.boneIndex1]) sw += w.weight1;
+                if (w.boneIndex2 < shoulderFlags.Length && shoulderFlags[w.boneIndex2]) sw += w.weight2;
+                if (w.boneIndex3 < shoulderFlags.Length && shoulderFlags[w.boneIndex3]) sw += w.weight3;
+                hideVert[v] = sw > 0.62f;
+            }
+
+            var newSubTris = new List<int[]>();
+            int keptTotal = 0, origTotal = 0;
+            for (int s = 0; s < src.subMeshCount; s++)
+            {
+                int[] tris = src.GetTriangles(s);
+                origTotal += tris.Length / 3;
+                var kept = new List<int>(tris.Length);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                    if (hideVert[i0] && hideVert[i1] && hideVert[i2]) continue;
+                    kept.Add(i0); kept.Add(i1); kept.Add(i2);
+                }
+                keptTotal += kept.Count / 3;
+                newSubTris.Add(kept.ToArray());
+            }
+
+            if (keptTotal > origTotal / 2 && keptTotal < origTotal)
+            {
+                Mesh clean = CloneSkinnedMeshWithTris(src, "Arm3_CleanArmsMesh", newSubTris);
+                SaveMeshAsset(clean, $"{MeshFolder}/Arm3_CleanArmsMesh.asset");
+                armsSmr.sharedMesh = clean;
+                armsSmr.localBounds = clean.bounds;
             }
         }
 
