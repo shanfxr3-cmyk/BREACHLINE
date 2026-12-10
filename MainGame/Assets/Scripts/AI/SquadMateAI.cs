@@ -53,8 +53,18 @@ namespace TacticalFPS
             {
                 if (_sharedLeader == null)
                 {
-                    var fps = FindFirstObjectByType<FPSController>();
-                    if (fps != null) _sharedLeader = fps.transform;
+                    var kin = FindFirstObjectByType<BreachlineKinemationPlayerBridge>();
+                    if (kin != null) _sharedLeader = kin.transform;
+                    else
+                    {
+                        var tagged = GameObject.FindWithTag("Player");
+                        if (tagged != null) _sharedLeader = tagged.transform;
+                        else
+                        {
+                            var fps = FindFirstObjectByType<FPSController>();
+                            if (fps != null) _sharedLeader = fps.transform;
+                        }
+                    }
                 }
                 followLeader = _sharedLeader;
             }

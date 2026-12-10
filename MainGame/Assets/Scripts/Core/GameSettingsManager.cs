@@ -34,7 +34,7 @@ namespace TacticalFPS
         public event Action OnSettingsChanged;
 
         // PlayerPrefs Keys
-        private const string K_Initialized = "BL_SettingsInit_v1";
+        private const string K_Initialized = "BL_SettingsInit_v2";
         private const string K_Preset = "GTA_GraphicsTier";
         private const string K_ResScale = "BL_ResScale";
         private const string K_TargetFps = "BL_TargetFps";
@@ -75,16 +75,16 @@ namespace TacticalFPS
         private const string K_Difficulty = "BL_DifficultyMode";
 
         // Display
-        public float ResolutionScale { get; private set; } = 0.56f;
-        public int TargetFps { get; private set; } = 30;
+        public float ResolutionScale { get; private set; } = 1.00f;
+        public int TargetFps { get; private set; } = 60;
         public float BrightnessBias { get; private set; } = 0f;
         public float HudScale { get; private set; } = 1.0f;
         public TelemetryDisplayMode TelemetryMode { get; private set; } = TelemetryDisplayMode.GameplayOnly;
 
         // Graphics
-        public GraphicsTier QualityPreset { get; private set; } = GraphicsTier.Low;
-        public int ShadowMode { get; private set; } = 1; // 0=Off, 1=Hard, 2=Soft
-        public int AntiAliasing { get; private set; } = 0; // 0=Off, 1=FXAA, 2=SMAA
+        public GraphicsTier QualityPreset { get; private set; } = GraphicsTier.Medium;
+        public int ShadowMode { get; private set; } = 2; // 0=Off, 1=Hard, 2=Soft
+        public int AntiAliasing { get; private set; } = 1; // 0=Off, 1=FXAA, 2=SMAA
         public float FieldOfView { get; private set; } = 68f;
         public float BodycamIntensity { get; private set; } = 0.75f;
         public int FxDensity { get; private set; } = 1; // 0=Reduced, 1=Standard, 2=High
@@ -274,7 +274,7 @@ namespace TacticalFPS
             TelemetryMode = TelemetryDisplayMode.GameplayOnly;
 
             ShadowMode = rec == GraphicsTier.Low ? 1 : 2;
-            AntiAliasing = rec == GraphicsTier.High ? 2 : (rec == GraphicsTier.Medium ? 1 : 0);
+            AntiAliasing = rec == GraphicsTier.High ? 2 : 1;
             FieldOfView = 68f;
             BodycamIntensity = 0.75f;
             FxDensity = rec == GraphicsTier.Low ? 1 : 2;
@@ -308,12 +308,7 @@ namespace TacticalFPS
 
         public static float GetPresetRenderScale(GraphicsTier tier)
         {
-            switch (tier)
-            {
-                case GraphicsTier.Low: return 0.56f;
-                case GraphicsTier.Medium: return 0.85f;
-                default: return 1.00f;
-            }
+            return 1.00f;
         }
 
         public void ApplyGraphicsPreset(GraphicsTier tier, bool save = true)
@@ -322,7 +317,7 @@ namespace TacticalFPS
             ResolutionScale = GetPresetRenderScale(tier);
             TargetFps = tier == GraphicsTier.Low ? 30 : 60;
             ShadowMode = tier == GraphicsTier.Low ? 1 : 2;
-            AntiAliasing = tier == GraphicsTier.High ? 2 : (tier == GraphicsTier.Medium ? 1 : 0);
+            AntiAliasing = tier == GraphicsTier.High ? 2 : 1;
             FxDensity = tier == GraphicsTier.Low ? 1 : 2;
             ApplyAll(save);
         }

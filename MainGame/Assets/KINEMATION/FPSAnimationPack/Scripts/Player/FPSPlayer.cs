@@ -455,15 +455,24 @@ namespace KINEMATION.FPSAnimationPack.Scripts.Player
 #if !ENABLE_INPUT_SYSTEM
             ProcessLegacyInputs();
 #endif
+            var activeWep = GetActiveWeapon();
+            bool isReloading = activeWep != null && activeWep.IsReloading;
+            if (isReloading)
+            {
+                _bSprinting = false;
+                _bTacSprinting = false;
+            }
+
             _adsWeight = Mathf.Clamp01(_adsWeight + playerSettings.aimSpeed * Time.deltaTime * (_isAiming ? 1f : -1f));
 
             _smoothGait = Mathf.Lerp(_smoothGait, GetDesiredGait(), 
                 KMath.ExpDecayAlpha(playerSettings.gaitSmoothing, Time.deltaTime));
             
-            _animator.SetFloat(GAIT, _smoothGait);
-            _animator.SetLayerWeight(_tacSprintLayerIndex, Mathf.Clamp01(_smoothGait - 2f));
+            float sprintLayerMask = isReloading ? 0f : 1f;
+            _animator.SetFloat(GAIT, isReloading ? Mathf.Min(_smoothGait, 1f) : _smoothGait);
+            _animator.SetLayerWeight(_tacSprintLayerIndex, Mathf.Clamp01(_smoothGait - 2f) * sprintLayerMask);
 
-            bool triggerAllowed = GetActiveWeapon().weaponSettings.useSprintTriggerDiscipline;
+            bool triggerAllowed = activeWep != null && activeWep.weaponSettings.useSprintTriggerDiscipline && !isReloading;
 
             _animator.SetLayerWeight(_triggerDisciplineLayerIndex,
                 triggerAllowed ? _animator.GetFloat(TAC_SPRINT_WEIGHT) : 0f);
@@ -485,7 +494,12 @@ namespace KINEMATION.FPSAnimationPack.Scripts.Player
                 Transform root = _controller.transform;
                 root.rotation *= Quaternion.Euler(0f, _lookInput.x, 0f);
                 Vector3 movement = root.forward * _moveInput.y + root.right * _moveInput.x;
-                movement *= _smoothGait * 1.5f;
+                float moveSpeed = _smoothGait <= 1f
+                    ? _smoothGait * 4.0f
+                    : (_smoothGait <= 2f
+                        ? Mathf.Lerp(4.0f, 6.2f, _smoothGait - 1f)
+                        : Mathf.Lerp(6.2f, 7.0f, _smoothGait - 2f));
+                movement *= moveSpeed;
                 _controller.Move(movement * Time.deltaTime);
             }
         }

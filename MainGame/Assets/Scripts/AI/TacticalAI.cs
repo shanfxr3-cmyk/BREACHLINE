@@ -100,8 +100,18 @@ namespace TacticalFPS
             _audio = _sharedAudio;
             if (_sharedPlayerTarget == null)
             {
-                var player = FindFirstObjectByType<FPSController>();
-                if (player != null) _sharedPlayerTarget = player.transform;
+                var kin = FindFirstObjectByType<BreachlineKinemationPlayerBridge>();
+                if (kin != null) _sharedPlayerTarget = kin.transform;
+                else
+                {
+                    var tagged = GameObject.FindWithTag("Player");
+                    if (tagged != null) _sharedPlayerTarget = tagged.transform;
+                    else
+                    {
+                        var player = FindFirstObjectByType<FPSController>();
+                        if (player != null) _sharedPlayerTarget = player.transform;
+                    }
+                }
             }
             _target = _sharedPlayerTarget;
             if (_animator != null)

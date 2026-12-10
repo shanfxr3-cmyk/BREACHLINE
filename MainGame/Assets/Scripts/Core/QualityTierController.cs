@@ -85,17 +85,16 @@ namespace GTA.Mobile
             string gpu = (SystemInfo.graphicsDeviceName ?? string.Empty).ToLowerInvariant();
             int ramMb = SystemInfo.systemMemorySize;
 
-            // Adreno 610-618 (e.g. Galaxy A71 4G SD730) or low RAM -> LOW
-            if (gpu.Contains("adreno (tm) 61") && !gpu.Contains("619") ||
-                gpu.Contains("adreno (tm) 5") ||
+            // Very old Adreno 5xx or <=3.5 GB RAM -> LOW; Galaxy A71 (Adreno 618 / 6-8 GB) -> MEDIUM
+            if (gpu.Contains("adreno (tm) 5") ||
                 gpu.Contains("mali-g5") ||
-                ramMb <= 5600)
+                ramMb <= 3600)
             {
                 return GraphicsTier.Low;
             }
 
-            // Mid-range Adreno 619/620/64x or Mali-G6x/G76/G77 (e.g. Poco M6 Pro 5G) -> MEDIUM
-            if (gpu.Contains("619") || gpu.Contains("620") || gpu.Contains("640") || gpu.Contains("642") ||
+            // Mid-range Adreno 61x/620/64x or Mali-G6x/G76/G77 -> MEDIUM
+            if (gpu.Contains("adreno (tm) 61") || gpu.Contains("620") || gpu.Contains("640") || gpu.Contains("642") ||
                 gpu.Contains("mali-g6") || gpu.Contains("mali-g76") || gpu.Contains("mali-g77") ||
                 ramMb <= 8200)
             {
@@ -158,15 +157,14 @@ namespace GTA.Mobile
                 TargetFrameRate = tier == GraphicsTier.Low ? 30 : 60;
             Application.targetFrameRate = TargetFrameRate;
 
-            // Preserve full-resolution crisp textures across ALL tiers (ASTC 6x6 already keeps VRAM low)
+            // Preserve full-resolution crisp textures and 4-bone skinning across ALL tiers
             QualitySettings.globalTextureMipmapLimit = 0;
             QualitySettings.maximumLODLevel = 0;
-            QualitySettings.skinWeights = SkinWeights.TwoBones;
+            QualitySettings.skinWeights = SkinWeights.FourBones;
             QualitySettings.softParticles = true;
-            QualitySettings.anisotropicFiltering = tier == GraphicsTier.Low ? AnisotropicFiltering.Disable : AnisotropicFiltering.Enable;
-            int maxAniso = tier == GraphicsTier.Low ? 0 : (tier == GraphicsTier.Medium ? 4 : 8);
-            int minAniso = tier == GraphicsTier.Low ? 0 : -1;
-            Texture.SetGlobalAnisotropicFilteringLimits(minAniso, maxAniso);
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+            int maxAniso = tier == GraphicsTier.Low ? 2 : (tier == GraphicsTier.Medium ? 4 : 8);
+            Texture.SetGlobalAnisotropicFilteringLimits(1, maxAniso);
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp != null && _overrideRenderScale > 0.1f)

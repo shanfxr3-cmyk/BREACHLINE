@@ -65,6 +65,12 @@ namespace TacticalFPS
         private bool _lastHudReloading;
         private FireMode _lastHudFireMode;
 
+        private Camera _scopeCam;
+        private RenderTexture _scopeRt;
+        private Material _scopeLensMat;
+        private FPSWeapon _lastScopeWeapon;
+        private bool _hasActiveScope;
+
         private void Awake()
         {
             if (fpsPlayer == null) fpsPlayer = GetComponentInChildren<FPSPlayer>(true);
@@ -122,6 +128,16 @@ namespace TacticalFPS
         {
             FPSWeapon.OnGlobalShotFired -= HandleWeaponShotFired;
             SubscribeInput(false);
+        }
+
+        private void OnDestroy()
+        {
+            if (_scopeRt != null)
+            {
+                _scopeRt.Release();
+                Destroy(_scopeRt);
+            }
+            if (_scopeLensMat != null) Destroy(_scopeLensMat);
         }
 
         private void SubscribeInput(bool subscribe)
@@ -202,6 +218,83 @@ namespace TacticalFPS
             }
 
             PushHudIfChanged();
+            UpdatePipScope();
+        }
+
+        private void EnsurePipScopeRig()
+        {
+            if (_scopeCam != null || fpsCamera == null) return;
+            _scopeRt = new RenderTexture(512, 512, 16, RenderTextureFormat.Default);
+            _scopeRt.name = "BREACHLINE_ScopeRT";
+            _scopeRt.Create();
+
+            var camGo = new GameObject("PIP_ScopeCamera");
+            camGo.transform.SetParent(fpsCamera.transform, false);
+            _scopeCam = camGo.AddComponent<Camera>();
+            _scopeCam.fieldOfView = 18f;
+            _scopeCam.nearClipPlane = 0.05f;
+            _scopeCam.farClipPlane = 300f;
+            _scopeCam.cullingMask = fpsCamera.cullingMask & ~LayerMask.GetMask("Weapon");
+            _scopeCam.allowHDR = fpsCamera.allowHDR;
+            _scopeCam.allowMSAA = false;
+            _scopeCam.targetTexture = _scopeRt;
+            _scopeCam.enabled = false;
+
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture");
+            _scopeLensMat = new Material(unlit);
+            _scopeLensMat.SetTexture("_BaseMap", _scopeRt);
+            _scopeLensMat.SetTexture("_MainTex", _scopeRt);
+            _scopeLensMat.SetColor("_BaseColor", Color.white);
+        }
+
+        private void UpdatePipScope()
+        {
+            if (fpsPlayer == null || fpsCamera == null) return;
+            FPSWeapon wep = fpsPlayer.GetActiveWeapon();
+            if (wep != _lastScopeWeapon)
+            {
+                _lastScopeWeapon = wep;
+                _hasActiveScope = false;
+                if (wep != null)
+                {
+                    EnsurePipScopeRig();
+                    string wepUpper = wep.name.ToUpperInvariant();
+                    bool isMgx5 = wepUpper.Contains("MGX5");
+                    foreach (var r in wep.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var mats = r.sharedMaterials;
+                        bool changed = false;
+                        string rName = r.name.ToLowerInvariant();
+                        for (int i = 0; i < mats.Length; i++)
+                        {
+                            Material m = mats[i];
+                            string mName = m != null ? m.name.ToLowerInvariant() : string.Empty;
+                            bool nameMatch = mName.Contains("lens") || mName.Contains("glass") || mName.Contains("scope") || mName.Contains("optic") || mName.Contains("sight") || mName.Contains("reticle")
+                                             || rName.Contains("lens") || rName.Contains("glass") || rName.Contains("scope") || rName.Contains("optic");
+                            bool nonUrp = m != null && (m.shader == null || !m.shader.name.StartsWith("Universal Render Pipeline"));
+                            if (nameMatch || nonUrp || (isMgx5 && mats.Length >= 2 && i == 1))
+                            {
+                                mats[i] = _scopeLensMat;
+                                changed = true;
+                                _hasActiveScope = true;
+                            }
+                        }
+                        if (changed) r.sharedMaterials = mats;
+                    }
+                }
+            }
+
+            if (_scopeCam != null)
+            {
+                bool active = _hasActiveScope && AdsBlend > 0.15f;
+                _scopeCam.enabled = active;
+                if (active && wep != null)
+                {
+                    Vector3 origin = wep.aimPoint != null ? wep.aimPoint.position : fpsCamera.transform.position;
+                    _scopeCam.transform.position = origin + fpsCamera.transform.forward * 0.28f;
+                    _scopeCam.transform.rotation = fpsCamera.transform.rotation;
+                }
+            }
         }
 
         private void HandleFirePressed() => fpsPlayer?.TriggerFirePressed();

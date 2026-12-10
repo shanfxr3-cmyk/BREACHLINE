@@ -28,10 +28,19 @@ namespace TacticalFPS
             holdDuration = duration;
         }
 
+        private static Transform ResolvePlayerTransform()
+        {
+            var kin = FindFirstObjectByType<BreachlineKinemationPlayerBridge>();
+            if (kin != null) return kin.transform;
+            var tagged = GameObject.FindWithTag("Player");
+            if (tagged != null) return tagged.transform;
+            var fps = FindFirstObjectByType<FPSController>();
+            return fps != null ? fps.transform : null;
+        }
+
         private void Start()
         {
-            var fps = FindFirstObjectByType<FPSController>();
-            if (fps != null) _player = fps.transform;
+            _player = ResolvePlayerTransform();
             if (FPSInputHub.Instance != null)
                 FPSInputHub.Instance.OnInteractPressed += HandleInteractPressed;
         }
@@ -54,8 +63,7 @@ namespace TacticalFPS
             if (_completed) return;
             if (_player == null)
             {
-                var fps = FindFirstObjectByType<FPSController>();
-                if (fps != null) _player = fps.transform;
+                _player = ResolvePlayerTransform();
                 if (_player == null) return;
             }
 

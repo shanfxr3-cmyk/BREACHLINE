@@ -61,6 +61,7 @@ namespace KINEMATION.FPSAnimationPack.Scripts.Weapon
             characterAnimator = owner.GetComponent<Animator>();
 
             _activeAmmo = weaponSettings.ammo;
+            fireMode = weaponSettings.fullAuto ? FireMode.Auto : FireMode.Semi;
 
             weaponAnimator = GetComponentInChildren<Animator>();
             if (weaponAnimator == null)
@@ -202,6 +203,7 @@ namespace KINEMATION.FPSAnimationPack.Scripts.Weapon
         protected void ResetActiveAmmo()
         {
             _activeAmmo = weaponSettings.ammo;
+            fireMode = weaponSettings.fullAuto ? FireMode.Auto : FireMode.Semi;
             _isReloading = false;
         }
 

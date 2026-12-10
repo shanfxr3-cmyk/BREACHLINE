@@ -42,6 +42,7 @@ namespace TacticalFPS
         private Text _timestampText;
         private Image _recDotImage;
         private readonly StringBuilder _sb = new StringBuilder(64);
+        private BreachlineKinemationPlayerBridge _kinBridge;
 
         public float Intensity => intensity;
         public Vector3 CurrentPositionOffset { get; private set; }
@@ -58,6 +59,8 @@ namespace TacticalFPS
         {
             if (fpsController == null) fpsController = GetComponentInParent<FPSController>();
             if (fpsController == null) fpsController = FindFirstObjectByType<FPSController>();
+            if (_kinBridge == null) _kinBridge = GetComponentInParent<BreachlineKinemationPlayerBridge>();
+            if (_kinBridge == null) _kinBridge = FindFirstObjectByType<BreachlineKinemationPlayerBridge>();
             EnsureVolumeOverrides();
 
             if (QualityTierController.Instance != null)
@@ -90,8 +93,8 @@ namespace TacticalFPS
 
         private void UpdateHandheldSway()
         {
-            float moveNorm = fpsController != null ? fpsController.NormalizedMoveSpeed : 0f;
-            float adsReduce = fpsController != null ? Mathf.Lerp(1f, 0.35f, fpsController.AdsBlend) : 1f;
+            float moveNorm = _kinBridge != null ? _kinBridge.NormalizedMoveSpeed : (fpsController != null ? fpsController.NormalizedMoveSpeed : 0f);
+            float adsReduce = _kinBridge != null ? Mathf.Lerp(1f, 0.35f, _kinBridge.AdsBlend) : (fpsController != null ? Mathf.Lerp(1f, 0.35f, fpsController.AdsBlend) : 1f);
             float amp = intensity * adsReduce;
 
             float t = Time.time + _noiseSeed;
@@ -116,7 +119,9 @@ namespace TacticalFPS
             if (_exposureTimer <= 0f)
             {
                 _exposureTimer = 0.16f;
-                Camera cam = fpsController != null ? fpsController.FPSCamera : Camera.main;
+                Camera cam = _kinBridge != null && _kinBridge.FPSCamera != null
+                    ? _kinBridge.FPSCamera
+                    : (fpsController != null ? fpsController.FPSCamera : Camera.main);
                 if (cam != null)
                 {
                     // Subtle bodycam iris adaptation without blowing out sunlit highlights
