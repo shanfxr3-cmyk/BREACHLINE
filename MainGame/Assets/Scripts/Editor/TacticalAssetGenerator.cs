@@ -2033,42 +2033,7 @@ namespace GTA.Editor
 
         private static void BakeBundledWeaponPrefabs()
         {
-            WeaponConfig[] weapons = LoadAllWeapons();
-            Material baseMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponBase.mat");
-            Material darkSteelMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponDarkSteel.mat");
-            Material reticleMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_WeaponReticle.mat");
-            Material muzzleFlashMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat");
-            if (muzzleFlashMat == null)
-                muzzleFlashMat = CreateOrUpdateLitMatInFolder("Assets/Resources/Materials", "Tac_MuzzleFlash", new Color(1f, 0.72f, 0.28f, 1f), 0f, 0.2f, emission: new Color(2.5f, 1.4f, 0.4f, 1f));
-
-            for (int i = 0; i < weapons.Length; i++)
-            {
-                WeaponConfig cfg = weapons[i];
-                if (cfg == null) continue;
-
-                Material bodyMat = CreateOrUpdateLitMatInFolder(
-                    "Assets/Resources/Materials",
-                    $"Tac_WeaponBody_{cfg.weaponId}",
-                    cfg.primaryColor, 0.28f, 0.34f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.35f);
-                Material accentMat = CreateOrUpdateLitMatInFolder(
-                    "Assets/Resources/Materials",
-                    $"Tac_WeaponAccent_{cfg.weaponId}",
-                    cfg.accentColor, 0.36f, 0.36f, texKey: "Metal", tiling: Vector2.one, bumpScale: 0.30f);
-
-                GameObject externalWeapon = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Resources/Models/External/Weapon_{cfg.weaponId}.prefab");
-                GameObject root = WeaponViewFactory.BuildBundledWeaponRoot(
-                    cfg,
-                    muzzleFlashMat,
-                    bodyMat != null ? bodyMat : baseMat,
-                    accentMat,
-                    darkSteelMat,
-                    reticleMat,
-                    externalWeapon);
-
-                string prefabPath = $"{WeaponsFolder}/WeaponView_{cfg.weaponId}.prefab";
-                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-                Object.DestroyImmediate(root);
-            }
+            // Legacy WeaponViewFactory baking removed; KINEMATION FPSAnimationPack provides all 20 weapon prefabs.
         }
 
         private static string GetWeaponAssetFile(string weaponId)

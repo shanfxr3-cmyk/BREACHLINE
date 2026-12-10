@@ -917,25 +917,25 @@ namespace GTA.Editor
             var kinPlayerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(kinPlayerPath);
             if (kinPlayerPrefab != null)
             {
-                var playerGo = (GameObject)PrefabUtility.InstantiatePrefab(kinPlayerPrefab);
-                playerGo.name = "FPS_Player";
-                playerGo.tag = "Player";
-                playerGo.layer = playerLayer;
-                playerGo.transform.SetPositionAndRotation(_playerSpawnPos, _playerSpawnRot);
+                var kinPlayerGo = (GameObject)PrefabUtility.InstantiatePrefab(kinPlayerPrefab);
+                kinPlayerGo.name = "FPS_Player";
+                kinPlayerGo.tag = "Player";
+                kinPlayerGo.layer = playerLayer;
+                kinPlayerGo.transform.SetPositionAndRotation(_playerSpawnPos, _playerSpawnRot);
 
-                if (playerGo.GetComponent<CharacterController>() == null)
+                if (kinPlayerGo.GetComponent<CharacterController>() == null)
                 {
-                    var ccKin = playerGo.AddComponent<CharacterController>();
+                    var ccKin = kinPlayerGo.AddComponent<CharacterController>();
                     ccKin.height = 1.78f;
                     ccKin.radius = 0.34f;
                     ccKin.center = new Vector3(0f, 0.89f, 0f);
                     ccKin.stepOffset = 0.45f;
                 }
 
-                if (playerGo.GetComponent<FPSInputHub>() == null) playerGo.AddComponent<FPSInputHub>();
-                if (playerGo.GetComponent<PlayerHealth>() == null) playerGo.AddComponent<PlayerHealth>();
+                if (kinPlayerGo.GetComponent<FPSInputHub>() == null) kinPlayerGo.AddComponent<FPSInputHub>();
+                if (kinPlayerGo.GetComponent<PlayerHealth>() == null) kinPlayerGo.AddComponent<PlayerHealth>();
 
-                var cam = playerGo.GetComponentInChildren<Camera>(true);
+                var cam = kinPlayerGo.GetComponentInChildren<Camera>(true);
                 if (cam != null)
                 {
                     cam.tag = "MainCamera";
@@ -946,15 +946,15 @@ namespace GTA.Editor
                 }
 
                 var volGoKin = new GameObject("BodycamVolume", typeof(Volume));
-                volGoKin.transform.SetParent(playerGo.transform, false);
+                volGoKin.transform.SetParent(kinPlayerGo.transform, false);
                 var bodycamVolKin = volGoKin.GetComponent<Volume>();
-                var bodycamKin = playerGo.GetComponent<BodycamRigEffect>();
-                if (bodycamKin == null) bodycamKin = playerGo.AddComponent<BodycamRigEffect>();
+                var bodycamKin = kinPlayerGo.GetComponent<BodycamRigEffect>();
+                if (bodycamKin == null) bodycamKin = kinPlayerGo.AddComponent<BodycamRigEffect>();
                 var soBodycamKin = new SerializedObject(bodycamKin);
                 soBodycamKin.FindProperty("postProcessVolume").objectReferenceValue = bodycamVolKin;
                 soBodycamKin.ApplyModifiedPropertiesWithoutUndo();
 
-                var bridge = playerGo.AddComponent<BreachlineKinemationPlayerBridge>();
+                var bridge = kinPlayerGo.AddComponent<BreachlineKinemationPlayerBridge>();
                 var soBridge = new SerializedObject(bridge);
                 soBridge.FindProperty("tracerMaterial").objectReferenceValue =
                     AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_Tracer.mat");
@@ -962,7 +962,7 @@ namespace GTA.Editor
                     AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_BulletHoleDecal.mat");
                 soBridge.ApplyModifiedPropertiesWithoutUndo();
 
-                var hudKin = playerGo.AddComponent<FPSTouchHUD>();
+                var hudKin = kinPlayerGo.AddComponent<FPSTouchHUD>();
                 var soHudKin = new SerializedObject(hudKin);
                 soHudKin.FindProperty("bodycamEffect").objectReferenceValue = bodycamKin;
                 soHudKin.ApplyModifiedPropertiesWithoutUndo();
