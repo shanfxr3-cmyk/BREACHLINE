@@ -72,6 +72,45 @@ namespace GTA.Mobile
             GraphicsTier initial = (GraphicsTier)Mathf.Clamp(saved, 0, 2);
 
             ApplyTier(initial, save: false);
+            EnforceAndroidImmersiveFullscreen();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus) EnforceAndroidImmersiveFullscreen();
+        }
+
+        private static void EnforceAndroidImmersiveFullscreen()
+        {
+            Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
+            Screen.fullScreen = true;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                {
+                    if (activity == null) return;
+                    activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
+                    {
+                        using (var window = activity.Call<AndroidJavaObject>("getWindow"))
+                        using (var decor = window?.Call<AndroidJavaObject>("getDecorView"))
+                        {
+                            if (decor == null) return;
+                            const int flags =
+                                0x00001000 | // SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                0x00000004 | // SYSTEM_UI_FLAG_FULLSCREEN
+                                0x00000002 | // SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                0x00000400 | // SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                0x00000200 | // SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                0x00000100;  // SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            decor.Call("setSystemUiVisibility", flags);
+                        }
+                    }));
+                }
+            }
+            catch { }
+#endif
         }
 
         /// <summary>
