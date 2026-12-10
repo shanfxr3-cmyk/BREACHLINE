@@ -143,6 +143,8 @@ namespace GTA.Editor
                 {
                     if (r.name.ToLowerInvariant().Contains("sword")) r.enabled = false;
                 }
+                AttachKinemationWeaponPropToHand(heroAnim, "Assets/KINEMATION/FPSAnimationPack/Prefabs/MX16A4.prefab",
+                    new Vector3(0.02f, 0.04f, 0.02f), new Vector3(0f, 90f, -90f));
             }
 
             // Tactical Briefing Table & Intel Props
@@ -240,6 +242,40 @@ namespace GTA.Editor
         {
             var es = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             TacticalAssetGenerator.AssignUIActions(es.GetComponent<InputSystemUIInputModule>());
+        }
+
+        public static void AttachKinemationWeaponPropToHand(Animator anim, string prefabAssetPath, Vector3 localPos, Vector3 localEuler)
+        {
+            if (anim == null) return;
+            Transform hand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+            if (hand == null)
+            {
+                foreach (Transform t in anim.GetComponentsInChildren<Transform>(true))
+                {
+                    string nl = t.name.ToLowerInvariant();
+                    if (nl.Contains("righthand") || nl.Contains("hand_r") || nl.Contains("hand.r") || nl.Contains("r_hand"))
+                    {
+                        hand = t;
+                        break;
+                    }
+                }
+            }
+            if (hand == null) return;
+
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabAssetPath);
+            if (prefab == null) return;
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, hand);
+            if (inst == null) return;
+            if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            inst.name = "AI_CarbineProp";
+            foreach (var mb in inst.GetComponentsInChildren<MonoBehaviour>(true)) Object.DestroyImmediate(mb);
+            foreach (var a in inst.GetComponentsInChildren<Animator>(true)) Object.DestroyImmediate(a);
+            foreach (var aud in inst.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(aud);
+            inst.transform.localPosition = localPos;
+            inst.transform.localRotation = Quaternion.Euler(localEuler);
+            inst.transform.localScale = Vector3.one;
         }
 
         private static void NormalizeStageProp(GameObject inst, float targetHeight, Material fallbackMat)

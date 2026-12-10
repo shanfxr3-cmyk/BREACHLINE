@@ -1128,6 +1128,13 @@ namespace GTA.Editor
                 {
                     if (r.name.ToLowerInvariant().Contains("sword")) r.enabled = false;
                 }
+                MainMenuGenerator.AttachKinemationWeaponPropToHand(
+                    anim,
+                    isSquadMate
+                        ? "Assets/KINEMATION/FPSAnimationPack/Prefabs/MX16A4.prefab"
+                        : "Assets/KINEMATION/FPSAnimationPack/Prefabs/AK.prefab",
+                    new Vector3(0.02f, 0.04f, 0.02f),
+                    new Vector3(0f, 90f, -90f));
             }
 
             if (isSquadMate) go.AddComponent<SquadMateAI>();
