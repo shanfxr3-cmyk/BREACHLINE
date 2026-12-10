@@ -34,6 +34,7 @@ namespace TacticalFPS
         private ChromaticAberration _chromatic;
         private ShadowsMidtonesHighlights _smh;
         private WhiteBalance _whiteBalance;
+        private Tonemapping _tonemapping;
 
         private float _noiseSeed;
         private float _currentExposure = 0.25f;
@@ -235,9 +236,9 @@ namespace TacticalFPS
             lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0f));
             lgg.gain.Override(new Vector4(1.02f, 1.00f, 0.97f, 0.01f));
 
-            if (!profile.TryGet(out Tonemapping tone)) tone = profile.Add<Tonemapping>(true);
-            tone.active = true;
-            tone.mode.Override(TonemappingMode.ACES);
+            if (!profile.TryGet(out _tonemapping)) _tonemapping = profile.Add<Tonemapping>(true);
+            _tonemapping.active = true;
+            _tonemapping.mode.Override(TonemappingMode.Neutral);
         }
 
         public void ApplyPostSettings()
@@ -263,6 +264,11 @@ namespace TacticalFPS
 
             if (_smh != null) _smh.active = isMedOrHigh;
             if (_whiteBalance != null) _whiteBalance.active = isMedOrHigh;
+            if (_tonemapping != null)
+            {
+                _tonemapping.active = true;
+                _tonemapping.mode.Override(isMedOrHigh ? TonemappingMode.ACES : TonemappingMode.Neutral);
+            }
 
             _vignette.active = active;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));

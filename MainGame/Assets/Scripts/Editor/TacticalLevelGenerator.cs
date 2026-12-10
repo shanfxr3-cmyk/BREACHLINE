@@ -98,6 +98,24 @@ namespace GTA.Editor
             sun.shadowNormalBias = hasWarehouse ? 0.42f : 0.28f;
             sunGo.transform.rotation = Quaternion.Euler(46f, -30f, 0f);
             RenderSettings.sun = sun;
+
+            if (hasWarehouse)
+            {
+                CreateWarehouseFillLight("Warehouse_BayLight_South", new Vector3(0f, 4.8f, 10f), new Color(0.96f, 0.94f, 0.88f, 1f), 1.8f, 24f);
+                CreateWarehouseFillLight("Warehouse_BayLight_North", new Vector3(0f, 4.8f, 22f), new Color(0.86f, 0.92f, 1.00f, 1f), 1.8f, 24f);
+            }
+        }
+
+        private static void CreateWarehouseFillLight(string name, Vector3 pos, Color col, float intensity, float range)
+        {
+            var go = new GameObject(name);
+            go.transform.position = pos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = col;
+            l.intensity = intensity;
+            l.range = range;
+            l.shadows = LightShadows.None;
         }
 
         private static float SampleTerrainWorldY(float wx, float wz) => _valleyCenter.y;
@@ -155,7 +173,7 @@ namespace GTA.Editor
                     {
                         darkFloorMat.CopyPropertiesFromMaterial(floorMat);
                     }
-                    darkFloorMat.SetColor("_BaseColor", new Color(0.16f, 0.17f, 0.19f, 1f));
+                    darkFloorMat.SetColor("_BaseColor", new Color(0.26f, 0.27f, 0.29f, 1f));
                     EditorUtility.SetDirty(darkFloorMat);
                     floorRend.sharedMaterial = darkFloorMat;
                 }
