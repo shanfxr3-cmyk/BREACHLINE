@@ -34,7 +34,7 @@ namespace TacticalFPS
         public event Action OnSettingsChanged;
 
         // PlayerPrefs Keys
-        private const string K_Initialized = "BL_SettingsInit_v3";
+        private const string K_Initialized = "BL_SettingsInit_v4";
         private const string K_Preset = "GTA_GraphicsTier";
         private const string K_ResScale = "BL_ResScale";
         private const string K_TargetFps = "BL_TargetFps";
@@ -308,17 +308,22 @@ namespace TacticalFPS
 
         public static float GetPresetRenderScale(GraphicsTier tier)
         {
-            return 1.00f;
+            switch (tier)
+            {
+                case GraphicsTier.Low: return 0.68f;
+                case GraphicsTier.Medium: return 0.88f;
+                default: return 1.00f;
+            }
         }
 
         public void ApplyGraphicsPreset(GraphicsTier tier, bool save = true)
         {
             QualityPreset = tier;
             ResolutionScale = GetPresetRenderScale(tier);
-            TargetFps = tier == GraphicsTier.Low ? 30 : 60;
+            TargetFps = 60;
             ShadowMode = tier == GraphicsTier.Low ? 1 : 2;
-            AntiAliasing = tier == GraphicsTier.High ? 2 : 1;
-            FxDensity = tier == GraphicsTier.Low ? 1 : 2;
+            AntiAliasing = tier == GraphicsTier.High ? 2 : (tier == GraphicsTier.Medium ? 1 : 0);
+            FxDensity = tier == GraphicsTier.Low ? 0 : 2;
             ApplyAll(save);
         }
 

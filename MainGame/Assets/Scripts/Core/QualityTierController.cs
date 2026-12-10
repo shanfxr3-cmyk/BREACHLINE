@@ -85,15 +85,18 @@ namespace GTA.Mobile
             string gpu = (SystemInfo.graphicsDeviceName ?? string.Empty).ToLowerInvariant();
             int ramMb = SystemInfo.systemMemorySize;
 
-            // Very old Adreno 5xx or <=3.5 GB RAM -> LOW; 4-5.5 GB -> MEDIUM; 6 GB+ / Adreno 618+ -> HIGH
-            if (gpu.Contains("adreno (tm) 5") ||
+            // Adreno 610-618 (Galaxy A71) / Mali-G5x / <=5.5 GB RAM -> LOW (fast 45-60 FPS); mid -> MEDIUM; flagship/PC -> HIGH
+            if (gpu.Contains("adreno (tm) 61") && !gpu.Contains("619") ||
+                gpu.Contains("adreno (tm) 5") ||
                 gpu.Contains("mali-g5") ||
-                ramMb <= 3600)
+                ramMb <= 5600)
             {
                 return GraphicsTier.Low;
             }
 
-            if (ramMb <= 5200)
+            if (gpu.Contains("619") || gpu.Contains("620") || gpu.Contains("640") || gpu.Contains("642") ||
+                gpu.Contains("mali-g6") || gpu.Contains("mali-g76") || gpu.Contains("mali-g77") ||
+                ramMb <= 8200)
             {
                 return GraphicsTier.Medium;
             }
@@ -157,29 +160,30 @@ namespace GTA.Mobile
             // Preserve full-resolution crisp textures and 4-bone skinning across ALL tiers
             QualitySettings.globalTextureMipmapLimit = 0;
             QualitySettings.maximumLODLevel = 0;
-            QualitySettings.skinWeights = SkinWeights.FourBones;
-            QualitySettings.softParticles = true;
-            QualitySettings.realtimeReflectionProbes = true;
-            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
-            int maxAniso = tier == GraphicsTier.Low ? 4 : (tier == GraphicsTier.Medium ? 8 : 16);
-            Texture.SetGlobalAnisotropicFilteringLimits(1, maxAniso);
+            QualitySettings.skinWeights = tier == GraphicsTier.Low ? SkinWeights.TwoBones : SkinWeights.FourBones;
+            QualitySettings.softParticles = tier != GraphicsTier.Low;
+            QualitySettings.realtimeReflectionProbes = tier == GraphicsTier.High;
+            QualitySettings.anisotropicFiltering = tier == GraphicsTier.Low ? AnisotropicFiltering.Disable : AnisotropicFiltering.ForceEnable;
+            int maxAniso = tier == GraphicsTier.Low ? 0 : (tier == GraphicsTier.Medium ? 8 : 16);
+            Texture.SetGlobalAnisotropicFilteringLimits(tier == GraphicsTier.Low ? 0 : 1, maxAniso);
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp != null)
             {
-                urp.renderScale = _overrideRenderScale > 0.1f ? _overrideRenderScale : 1.00f;
-                urp.supportsHDR = true;
+                float defaultScale = tier == GraphicsTier.Low ? 0.68f : (tier == GraphicsTier.Medium ? 0.88f : 1.00f);
+                urp.renderScale = _overrideRenderScale > 0.1f ? _overrideRenderScale : defaultScale;
+                urp.supportsHDR = tier != GraphicsTier.Low;
                 urp.msaaSampleCount = tier == GraphicsTier.High ? 4 : (tier == GraphicsTier.Medium ? 2 : 1);
-                urp.shadowDistance = tier == GraphicsTier.High ? 120f : (tier == GraphicsTier.Medium ? 95f : 75f);
-                urp.shadowCascadeCount = tier == GraphicsTier.High ? 4 : 2;
-                urp.supportsCameraDepthTexture = true;
-                urp.supportsCameraOpaqueTexture = true;
-                SetUrpProp(urp, "mainLightShadowmapResolution", tier == GraphicsTier.High ? 2048 : 1024);
+                urp.shadowDistance = tier == GraphicsTier.High ? 120f : (tier == GraphicsTier.Medium ? 90f : 45f);
+                urp.shadowCascadeCount = tier == GraphicsTier.High ? 4 : (tier == GraphicsTier.Medium ? 2 : 1);
+                urp.supportsCameraDepthTexture = tier != GraphicsTier.Low;
+                urp.supportsCameraOpaqueTexture = tier != GraphicsTier.Low;
+                SetUrpProp(urp, "mainLightShadowmapResolution", tier == GraphicsTier.High ? 2048 : (tier == GraphicsTier.Medium ? 1024 : 512));
                 SetUrpProp(urp, "additionalLightsShadowmapResolution", tier == GraphicsTier.High ? 1024 : 512);
-                SetUrpProp(urp, "supportsSoftShadows", true);
+                SetUrpProp(urp, "supportsSoftShadows", tier != GraphicsTier.Low);
             }
-            bool hdr = urp != null ? urp.supportsHDR : true;
-            bool msaa = urp != null ? urp.msaaSampleCount > 1 : true;
+            bool hdr = urp != null ? urp.supportsHDR : (tier != GraphicsTier.Low);
+            bool msaa = urp != null ? urp.msaaSampleCount > 1 : (tier != GraphicsTier.Low);
 
             AntialiasingMode aa = tier == GraphicsTier.High
                 ? AntialiasingMode.SubpixelMorphologicalAntiAliasing

@@ -240,11 +240,17 @@ namespace TacticalFPS
             _scopeCam.targetTexture = _scopeRt;
             _scopeCam.enabled = false;
 
-            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture");
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            if (unlit == null && tracerMaterial != null) unlit = tracerMaterial.shader;
+            if (unlit == null) unlit = Shader.Find("Sprites/Default");
+            if (unlit == null) unlit = Shader.Find("UI/Default");
+            if (unlit == null) return;
+
             _scopeLensMat = new Material(unlit);
-            _scopeLensMat.SetTexture("_BaseMap", _scopeRt);
-            _scopeLensMat.SetTexture("_MainTex", _scopeRt);
-            _scopeLensMat.SetColor("_BaseColor", Color.white);
+            if (_scopeLensMat.HasProperty("_BaseMap")) _scopeLensMat.SetTexture("_BaseMap", _scopeRt);
+            if (_scopeLensMat.HasProperty("_MainTex")) _scopeLensMat.SetTexture("_MainTex", _scopeRt);
+            if (_scopeLensMat.HasProperty("_BaseColor")) _scopeLensMat.SetColor("_BaseColor", Color.white);
+            if (_scopeLensMat.HasProperty("_Color")) _scopeLensMat.SetColor("_Color", Color.white);
         }
 
         private void UpdatePipScope()
@@ -271,8 +277,7 @@ namespace TacticalFPS
                             string mName = m != null ? m.name.ToLowerInvariant() : string.Empty;
                             bool nameMatch = mName.Contains("lens") || mName.Contains("glass") || mName.Contains("scope") || mName.Contains("optic") || mName.Contains("sight") || mName.Contains("reticle")
                                              || rName.Contains("lens") || rName.Contains("glass") || rName.Contains("scope") || rName.Contains("optic");
-                            bool nonUrp = m != null && (m.shader == null || !m.shader.name.StartsWith("Universal Render Pipeline"));
-                            if (nameMatch || nonUrp || (isMgx5 && mats.Length >= 2 && i == 1))
+                            if (_scopeLensMat != null && (nameMatch || (isMgx5 && mats.Length >= 2 && i == 1)))
                             {
                                 mats[i] = _scopeLensMat;
                                 changed = true;

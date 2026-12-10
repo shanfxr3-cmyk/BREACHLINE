@@ -251,8 +251,8 @@ namespace TacticalFPS
 
             if (_bloom != null)
             {
-                _bloom.active = true;
-                _bloom.highQualityFiltering.Override(true);
+                _bloom.active = isMedOrHigh;
+                _bloom.highQualityFiltering.Override(isMedOrHigh);
             }
 
             if (_chromatic != null)
@@ -261,8 +261,8 @@ namespace TacticalFPS
                 _chromatic.intensity.Override(0.055f * intensity);
             }
 
-            if (_smh != null) _smh.active = true;
-            if (_whiteBalance != null) _whiteBalance.active = true;
+            if (_smh != null) _smh.active = isMedOrHigh;
+            if (_whiteBalance != null) _whiteBalance.active = isMedOrHigh;
 
             _vignette.active = active;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));
