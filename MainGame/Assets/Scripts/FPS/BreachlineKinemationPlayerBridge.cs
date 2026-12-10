@@ -8,6 +8,7 @@ using KINEMATION.FPSAnimationPack.Scripts.Camera;
 using KINEMATION.FPSAnimationPack.Scripts.Player;
 using KINEMATION.FPSAnimationPack.Scripts.Weapon;
 using KINEMATION.ProceduralRecoilAnimationSystem.Runtime;
+using Kinemation.MotionWarping.Runtime.Core;
 
 namespace TacticalFPS
 {
@@ -71,6 +72,15 @@ namespace TacticalFPS
         private FPSWeapon _lastScopeWeapon;
         private bool _hasActiveScope;
 
+        private MotionWarping _motionWarping;
+        private bool _isVaulting;
+        private float _vaultTimer;
+        private float _vaultDuration = 0.38f;
+        private Vector3 _vaultStartPos;
+        private Vector3 _vaultEndPos;
+        private float _crouchBlend;
+        private float _leanBlend;
+
         private void Awake()
         {
             if (fpsPlayer == null) fpsPlayer = GetComponentInChildren<FPSPlayer>(true);
@@ -78,6 +88,7 @@ namespace TacticalFPS
             if (fpsCamera == null) fpsCamera = GetComponentInChildren<Camera>(true);
             if (bodycamEffect == null) bodycamEffect = GetComponentInChildren<BodycamRigEffect>(true);
             if (audioManager == null) audioManager = FindFirstObjectByType<TacticalAudioManager>();
+            _motionWarping = GetComponent<MotionWarping>() ?? gameObject.AddComponent<MotionWarping>();
 
             int exclude = LayerMask.GetMask("Player", "Weapon", "Ignore Raycast", "UI");
             hitMask &= ~exclude;
@@ -206,11 +217,35 @@ namespace TacticalFPS
                     HandleFireReleased();
                 _wasFiring = hub.IsFiring;
 
+                _crouchBlend = Mathf.MoveTowards(_crouchBlend, hub.IsCrouching ? 1f : 0f, Time.deltaTime * 6.5f);
+                _leanBlend = Mathf.MoveTowards(_leanBlend, hub.LeanInput, Time.deltaTime * 8.0f);
+
+                if (hub.IsCrouching)
+                {
+                    sprinting = false;
+                    tacSprinting = false;
+                    move *= 0.65f;
+                }
+
                 fpsPlayer.SetExternalInput(move, look, aiming, sprinting, tacSprinting);
             }
 
-            if (characterController != null && Time.timeScale > 0.001f)
+            if (_isVaulting && characterController != null)
             {
+                _vaultTimer += Time.deltaTime / Mathf.Max(0.15f, _vaultDuration);
+                float t = Mathf.Clamp01(_vaultTimer);
+                float smooth = t * t * (3f - 2f * t);
+                Vector3 nextPos = Vector3.Lerp(_vaultStartPos, _vaultEndPos, smooth);
+                nextPos.y += Mathf.Sin(t * Mathf.PI) * 0.28f;
+                characterController.Move(nextPos - transform.position);
+                if (t >= 1f) _isVaulting = false;
+            }
+            else if (characterController != null && Time.timeScale > 0.001f)
+            {
+                float targetH = Mathf.Lerp(1.78f, 1.12f, _crouchBlend);
+                characterController.height = targetH;
+                characterController.center = new Vector3(0f, targetH * 0.5f, 0f);
+
                 if (characterController.isGrounded && _verticalVel < 0f)
                     _verticalVel = -2.2f;
                 _verticalVel += -22f * Time.deltaTime;
@@ -317,13 +352,68 @@ namespace TacticalFPS
             TacticalHapticsManager.Instance?.TriggerSuppressorClick();
         }
 
+        private void LateUpdate()
+        {
+            if (fpsPlayer == null || Time.timeScale <= 0.001f) return;
+            float crouchY = -0.52f * _crouchBlend;
+            float leanX = 0.22f * _leanBlend;
+            float leanRoll = -10f * _leanBlend;
+            float vaultDip = _isVaulting ? Mathf.Sin(Mathf.Clamp01(_vaultTimer) * Mathf.PI) * -0.08f : 0f;
+
+            if (Mathf.Abs(crouchY) > 0.001f || Mathf.Abs(leanX) > 0.001f || Mathf.Abs(vaultDip) > 0.001f)
+                fpsPlayer.transform.localPosition += new Vector3(leanX, crouchY + vaultDip, 0f);
+
+            if (Mathf.Abs(leanRoll) > 0.05f)
+                fpsPlayer.transform.localRotation *= Quaternion.Euler(0f, 0f, leanRoll);
+        }
+
         private void HandleJumpPressed()
         {
+            if (_isVaulting || (_motionWarping != null && _motionWarping.IsActive())) return;
+            if (TryMotionWarpOrVault()) return;
+
             if (characterController != null && characterController.isGrounded)
             {
                 _verticalVel = 5.6f;
                 fpsPlayer?.TriggerJump();
             }
+        }
+
+        private bool TryMotionWarpOrVault()
+        {
+            if (characterController == null || !characterController.isGrounded) return false;
+            Vector3 fwd = transform.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.001f) return false;
+            fwd.Normalize();
+
+            Vector3 waistOrigin = transform.position + Vector3.up * 0.65f;
+            if (!Physics.Raycast(waistOrigin, fwd, out RaycastHit frontHit, 1.55f, hitMask, QueryTriggerInteraction.Ignore))
+                return false;
+
+            if (_motionWarping != null && _motionWarping.Interact(frontHit.collider.gameObject))
+                return true;
+
+            Vector3 topProbe = frontHit.point + fwd * 0.45f + Vector3.up * 1.45f;
+            if (Physics.Raycast(topProbe, Vector3.down, out RaycastHit topHit, 1.55f, hitMask, QueryTriggerInteraction.Ignore))
+            {
+                float heightDelta = topHit.point.y - transform.position.y;
+                if (heightDelta >= 0.40f && heightDelta <= 1.55f)
+                {
+                    if (!Physics.CapsuleCast(topHit.point + Vector3.up * 0.35f, topHit.point + Vector3.up * 1.45f,
+                        characterController.radius * 0.9f, fwd, 0.25f, hitMask, QueryTriggerInteraction.Ignore))
+                    {
+                        _isVaulting = true;
+                        _vaultTimer = 0f;
+                        _vaultStartPos = transform.position;
+                        _vaultEndPos = topHit.point + fwd * 0.35f + Vector3.up * 0.04f;
+                        _verticalVel = 0f;
+                        TacticalHapticsManager.Instance?.TriggerUIMicroClick();
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private void PushHudIfChanged()
