@@ -214,6 +214,25 @@ namespace GTA.Editor
             for (int i = 0; i < weapons.Length; i++)
                 arrProp.GetArrayElementAtIndex(i).objectReferenceValue = weapons[i];
 
+            string[] kinWeaponNames =
+            {
+                "AK", "ASVal", "DGL50", "Drake-12", "G3", "KXG12", "Kar98k", "Kolibri", "L96X", "M1911",
+                "MGX5", "MPS5", "MX16A4", "Mk14EBR", "PDW90", "RPG", "SVD", "Striker-V", "Viper-357", "X18"
+            };
+            var kinList = new List<GameObject>();
+            foreach (string wn in kinWeaponNames)
+            {
+                var p = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/KINEMATION/FPSAnimationPack/Prefabs/{wn}.prefab");
+                if (p != null) kinList.Add(p);
+            }
+            var kinProp = soMenu.FindProperty("kinemationWeaponPrefabs");
+            if (kinProp != null)
+            {
+                kinProp.arraySize = kinList.Count;
+                for (int i = 0; i < kinList.Count; i++)
+                    kinProp.GetArrayElementAtIndex(i).objectReferenceValue = kinList[i];
+            }
+
             soMenu.ApplyModifiedPropertiesWithoutUndo();
         }
 

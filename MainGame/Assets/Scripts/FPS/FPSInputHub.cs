@@ -64,6 +64,7 @@ namespace TacticalFPS
         public event Action OnInteractPressed;
         public event Action OnJumpPressed;
         public event Action OnInspectPressed;
+        public event Action OnGrenadePressed;
         public event Action OnPausePressed;
         public event Action<ActiveInputMode> OnInputModeChanged;
         public event Action OnHardwareTopologyChanged;
@@ -393,6 +394,7 @@ namespace TacticalFPS
                 if (kb.digit5Key.wasPressedThisFrame) { OnSelectWeaponIndex?.Invoke(4); kbmEventThisFrame = true; }
                 if (kb.tKey.wasPressedThisFrame) { OnToggleSuppressorPressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.vKey.wasPressedThisFrame || kb.iKey.wasPressedThisFrame) { OnInspectPressed?.Invoke(); kbmEventThisFrame = true; }
+                if (kb.gKey.wasPressedThisFrame) { OnGrenadePressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.fKey.wasPressedThisFrame) { OnInteractPressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.spaceKey.wasPressedThisFrame) { OnJumpPressed?.Invoke(); kbmEventThisFrame = true; }
                 if (kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame)
@@ -463,6 +465,7 @@ namespace TacticalFPS
                 if (gp.buttonNorth.wasPressedThisFrame) OnInteractPressed?.Invoke();
                 if (gp.dpad.up.wasPressedThisFrame) OnSwapWeaponPressed?.Invoke();
                 if (gp.dpad.down.wasPressedThisFrame) OnToggleSuppressorPressed?.Invoke();
+                if (gp.dpad.right.wasPressedThisFrame) OnGrenadePressed?.Invoke();
                 if (gp.buttonEast.wasPressedThisFrame) ToggleCrouch();
                 if (gp.buttonSouth.wasPressedThisFrame) OnJumpPressed?.Invoke();
                 if (gp.leftShoulder.isPressed) keyLean -= 1f;
@@ -593,6 +596,7 @@ namespace TacticalFPS
         public void TriggerInteract() => OnInteractPressed?.Invoke();
         public void TriggerJump() => OnJumpPressed?.Invoke();
         public void TriggerInspect() => OnInspectPressed?.Invoke();
+        public void TriggerGrenade() => OnGrenadePressed?.Invoke();
 
         public void SetFire(bool firing)
         {

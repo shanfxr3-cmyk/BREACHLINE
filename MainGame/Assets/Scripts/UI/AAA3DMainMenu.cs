@@ -32,6 +32,7 @@ namespace TacticalFPS
         [SerializeField] private Animator heroAnimator;
         [SerializeField] private Transform weaponPivot;
         [SerializeField] private WeaponConfig[] arsenal;
+        [SerializeField] private GameObject[] kinemationWeaponPrefabs;
         [SerializeField] private Material defaultWeaponMaterial;
 
         [Header("Camera Framing Anchors")]
@@ -586,13 +587,35 @@ namespace TacticalFPS
 
         private void SpawnArmoryWeapon(int index)
         {
-            if (weaponPivot == null || arsenal == null || arsenal.Length == 0) return;
+            if (weaponPivot == null) return;
             for (int i = weaponPivot.childCount - 1; i >= 0; i--)
                 Destroy(weaponPivot.GetChild(i).gameObject);
 
-            WeaponConfig cfg = arsenal[Mathf.Clamp(index, 0, arsenal.Length - 1)];
-            if (cfg == null) return;
-            _previewSuppressed = cfg.supportsSuppressor && cfg.startSuppressed;
+            if (kinemationWeaponPrefabs != null && kinemationWeaponPrefabs.Length > 0)
+            {
+                GameObject prefab = kinemationWeaponPrefabs[Mathf.Abs(index) % kinemationWeaponPrefabs.Length];
+                if (prefab != null)
+                {
+                    var inst = Instantiate(prefab, weaponPivot);
+                    inst.SetActive(true);
+                    foreach (var mb in inst.GetComponentsInChildren<MonoBehaviour>(true))
+                        mb.enabled = false;
+                    foreach (var anim in inst.GetComponentsInChildren<Animator>(true))
+                        anim.enabled = false;
+                    foreach (var aud in inst.GetComponentsInChildren<AudioSource>(true))
+                        aud.enabled = false;
+                    inst.transform.localPosition = Vector3.zero;
+                    inst.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                    inst.transform.localScale = Vector3.one * 1.65f;
+                }
+            }
+
+            if (arsenal != null && arsenal.Length > 0)
+            {
+                WeaponConfig cfg = arsenal[Mathf.Clamp(index, 0, arsenal.Length - 1)];
+                if (cfg != null)
+                    _previewSuppressed = cfg.supportsSuppressor && cfg.startSuppressed;
+            }
         }
 
         private void RefreshArmoryStats()

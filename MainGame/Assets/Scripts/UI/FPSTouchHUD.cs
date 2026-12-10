@@ -601,6 +601,11 @@ namespace TacticalFPS
                 new Color(0.12f, 0.38f, 0.24f, 0.44f), new Color(0.35f, 0.88f, 0.56f, 0.56f),
                 down => { if (down) FPSInputHub.Instance?.TriggerInteract(); }, toggle: false);
 
+            CreateCircleButton(touchGroupGo.transform, "Btn_Grenade", font, "GRN", null,
+                new Vector2(1f, 0f), new Vector2(-260f, 425f), 84f,
+                new Color(0.28f, 0.16f, 0.08f, 0.44f), new Color(0.96f, 0.62f, 0.24f, 0.65f),
+                down => { if (down) FPSInputHub.Instance?.TriggerGrenade(); }, toggle: false);
+
             CreatePillButton(touchGroupGo.transform, "Btn_Supp", font, "SUPP", ProceduralUISprites.IconSuppressor,
                 new Vector2(1f, 0f), new Vector2(-455f, 128f), new Vector2(102f, 44f),
                 new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
