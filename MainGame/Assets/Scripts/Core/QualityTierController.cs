@@ -163,14 +163,14 @@ namespace GTA.Mobile
             QualitySettings.skinWeights = tier == GraphicsTier.Low ? SkinWeights.TwoBones : SkinWeights.FourBones;
             QualitySettings.softParticles = tier != GraphicsTier.Low;
             QualitySettings.realtimeReflectionProbes = tier == GraphicsTier.High;
-            QualitySettings.anisotropicFiltering = tier == GraphicsTier.Low ? AnisotropicFiltering.Disable : AnisotropicFiltering.ForceEnable;
-            int maxAniso = tier == GraphicsTier.Low ? 0 : (tier == GraphicsTier.Medium ? 8 : 16);
-            Texture.SetGlobalAnisotropicFilteringLimits(tier == GraphicsTier.Low ? 0 : 1, maxAniso);
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+            int maxAniso = tier == GraphicsTier.Low ? 2 : (tier == GraphicsTier.Medium ? 8 : 16);
+            Texture.SetGlobalAnisotropicFilteringLimits(1, maxAniso);
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp != null)
             {
-                float defaultScale = tier == GraphicsTier.Low ? 0.68f : (tier == GraphicsTier.Medium ? 0.88f : 1.00f);
+                float defaultScale = tier == GraphicsTier.Low ? 0.75f : (tier == GraphicsTier.Medium ? 0.88f : 1.00f);
                 urp.renderScale = _overrideRenderScale > 0.1f ? _overrideRenderScale : defaultScale;
                 urp.supportsHDR = tier != GraphicsTier.Low;
                 urp.msaaSampleCount = tier == GraphicsTier.High ? 4 : (tier == GraphicsTier.Medium ? 2 : 1);

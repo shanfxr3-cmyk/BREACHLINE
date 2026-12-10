@@ -34,7 +34,7 @@ namespace TacticalFPS
         public event Action OnSettingsChanged;
 
         // PlayerPrefs Keys
-        private const string K_Initialized = "BL_SettingsInit_v4";
+        private const string K_Initialized = "BL_SettingsInit_v5";
         private const string K_Preset = "GTA_GraphicsTier";
         private const string K_ResScale = "BL_ResScale";
         private const string K_TargetFps = "BL_TargetFps";
@@ -310,7 +310,7 @@ namespace TacticalFPS
         {
             switch (tier)
             {
-                case GraphicsTier.Low: return 0.68f;
+                case GraphicsTier.Low: return 0.75f;
                 case GraphicsTier.Medium: return 0.88f;
                 default: return 1.00f;
             }

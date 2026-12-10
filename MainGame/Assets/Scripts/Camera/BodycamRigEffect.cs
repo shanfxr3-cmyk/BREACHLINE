@@ -128,17 +128,17 @@ namespace TacticalFPS
                 if (cam != null)
                 {
                     // Subtle bodycam iris adaptation without blowing out sunlit highlights
-                    float baseExp = 0.0f;
+                    float baseExp = 0.38f;
                     if (Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit hit, 14f, ~0, QueryTriggerInteraction.Ignore))
                     {
                         float distFactor = 1f - Mathf.Clamp01(hit.distance / 14f);
-                        baseExp = Mathf.Lerp(0.04f, 0.10f, distFactor);
+                        baseExp = Mathf.Lerp(0.38f, 0.52f, distFactor);
                     }
                     else
                     {
-                        baseExp = 0.04f;
+                        baseExp = 0.38f;
                     }
-                    _targetExposure = Mathf.Lerp(0.0f, baseExp, intensity);
+                    _targetExposure = Mathf.Lerp(0.32f, baseExp, intensity);
                 }
             }
 
@@ -214,9 +214,9 @@ namespace TacticalFPS
 
             if (!profile.TryGet(out _smh)) _smh = profile.Add<ShadowsMidtonesHighlights>(true);
             _smh.active = true;
-            _smh.shadows.Override(new Vector4(0.95f, 0.97f, 1.02f, -0.02f));
+            _smh.shadows.Override(new Vector4(1.00f, 1.00f, 1.02f, 0.02f));
             _smh.midtones.Override(new Vector4(1.00f, 1.00f, 1.00f, 0.00f));
-            _smh.highlights.Override(new Vector4(1.04f, 1.02f, 0.98f, 0.02f));
+            _smh.highlights.Override(new Vector4(1.04f, 1.02f, 0.98f, 0.03f));
 
             if (!profile.TryGet(out _whiteBalance)) _whiteBalance = profile.Add<WhiteBalance>(true);
             _whiteBalance.active = true;
@@ -266,19 +266,19 @@ namespace TacticalFPS
 
             _vignette.active = active;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));
-            _vignette.intensity.Override(0.16f * intensity);
+            _vignette.intensity.Override(0.10f * intensity);
             _vignette.smoothness.Override(0.45f);
             _vignette.rounded.Override(true);
 
             _grain.active = isMedOrHigh && active;
             _grain.type.Override(FilmGrainLookup.Medium3);
-            _grain.intensity.Override(0.10f * intensity);
+            _grain.intensity.Override(0.08f * intensity);
             _grain.response.Override(0.8f);
 
             _colorAdj.active = true;
-            _colorAdj.postExposure.Override(0.04f);
-            _colorAdj.contrast.Override(Mathf.Lerp(6f, 10f, intensity));
-            _colorAdj.saturation.Override(Mathf.Lerp(4f, -2f, intensity));
+            _colorAdj.postExposure.Override(0.38f);
+            _colorAdj.contrast.Override(Mathf.Lerp(4f, 7f, intensity));
+            _colorAdj.saturation.Override(Mathf.Lerp(4f, 0f, intensity));
         }
 
         private void BuildTimestampOverlay()

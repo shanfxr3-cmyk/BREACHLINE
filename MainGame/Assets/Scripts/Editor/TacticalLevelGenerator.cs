@@ -75,23 +75,23 @@ namespace GTA.Editor
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = hasWarehouse ? new Color(0.44f, 0.49f, 0.57f, 1f) : new Color(0.76f, 0.81f, 0.88f, 1f);
-            RenderSettings.ambientEquatorColor = hasWarehouse ? new Color(0.34f, 0.37f, 0.42f, 1f) : new Color(0.68f, 0.70f, 0.74f, 1f);
-            RenderSettings.ambientGroundColor = hasWarehouse ? new Color(0.24f, 0.25f, 0.28f, 1f) : new Color(0.56f, 0.58f, 0.62f, 1f);
-            RenderSettings.ambientIntensity = hasWarehouse ? 0.62f : 0.96f;
+            RenderSettings.ambientSkyColor = hasWarehouse ? new Color(0.68f, 0.74f, 0.82f, 1f) : new Color(0.76f, 0.81f, 0.88f, 1f);
+            RenderSettings.ambientEquatorColor = hasWarehouse ? new Color(0.54f, 0.58f, 0.64f, 1f) : new Color(0.68f, 0.70f, 0.74f, 1f);
+            RenderSettings.ambientGroundColor = hasWarehouse ? new Color(0.38f, 0.40f, 0.44f, 1f) : new Color(0.56f, 0.58f, 0.62f, 1f);
+            RenderSettings.ambientIntensity = hasWarehouse ? 1.05f : 1.05f;
 
-            // Blend outer horizon smoothly while keeping interior warehouse moody and high-contrast
+            // Blend outer horizon smoothly while keeping interior warehouse clear and crisp
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = hasWarehouse ? new Color(0.32f, 0.35f, 0.40f, 1f) : new Color(0.86f, 0.89f, 0.93f, 1f);
-            RenderSettings.fogStartDistance = hasWarehouse ? 42f : 65f;
-            RenderSettings.fogEndDistance = hasWarehouse ? 135f : 190f;
+            RenderSettings.fogColor = hasWarehouse ? new Color(0.42f, 0.46f, 0.52f, 1f) : new Color(0.86f, 0.89f, 0.93f, 1f);
+            RenderSettings.fogStartDistance = hasWarehouse ? 50f : 65f;
+            RenderSettings.fogEndDistance = hasWarehouse ? 155f : 190f;
 
             var sunGo = new GameObject("Sun_DirectionalLight");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = hasWarehouse ? new Color(0.94f, 0.95f, 0.98f, 1f) : new Color(1.0f, 0.97f, 0.92f, 1f);
-            sun.intensity = hasWarehouse ? 0.85f : 1.25f;
+            sun.color = hasWarehouse ? new Color(0.98f, 0.97f, 0.96f, 1f) : new Color(1.0f, 0.97f, 0.92f, 1f);
+            sun.intensity = hasWarehouse ? 1.45f : 1.35f;
             sun.shadows = LightShadows.Hard;
             sun.shadowStrength = hasWarehouse ? 0.42f : 0.56f;
             sun.shadowBias = hasWarehouse ? 0.065f : 0.025f;
