@@ -800,16 +800,11 @@ namespace TacticalFPS
 
             EnsureTacticalLaser();
             Camera cam = fpsController != null ? fpsController.FPSCamera : Camera.main;
-            Vector3 rayOrigin = !showBeam && cam != null ? cam.transform.position : view.LaserPoint.position;
             Vector3 origin = view.LaserPoint.position;
-            Vector3 dir = view.LaserPoint.forward;
-            if (cam != null)
-            {
-                Vector3 aimTarget = Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit aimHit, 46f, _laserMask, QueryTriggerInteraction.Ignore)
-                    ? aimHit.point
-                    : (cam.transform.position + cam.transform.forward * 36f);
-                dir = (aimTarget - rayOrigin).normalized;
-            }
+            Vector3 rayOrigin = !showBeam && cam != null ? cam.transform.position : origin;
+            Vector3 dir = showBeam
+                ? view.LaserPoint.forward
+                : (cam != null ? cam.transform.forward : view.LaserPoint.forward);
 
             bool hitSurface = Physics.Raycast(rayOrigin, dir, out RaycastHit beamHit, 48f, _laserMask, QueryTriggerInteraction.Ignore);
             Vector3 endPt = hitSurface ? beamHit.point : (rayOrigin + dir * 28f);

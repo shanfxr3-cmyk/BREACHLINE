@@ -710,16 +710,20 @@ namespace GTA.Editor
                     out lensBoundsW, out hasLens);
             }
 
-            // Compute true +Z (muzzle forward) and +Y (scope up) in world space from actual rifle submesh landmarks
-            Vector3 fwd = hasSilencer
+            // Compute exact +Z (barrel bore via suppressor cylinder axis) and +Y (plumb EOTech vertical, zero Pmag pitch/roll bias)
+            Vector3 fallbackFwd = hasSilencer
                 ? (silencerBoundsW.center - rifleBoundsW.center)
                 : rifleBoundsW.extents;
-            if (fwd.sqrMagnitude < 1e-6f) fwd = Vector3.forward;
-            fwd.Normalize();
+            if (fallbackFwd.sqrMagnitude < 1e-6f) fallbackFwd = Vector3.forward;
+            fallbackFwd.Normalize();
 
-            Vector3 upHint = (hasScope && hasPmag)
-                ? (scopeBoundsW.center - pmagBoundsW.center)
-                : Vector3.up;
+            Vector3 fwd = (hasSilencer && suppressorGo != null)
+                ? ComputePrincipalAxisWorld(suppressorGo.GetComponent<SkinnedMeshRenderer>(), fallbackFwd)
+                : fallbackFwd;
+
+            Vector3 upHint = (hasScope && hasSilencer)
+                ? (scopeBoundsW.center - silencerBoundsW.center)
+                : ((hasScope && hasPmag) ? (scopeBoundsW.center - pmagBoundsW.center) : Vector3.up);
             if (upHint.sqrMagnitude < 1e-6f) upHint = Vector3.up;
             upHint.Normalize();
             Vector3.OrthoNormalize(ref fwd, ref upHint);
@@ -743,7 +747,7 @@ namespace GTA.Editor
             }
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
-            if (armsSmr != null) ExtendOpenArmSleeves(armsSmr);
+            if (armsSmr != null) CapOpenArmCuffs(armsSmr);
 
             // Measure true EOTech lens & housing bounds (never encapsulated with full-rifle vertices)
             Bounds preScopeB = hasScope
@@ -762,9 +766,9 @@ namespace GTA.Editor
 
             Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preWindowCenter);
             Vector3 hipOffset = new Vector3(
-                0.110f - scopeLocalPre.x,
-                -0.038f - scopeLocalPre.y,
-                0.460f - scopeLocalPre.z);
+                0.120f - scopeLocalPre.x,
+                -0.045f - scopeLocalPre.y,
+                0.415f - scopeLocalPre.z);
             visualRoot.transform.localPosition = hipOffset;
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
@@ -825,9 +829,9 @@ namespace GTA.Editor
             var laserGo = new GameObject("LaserPoint");
             laserGo.transform.SetParent(rifBone, false);
             laserGo.transform.position = root.transform.TransformPoint(new Vector3(
-                alignedRifleB.center.x + 0.034f,
-                muzzleY + 0.014f,
-                (hasSilencer ? alignedSuppB.min.z : alignedRifleB.max.z) - 0.14f));
+                muzzleX + 0.026f,
+                muzzleY + 0.012f,
+                alignedRifleB.max.z - 0.08f));
             laserGo.transform.rotation = root.transform.rotation;
 
             var ejectGo = new GameObject("EjectPoint");
@@ -1135,7 +1139,56 @@ namespace GTA.Editor
             return mat;
         }
 
-        private static void ExtendOpenArmSleeves(SkinnedMeshRenderer armsSmr)
+        private static Vector3 ComputePrincipalAxisWorld(SkinnedMeshRenderer smr, Vector3 fallbackDir)
+        {
+            if (smr == null || smr.sharedMesh == null) return fallbackDir;
+            Mesh m = smr.sharedMesh;
+            Vector3[] verts = BakeSkinnedLocalVertices(smr, out Matrix4x4 l2w);
+            if (verts.Length == 0 || m.subMeshCount == 0) return fallbackDir;
+
+            var uniq = new HashSet<int>();
+            var pts = new List<Vector3>();
+            Vector3 mean = Vector3.zero;
+            for (int s = 0; s < m.subMeshCount; s++)
+            {
+                int[] tris = m.GetTriangles(s);
+                for (int i = 0; i < tris.Length; i++)
+                {
+                    int vi = tris[i];
+                    if ((uint)vi < (uint)verts.Length && uniq.Add(vi))
+                    {
+                        Vector3 wp = l2w.MultiplyPoint3x4(verts[vi]);
+                        pts.Add(wp);
+                        mean += wp;
+                    }
+                }
+            }
+            if (pts.Count < 4) return fallbackDir;
+            mean /= pts.Count;
+
+            float xx = 0f, xy = 0f, xz = 0f, yy = 0f, yz = 0f, zz = 0f;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                Vector3 d = pts[i] - mean;
+                xx += d.x * d.x; xy += d.x * d.y; xz += d.x * d.z;
+                yy += d.y * d.y; yz += d.y * d.z; zz += d.z * d.z;
+            }
+
+            Vector3 axis = fallbackDir.normalized;
+            for (int iter = 0; iter < 16; iter++)
+            {
+                Vector3 next = new Vector3(
+                    xx * axis.x + xy * axis.y + xz * axis.z,
+                    xy * axis.x + yy * axis.y + yz * axis.z,
+                    xz * axis.x + yz * axis.y + zz * axis.z);
+                if (next.sqrMagnitude < 1e-12f) break;
+                axis = next.normalized;
+            }
+            if (Vector3.Dot(axis, fallbackDir) < 0f) axis = -axis;
+            return axis;
+        }
+
+        private static void CapOpenArmCuffs(SkinnedMeshRenderer armsSmr)
         {
             if (armsSmr == null || armsSmr.sharedMesh == null) return;
             Mesh src = armsSmr.sharedMesh;
@@ -1159,10 +1212,8 @@ namespace GTA.Editor
                 else if (bn == "forearm_r") forearmR = b;
             }
 
-            Vector3 dirLMesh = Vector3.zero, dirRMesh = Vector3.zero;
-            float stepScaleL = 1f, stepScaleR = 1f;
-            ComputeSleeveExtAxis(bones, bindPoses, armsSmr.transform, upArmL, forearmL, out dirLMesh, out stepScaleL);
-            ComputeSleeveExtAxis(bones, bindPoses, armsSmr.transform, upArmR, forearmR, out dirRMesh, out stepScaleR);
+            ComputeSleeveExtAxis(bones, bindPoses, armsSmr.transform, upArmL, forearmL, out Vector3 dirLMesh, out float stepScaleL);
+            ComputeSleeveExtAxis(bones, bindPoses, armsSmr.transform, upArmR, forearmR, out Vector3 dirRMesh, out float stepScaleR);
             if (dirLMesh.sqrMagnitude < 1e-6f && dirRMesh.sqrMagnitude < 1e-6f) return;
 
             Vector3[] srcVerts = src.vertices;
@@ -1173,7 +1224,7 @@ namespace GTA.Editor
             bool hasTans = srcTans != null && srcTans.Length == srcVerts.Length;
             bool hasUvs = srcUvs != null && srcUvs.Length == srcVerts.Length;
 
-            var sideMask = new int[srcVerts.Length]; // 1 = left cuff, 2 = right cuff
+            var sideMask = new int[srcVerts.Length];
             for (int v = 0; v < bw.Length; v++)
             {
                 float wl = SumFlagWeight(bw[v], upperLeftFlags);
@@ -1182,7 +1233,6 @@ namespace GTA.Editor
                 else if (wr > 0.35f) sideMask[v] = 2;
             }
 
-            // Spatial weld key handles split UVs so internal UV seams aren't mistaken for open cuffs
             float weldScale = Mathf.Clamp(1000f / Mathf.Max(0.1f, stepScaleL), 100f, 100000f);
             var posKeyMap = new Dictionary<Vector3Int, int>(srcVerts.Length);
             var vertPosId = new int[srcVerts.Length];
@@ -1241,8 +1291,8 @@ namespace GTA.Editor
             var weights = new List<BoneWeight>(bw);
             var extraTris = new List<int>();
 
-            EmitSleeveSkirt(leftLoopEdges, leftCenter, dirLMesh, stepScaleL, verts, norms, tans, uvs, weights, extraTris);
-            EmitSleeveSkirt(rightLoopEdges, rightCenter, dirRMesh, stepScaleR, verts, norms, tans, uvs, weights, extraTris);
+            EmitSleeveCap(leftLoopEdges, leftCenter, verts, norms, tans, uvs, weights, extraTris);
+            EmitSleeveCap(rightLoopEdges, rightCenter, verts, norms, tans, uvs, weights, extraTris);
 
             if (extraTris.Count == 0) return;
 
@@ -1277,6 +1327,27 @@ namespace GTA.Editor
             SaveMeshAsset(ext, $"{MeshFolder}/Arm3_CleanArmsMesh.asset");
             armsSmr.sharedMesh = ext;
             armsSmr.localBounds = ext.bounds;
+        }
+
+        private static void EmitSleeveCap(
+            List<(int a, int b)> edges, Vector3 cuffCenter,
+            List<Vector3> verts, List<Vector3> norms, List<Vector4> tans, List<Vector2> uvs,
+            List<BoneWeight> weights, List<int> outTris)
+        {
+            if (edges.Count == 0) return;
+            int refIdx = edges[0].a;
+            int capCenterIdx = verts.Count;
+            verts.Add(cuffCenter);
+            if (norms != null) norms.Add(norms[refIdx]);
+            if (tans != null) tans.Add(tans[refIdx]);
+            if (uvs != null) uvs.Add(uvs[refIdx]);
+            weights.Add(weights[refIdx]);
+
+            for (int i = 0; i < edges.Count; i++)
+            {
+                var (a, b) = edges[i];
+                outTris.Add(b); outTris.Add(a); outTris.Add(capCenterIdx);
+            }
         }
 
         private static float SumFlagWeight(BoneWeight w, bool[] flags)
@@ -1333,50 +1404,6 @@ namespace GTA.Editor
             {
                 rightEdges.Add((a, b));
                 rSum += verts[a] + verts[b]; rCnt += 2;
-            }
-        }
-
-        private static void EmitSleeveSkirt(
-            List<(int a, int b)> edges, Vector3 cuffCenter, Vector3 dirMesh, float unitsPerMeter,
-            List<Vector3> verts, List<Vector3> norms, List<Vector4> tans, List<Vector2> uvs,
-            List<BoneWeight> weights, List<int> outTris)
-        {
-            if (edges.Count == 0 || dirMesh.sqrMagnitude < 1e-6f) return;
-
-            var midMap = new Dictionary<int, int>();
-            var farMap = new Dictionary<int, int>();
-            float dist1 = 0.14f * unitsPerMeter;
-            float dist2 = 0.30f * unitsPerMeter;
-
-            int GetExtrudedVert(int srcIdx, Dictionary<int, int> cache, float dist, float radialTaper)
-            {
-                if (cache.TryGetValue(srcIdx, out int existing)) return existing;
-                Vector3 p = verts[srcIdx];
-                Vector3 radial = p - cuffCenter;
-                Vector3 newP = cuffCenter + radial * radialTaper + dirMesh * dist;
-                int ni = verts.Count;
-                verts.Add(newP);
-                if (norms != null) norms.Add(norms[srcIdx]);
-                if (tans != null) tans.Add(tans[srcIdx]);
-                if (uvs != null) uvs.Add(uvs[srcIdx]);
-                weights.Add(weights[srcIdx]);
-                cache[srcIdx] = ni;
-                return ni;
-            }
-
-            for (int i = 0; i < edges.Count; i++)
-            {
-                var (a, b) = edges[i];
-                int am = GetExtrudedVert(a, midMap, dist1, 0.90f);
-                int bm = GetExtrudedVert(b, midMap, dist1, 0.90f);
-                int af = GetExtrudedVert(a, farMap, dist2, 0.72f);
-                int bf = GetExtrudedVert(b, farMap, dist2, 0.72f);
-
-                // Flip shared edge (b -> a) so extruded quad normal matches exterior sleeve facing
-                outTris.Add(b); outTris.Add(a); outTris.Add(am);
-                outTris.Add(b); outTris.Add(am); outTris.Add(bm);
-                outTris.Add(bm); outTris.Add(am); outTris.Add(af);
-                outTris.Add(bm); outTris.Add(af); outTris.Add(bf);
             }
         }
 
