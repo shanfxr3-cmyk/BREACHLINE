@@ -85,7 +85,7 @@ namespace GTA.Mobile
             string gpu = (SystemInfo.graphicsDeviceName ?? string.Empty).ToLowerInvariant();
             int ramMb = SystemInfo.systemMemorySize;
 
-            // Very old Adreno 5xx or <=3.5 GB RAM -> LOW; Galaxy A71 (Adreno 618 / 6-8 GB) -> MEDIUM
+            // Very old Adreno 5xx or <=3.5 GB RAM -> LOW; 4-5.5 GB -> MEDIUM; 6 GB+ / Adreno 618+ -> HIGH
             if (gpu.Contains("adreno (tm) 5") ||
                 gpu.Contains("mali-g5") ||
                 ramMb <= 3600)
@@ -93,10 +93,7 @@ namespace GTA.Mobile
                 return GraphicsTier.Low;
             }
 
-            // Mid-range Adreno 61x/620/64x or Mali-G6x/G76/G77 -> MEDIUM
-            if (gpu.Contains("adreno (tm) 61") || gpu.Contains("620") || gpu.Contains("640") || gpu.Contains("642") ||
-                gpu.Contains("mali-g6") || gpu.Contains("mali-g76") || gpu.Contains("mali-g77") ||
-                ramMb <= 8200)
+            if (ramMb <= 5200)
             {
                 return GraphicsTier.Medium;
             }
@@ -162,15 +159,27 @@ namespace GTA.Mobile
             QualitySettings.maximumLODLevel = 0;
             QualitySettings.skinWeights = SkinWeights.FourBones;
             QualitySettings.softParticles = true;
-            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
-            int maxAniso = tier == GraphicsTier.Low ? 2 : (tier == GraphicsTier.Medium ? 4 : 8);
+            QualitySettings.realtimeReflectionProbes = true;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            int maxAniso = tier == GraphicsTier.Low ? 4 : (tier == GraphicsTier.Medium ? 8 : 16);
             Texture.SetGlobalAnisotropicFilteringLimits(1, maxAniso);
 
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            if (urp != null && _overrideRenderScale > 0.1f)
-                urp.renderScale = _overrideRenderScale;
+            if (urp != null)
+            {
+                urp.renderScale = _overrideRenderScale > 0.1f ? _overrideRenderScale : 1.00f;
+                urp.supportsHDR = true;
+                urp.msaaSampleCount = tier == GraphicsTier.High ? 4 : (tier == GraphicsTier.Medium ? 2 : 1);
+                urp.shadowDistance = tier == GraphicsTier.High ? 120f : (tier == GraphicsTier.Medium ? 95f : 75f);
+                urp.shadowCascadeCount = tier == GraphicsTier.High ? 4 : 2;
+                urp.supportsCameraDepthTexture = true;
+                urp.supportsCameraOpaqueTexture = true;
+                SetUrpProp(urp, "mainLightShadowmapResolution", tier == GraphicsTier.High ? 2048 : 1024);
+                SetUrpProp(urp, "additionalLightsShadowmapResolution", tier == GraphicsTier.High ? 1024 : 512);
+                SetUrpProp(urp, "supportsSoftShadows", true);
+            }
             bool hdr = urp != null ? urp.supportsHDR : true;
-            bool msaa = urp != null ? urp.msaaSampleCount > 1 : (tier != GraphicsTier.Low);
+            bool msaa = urp != null ? urp.msaaSampleCount > 1 : true;
 
             AntialiasingMode aa = tier == GraphicsTier.High
                 ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
@@ -216,6 +225,14 @@ namespace GTA.Mobile
 
             OnTierChanged?.Invoke(tier);
             Debug.Log($"[QualityTierController] Tier={tier}, TargetFPS={TargetFrameRate}, RenderScale={CurrentRenderScale:F2}, HDR={hdr}, MSAA={msaa}");
+        }
+
+        private static void SetUrpProp(UniversalRenderPipelineAsset urp, string propName, object value)
+        {
+            var p = typeof(UniversalRenderPipelineAsset).GetProperty(propName,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            if (p != null && p.CanWrite)
+                p.SetValue(urp, value);
         }
 
         public static string GetShortLabel(GraphicsTier tier)

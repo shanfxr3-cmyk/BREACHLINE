@@ -34,7 +34,7 @@ namespace TacticalFPS
         public event Action OnSettingsChanged;
 
         // PlayerPrefs Keys
-        private const string K_Initialized = "BL_SettingsInit_v2";
+        private const string K_Initialized = "BL_SettingsInit_v3";
         private const string K_Preset = "GTA_GraphicsTier";
         private const string K_ResScale = "BL_ResScale";
         private const string K_TargetFps = "BL_TargetFps";
@@ -82,9 +82,9 @@ namespace TacticalFPS
         public TelemetryDisplayMode TelemetryMode { get; private set; } = TelemetryDisplayMode.GameplayOnly;
 
         // Graphics
-        public GraphicsTier QualityPreset { get; private set; } = GraphicsTier.Medium;
+        public GraphicsTier QualityPreset { get; private set; } = GraphicsTier.High;
         public int ShadowMode { get; private set; } = 2; // 0=Off, 1=Hard, 2=Soft
-        public int AntiAliasing { get; private set; } = 1; // 0=Off, 1=FXAA, 2=SMAA
+        public int AntiAliasing { get; private set; } = 2; // 0=Off, 1=FXAA, 2=SMAA
         public float FieldOfView { get; private set; } = 68f;
         public float BodycamIntensity { get; private set; } = 0.75f;
         public int FxDensity { get; private set; } = 1; // 0=Reduced, 1=Standard, 2=High
@@ -277,7 +277,7 @@ namespace TacticalFPS
             AntiAliasing = rec == GraphicsTier.High ? 2 : 1;
             FieldOfView = 68f;
             BodycamIntensity = 0.75f;
-            FxDensity = rec == GraphicsTier.Low ? 1 : 2;
+            FxDensity = 2;
 
             TouchSensitivity = 0.22f;
             AdsSensMultiplier = 0.55f;

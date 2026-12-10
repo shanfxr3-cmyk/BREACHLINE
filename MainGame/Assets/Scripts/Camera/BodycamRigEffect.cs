@@ -31,6 +31,9 @@ namespace TacticalFPS
         private FilmGrain _grain;
         private ColorAdjustments _colorAdj;
         private Bloom _bloom;
+        private ChromaticAberration _chromatic;
+        private ShadowsMidtonesHighlights _smh;
+        private WhiteBalance _whiteBalance;
 
         private float _noiseSeed;
         private float _currentExposure = 0.25f;
@@ -198,12 +201,27 @@ namespace TacticalFPS
             if (!profile.TryGet(out _colorAdj)) _colorAdj = profile.Add<ColorAdjustments>(true);
 
             if (!profile.TryGet(out _bloom)) _bloom = profile.Add<Bloom>(true);
-            _bloom.active = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low;
-            _bloom.threshold.Override(1.15f);
-            _bloom.intensity.Override(0.20f);
-            _bloom.scatter.Override(0.62f);
-            _bloom.clamp.Override(1.8f);
-            _bloom.highQualityFiltering.Override(_bloom.active);
+            _bloom.active = true;
+            _bloom.threshold.Override(1.05f);
+            _bloom.intensity.Override(0.28f);
+            _bloom.scatter.Override(0.66f);
+            _bloom.clamp.Override(2.4f);
+            _bloom.highQualityFiltering.Override(true);
+
+            if (!profile.TryGet(out _chromatic)) _chromatic = profile.Add<ChromaticAberration>(true);
+            _chromatic.active = true;
+            _chromatic.intensity.Override(0.055f);
+
+            if (!profile.TryGet(out _smh)) _smh = profile.Add<ShadowsMidtonesHighlights>(true);
+            _smh.active = true;
+            _smh.shadows.Override(new Vector4(0.95f, 0.97f, 1.02f, -0.02f));
+            _smh.midtones.Override(new Vector4(1.00f, 1.00f, 1.00f, 0.00f));
+            _smh.highlights.Override(new Vector4(1.04f, 1.02f, 0.98f, 0.02f));
+
+            if (!profile.TryGet(out _whiteBalance)) _whiteBalance = profile.Add<WhiteBalance>(true);
+            _whiteBalance.active = true;
+            _whiteBalance.temperature.Override(-4f);
+            _whiteBalance.tint.Override(2f);
 
             if (!profile.TryGet(out SplitToning split)) split = profile.Add<SplitToning>(true);
             split.active = true;
@@ -233,9 +251,18 @@ namespace TacticalFPS
 
             if (_bloom != null)
             {
-                _bloom.active = isMedOrHigh;
-                _bloom.highQualityFiltering.Override(isMedOrHigh);
+                _bloom.active = true;
+                _bloom.highQualityFiltering.Override(true);
             }
+
+            if (_chromatic != null)
+            {
+                _chromatic.active = active && isMedOrHigh;
+                _chromatic.intensity.Override(0.055f * intensity);
+            }
+
+            if (_smh != null) _smh.active = true;
+            if (_whiteBalance != null) _whiteBalance.active = true;
 
             _vignette.active = active;
             _vignette.color.Override(new Color(0.02f, 0.02f, 0.03f, 1f));
