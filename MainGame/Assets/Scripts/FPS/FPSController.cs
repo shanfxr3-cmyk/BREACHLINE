@@ -65,7 +65,6 @@ namespace TacticalFPS
         private readonly HashSet<Transform> _allowedHandBones = new HashSet<Transform>();
         private readonly List<Renderer> _fpsVisibleBodyRenderers = new List<Renderer>();
         private bool _builtFpsArms;
-        private Arm3ViewmodelController _activeArm3Viewmodel;
 
         private float _camYaw;
         private float _camPitch;
@@ -159,33 +158,8 @@ namespace TacticalFPS
             }
         }
 
-        public void SetExternalViewmodelActive(bool active, Arm3ViewmodelController arm3)
-        {
-            _activeArm3Viewmodel = active ? arm3 : null;
-            for (int i = 0; i < _fpsVisibleBodyRenderers.Count; i++)
-            {
-                Renderer r = _fpsVisibleBodyRenderers[i];
-                if (r == null) continue;
-                if (active)
-                {
-                    r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
-                }
-                else
-                {
-                    bool offShadow = r.name.EndsWith("_FPSVisible") || r.name.StartsWith("FPS_");
-                    r.shadowCastingMode = offShadow ? ShadowCastingMode.Off : ShadowCastingMode.On;
-                }
-            }
-        }
-
         public void TriggerInspect()
         {
-            if (_activeArm3Viewmodel != null)
-            {
-                if (_adsBlend < 0.25f && _reloadAnimEndTime < Time.time)
-                    _activeArm3Viewmodel.NotifyInspect();
-                return;
-            }
             if (_adsBlend < 0.25f && _reloadAnimEndTime < Time.time)
                 _inspectTimer = 2.6f;
         }
@@ -195,16 +169,12 @@ namespace TacticalFPS
             _inspectTimer = 0f;
             _reloadAnimDuration = Mathf.Clamp(duration, 0.5f, 2.5f);
             _reloadAnimEndTime = Time.time + _reloadAnimDuration;
-            if (_activeArm3Viewmodel != null)
-                _activeArm3Viewmodel.NotifyReload(_reloadAnimDuration);
         }
 
         public void NotifyDrawTilt()
         {
             _inspectTimer = 0f;
             _drawAnimEndTime = Time.time + 0.28f;
-            if (_activeArm3Viewmodel != null)
-                _activeArm3Viewmodel.NotifyDraw();
         }
 
         private void ResolveBonesAndMeshes()
@@ -264,7 +234,7 @@ namespace TacticalFPS
                 {
                     if (r.name.EndsWith("_FPSVisible"))
                     {
-                        r.shadowCastingMode = _activeArm3Viewmodel != null ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.Off;
+                        r.shadowCastingMode = ShadowCastingMode.Off;
                         if (!_fpsVisibleBodyRenderers.Contains(r)) _fpsVisibleBodyRenderers.Add(r);
                         visibleArmMeshes++;
                         hasForearmMesh = true;
@@ -311,7 +281,7 @@ namespace TacticalFPS
                 bool finalShadowsOnly = renderers.Length <= 2 || !keepVisible;
                 if (!finalShadowsOnly && !_fpsVisibleBodyRenderers.Contains(r))
                     _fpsVisibleBodyRenderers.Add(r);
-                r.shadowCastingMode = (finalShadowsOnly || _activeArm3Viewmodel != null) ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
+                r.shadowCastingMode = finalShadowsOnly ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
             }
 
             if (visibleArmMeshes == 0)
@@ -806,22 +776,6 @@ namespace TacticalFPS
             float recoilDecay = Mathf.Lerp(16f, 21f, _adsBlend) * Time.deltaTime;
             _recoilPosOffset = Vector3.Lerp(_recoilPosOffset, Vector3.zero, recoilDecay);
             _recoilRotOffset = Vector3.Lerp(_recoilRotOffset, Vector3.zero, recoilDecay);
-
-            if (_activeArm3Viewmodel != null)
-            {
-                aimRoot.localPosition = Vector3.zero;
-                aimRoot.localRotation = Quaternion.identity;
-                _activeArm3Viewmodel.SetLocomotionAndADS(
-                    NormalizedMoveSpeed,
-                    input != null && input.IsSprinting,
-                    input != null && input.IsAiming,
-                    _adsBlend,
-                    _wallLowerBlend,
-                    _lookSway,
-                    _recoilPosOffset,
-                    _recoilRotOffset);
-                return;
-            }
 
             float targetStrafeRoll = input != null ? -input.MoveInput.x * Mathf.Lerp(3.2f, 0.9f, _adsBlend) : 0f;
             _strafeRoll = Mathf.Lerp(_strafeRoll, targetStrafeRoll, 10f * Time.deltaTime);

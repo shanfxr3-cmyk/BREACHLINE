@@ -41,7 +41,6 @@ namespace GTA.Editor
             GenerateKitMaterials();
             EnsureSharedResourceMaterials();
             SyncExternalModelsAndMaterials();
-            Arm3ViewmodelBaker.BakeAll();
             BakeBundledWeaponPrefabs();
             GenerateDefaultUIInputActions();
 

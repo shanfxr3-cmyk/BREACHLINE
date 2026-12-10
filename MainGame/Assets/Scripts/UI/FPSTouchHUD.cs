@@ -39,6 +39,7 @@ namespace TacticalFPS
         private bool _hitmarkerCritical;
         private float _crosshairKick;
         private FPSController _fpsController;
+        private BreachlineKinemationPlayerBridge _kinemationBridge;
 
         private Slider _bodycamSlider;
         private Image _sliderFillImg;
@@ -83,6 +84,7 @@ namespace TacticalFPS
             if (weaponController == null) weaponController = FindFirstObjectByType<WeaponController>();
             if (bodycamEffect == null) bodycamEffect = FindFirstObjectByType<BodycamRigEffect>();
             _fpsController = FindFirstObjectByType<FPSController>();
+            _kinemationBridge = FindFirstObjectByType<BreachlineKinemationPlayerBridge>();
 
             if (_bodycamSlider != null && bodycamEffect != null)
             {
@@ -131,11 +133,14 @@ namespace TacticalFPS
 
             if (_crosshairReticle != null)
             {
-                float adsHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.AdsBlend * 1.45f) : 1f;
-                float sprintHide = _fpsController != null ? Mathf.Clamp01(1f - _fpsController.TacSprintBlend * 0.7f) : 1f;
+                float ads = _kinemationBridge != null ? _kinemationBridge.AdsBlend : (_fpsController != null ? _fpsController.AdsBlend : 0f);
+                float tac = _kinemationBridge != null ? _kinemationBridge.TacSprintBlend : (_fpsController != null ? _fpsController.TacSprintBlend : 0f);
+                float spd = _kinemationBridge != null ? _kinemationBridge.NormalizedMoveSpeed : (_fpsController != null ? _fpsController.NormalizedMoveSpeed : 0f);
+                float adsHide = Mathf.Clamp01(1f - ads * 1.45f);
+                float sprintHide = Mathf.Clamp01(1f - tac * 0.7f);
                 float alpha = (_highContrastHud ? 0.92f : 0.65f) * adsHide * sprintHide;
                 _crosshairReticle.color = new Color(_reticleTint.r, _reticleTint.g, _reticleTint.b, alpha);
-                float moveExpand = _fpsController != null ? _fpsController.NormalizedMoveSpeed * 0.32f : 0f;
+                float moveExpand = spd * 0.32f;
                 _crosshairReticle.rectTransform.localScale = Vector3.one * ((1f + moveExpand + _crosshairKick) * _reticleScale);
             }
 
