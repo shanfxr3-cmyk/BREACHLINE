@@ -497,8 +497,8 @@ namespace KINEMATION.FPSAnimationPack.Scripts.Player
                 float moveSpeed = _smoothGait <= 1f
                     ? _smoothGait * 4.0f
                     : (_smoothGait <= 2f
-                        ? Mathf.Lerp(4.0f, 6.2f, _smoothGait - 1f)
-                        : Mathf.Lerp(6.2f, 7.0f, _smoothGait - 2f));
+                        ? Mathf.Lerp(4.0f, 4.8f, _smoothGait - 1f)
+                        : Mathf.Lerp(4.8f, 5.4f, _smoothGait - 2f));
                 movement *= moveSpeed;
                 _controller.Move(movement * Time.deltaTime);
             }

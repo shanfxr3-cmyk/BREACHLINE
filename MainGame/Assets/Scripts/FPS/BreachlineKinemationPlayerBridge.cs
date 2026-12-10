@@ -190,7 +190,7 @@ namespace TacticalFPS
             {
                 Vector2 move = hub.MoveInput;
                 float sensScale = Mathf.Lerp(1f, _adsSensMultiplier, AdsBlend);
-                Vector2 look = hub.LookDelta * (sensScale * 0.28f);
+                Vector2 look = hub.LookDelta * (sensScale * 1.15f);
 
                 bool aiming = hub.IsAiming;
                 if (aiming && !_wasAiming)
