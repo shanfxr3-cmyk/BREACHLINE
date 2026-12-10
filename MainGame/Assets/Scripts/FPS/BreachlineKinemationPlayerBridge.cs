@@ -80,6 +80,8 @@ namespace TacticalFPS
         private Vector3 _vaultEndPos;
         private float _crouchBlend;
         private float _leanBlend;
+        private float _nextGrenadeTime;
+        private readonly Collider[] _blastColliders = new Collider[24];
 
         private void Awake()
         {
@@ -161,6 +163,7 @@ namespace TacticalFPS
             hub.OnSwapWeaponPressed -= HandleSwapPressed;
             hub.OnJumpPressed -= HandleJumpPressed;
             hub.OnInspectPressed -= HandleInspectPressed;
+            hub.OnGrenadePressed -= HandleGrenadePressed;
             hub.OnToggleSuppressorPressed -= HandleFireModePressed;
 
             if (!subscribe) return;
@@ -170,6 +173,7 @@ namespace TacticalFPS
             hub.OnSwapWeaponPressed += HandleSwapPressed;
             hub.OnJumpPressed += HandleJumpPressed;
             hub.OnInspectPressed += HandleInspectPressed;
+            hub.OnGrenadePressed += HandleGrenadePressed;
             hub.OnToggleSuppressorPressed += HandleFireModePressed;
         }
 
@@ -346,6 +350,29 @@ namespace TacticalFPS
         }
         private void HandleSwapPressed() => fpsPlayer?.TriggerChangeWeapon();
         private void HandleInspectPressed() => fpsPlayer?.TriggerInspect();
+        private void HandleGrenadePressed()
+        {
+            if (fpsPlayer == null || fpsCamera == null || Time.time < _nextGrenadeTime) return;
+            _nextGrenadeTime = Time.time + 1.6f;
+            fpsPlayer.TriggerThrowGrenade();
+            StartCoroutine(SpawnGrenadeDelayed(0.28f));
+        }
+
+        private System.Collections.IEnumerator SpawnGrenadeDelayed(float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            if (fpsCamera == null) yield break;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "FragGrenade";
+            go.transform.position = fpsCamera.transform.position + fpsCamera.transform.forward * 0.55f;
+            go.transform.localScale = Vector3.one * 0.09f;
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = 0.45f;
+            rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            rb.linearVelocity = fpsCamera.transform.forward * 16.5f + Vector3.up * 3.8f;
+            var proj = go.AddComponent<BreachlineExplosiveProjectile>();
+            proj.Init(this, isRocket: false, fuseSeconds: 2.1f, radius: 5.5f, maxDamage: 165f);
+        }
         private void HandleFireModePressed()
         {
             fpsPlayer?.TriggerChangeFireMode();
@@ -450,9 +477,9 @@ namespace TacticalFPS
         {
             if (n.Contains("M1911") || n.Contains("X18") || n.Contains("DGL") || n.Contains("VIPER") || n.Contains("KOLIBRI"))
                 return WeaponCategory.Sidearm;
-            if (n.Contains("MPS5") || n.Contains("PDW") || n.Contains("STRIKER") || n.Contains("KXG"))
+            if (n.Contains("MPS5") || n.Contains("PDW") || n.Contains("STRIKER"))
                 return WeaponCategory.SMG;
-            if (n.Contains("DRAKE"))
+            if (n.Contains("DRAKE") || n.Contains("KXG"))
                 return WeaponCategory.Shotgun;
             if (n.Contains("L96") || n.Contains("KAR98") || n.Contains("SVD") || n.Contains("MK14"))
                 return WeaponCategory.Marksman;
@@ -474,8 +501,22 @@ namespace TacticalFPS
                 ? weapon.aimPoint.position + fpsCamera.transform.forward * 0.25f
                 : fpsCamera.transform.position + fpsCamera.transform.forward * 0.45f;
 
-            for (int p = 0; p < pellets; p++)
-                FireBallisticRay(muzzleStart, dmg, spread, penPower);
+            if (wName.Contains("RPG"))
+            {
+                var rocketGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                rocketGo.name = "RPG_Rocket";
+                Destroy(rocketGo.GetComponent<Collider>());
+                rocketGo.transform.position = muzzleStart;
+                rocketGo.transform.rotation = fpsCamera.transform.rotation;
+                rocketGo.transform.localScale = new Vector3(0.08f, 0.08f, 0.24f);
+                var proj = rocketGo.AddComponent<BreachlineExplosiveProjectile>();
+                proj.Init(this, isRocket: true, fuseSeconds: 4.5f, radius: 6.5f, maxDamage: 220f, hitMask: hitMask);
+            }
+            else
+            {
+                for (int p = 0; p < pellets; p++)
+                    FireBallisticRay(muzzleStart, dmg, spread, penPower);
+            }
 
             FPSTouchHUD.Instance?.PulseCrosshairFire();
             TacticalHapticsManager.Instance?.TriggerWeaponFire(cat, false, weapon.weaponSettings != null ? weapon.weaponSettings.fireRate : 600f);
@@ -662,6 +703,80 @@ namespace TacticalFPS
                     systems[i].Play(true);
                 }
             }
+        }
+
+        public void TriggerExplosion(Vector3 center, float radius, float maxDamage)
+        {
+            SpawnImpactSparks(center, Vector3.up);
+            audioManager?.PlayGunshot(center, WeaponCategory.Shotgun, suppressed: false);
+            AINoiseSystem.EmitNoise(center, 45f, gameObject);
+            TacticalHapticsManager.Instance?.TriggerWeaponFire(WeaponCategory.Shotgun, false, 120f);
+
+            int count = Physics.OverlapSphereNonAlloc(center, radius, _blastColliders, hitMask, QueryTriggerInteraction.Ignore);
+            var hitParents = new HashSet<IDamageable>();
+            for (int i = 0; i < count; i++)
+            {
+                Collider col = _blastColliders[i];
+                if (col == null || col.transform.IsChildOf(transform)) continue;
+                var dmgTarget = col.GetComponentInParent<IDamageable>();
+                if (dmgTarget == null || !hitParents.Add(dmgTarget)) continue;
+
+                float dist = Vector3.Distance(center, col.ClosestPoint(center));
+                float falloff = Mathf.Clamp01(1f - dist / Mathf.Max(0.5f, radius));
+                float dmg = Mathf.Lerp(maxDamage * 0.25f, maxDamage, falloff);
+                Vector3 dir = (col.bounds.center - center).normalized;
+                dmgTarget.ApplyDamage(dmg, col.bounds.center, -dir, dir, HitZoneType.Torso, gameObject);
+                FPSTouchHUD.Instance?.ShowHitMarker(true);
+                MissionManager.Instance?.RegisterHit(false);
+            }
+        }
+    }
+
+    internal sealed class BreachlineExplosiveProjectile : MonoBehaviour
+    {
+        private BreachlineKinemationPlayerBridge _owner;
+        private bool _isRocket;
+        private float _fuseRemaining;
+        private float _radius;
+        private float _maxDamage;
+        private LayerMask _hitMask;
+        private bool _detonated;
+
+        public void Init(BreachlineKinemationPlayerBridge owner, bool isRocket, float fuseSeconds, float radius, float maxDamage, LayerMask hitMask = default)
+        {
+            _owner = owner;
+            _isRocket = isRocket;
+            _fuseRemaining = fuseSeconds;
+            _radius = radius;
+            _maxDamage = maxDamage;
+            _hitMask = hitMask;
+        }
+
+        private void Update()
+        {
+            if (_detonated) return;
+            _fuseRemaining -= Time.deltaTime;
+            if (_isRocket)
+            {
+                float step = 42f * Time.deltaTime;
+                if (Physics.Raycast(transform.position, transform.forward, out RaycastHit hit, step, _hitMask, QueryTriggerInteraction.Ignore))
+                {
+                    Detonate(hit.point + hit.normal * 0.08f);
+                    return;
+                }
+                transform.position += transform.forward * step;
+            }
+            if (_fuseRemaining <= 0f)
+                Detonate(transform.position);
+        }
+
+        private void Detonate(Vector3 pos)
+        {
+            if (_detonated) return;
+            _detonated = true;
+            if (_owner != null)
+                _owner.TriggerExplosion(pos, _radius, _maxDamage);
+            Destroy(gameObject);
         }
     }
 }
