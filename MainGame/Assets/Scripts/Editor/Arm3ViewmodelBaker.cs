@@ -687,7 +687,6 @@ namespace GTA.Editor
             {
                 armsSmr.sharedMaterial = mats.Arms;
                 armsSmr.shadowCastingMode = ShadowCastingMode.Off;
-                TrimArmShoulderFlare(armsSmr);
             }
 
             GameObject suppressorGo = null;
@@ -744,27 +743,28 @@ namespace GTA.Editor
             }
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
+            if (armsSmr != null) ExtendOpenArmSleeves(armsSmr);
 
-            // Measure full EOTech housing and anchor optical reticle window at 74% height (dead-on glowing circle-dot)
+            // Measure true EOTech lens & housing bounds (never encapsulated with full-rifle vertices)
             Bounds preScopeB = hasScope
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Scope"))
                 : ComputeSkinnedWorldBounds(rifleSmr);
             Bounds preLensB = (hasLens && scopeLensTransform != null)
                 ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
                 : default;
-            if (hasLens) preScopeB.Encapsulate(preLensB);
+            float preFallbackY = Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.72f);
             Vector3 preWindowCenter = hasScope
                 ? new Vector3(
                     hasLens ? preLensB.center.x : preScopeB.center.x,
-                    Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.74f),
+                    hasLens ? Mathf.Clamp(preLensB.center.y, Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.45f), Mathf.Lerp(preScopeB.min.y, preScopeB.max.y, 0.88f)) : preFallbackY,
                     hasLens ? preLensB.center.z : preScopeB.center.z)
                 : preScopeB.center + new Vector3(0f, 0.08f, -0.02f);
 
             Vector3 scopeLocalPre = root.transform.InverseTransformPoint(preWindowCenter);
             Vector3 hipOffset = new Vector3(
-                0.095f - scopeLocalPre.x,
-                -0.112f - scopeLocalPre.y,
-                0.525f - scopeLocalPre.z);
+                0.110f - scopeLocalPre.x,
+                -0.038f - scopeLocalPre.y,
+                0.460f - scopeLocalPre.z);
             visualRoot.transform.localPosition = hipOffset;
 
             if (idleClip != null) idleClip.SampleAnimation(armInst, 0f);
@@ -780,17 +780,19 @@ namespace GTA.Editor
             Bounds alignedLensRawB = (hasLens && scopeLensTransform != null)
                 ? ComputeSkinnedWorldBounds(scopeLensTransform.GetComponent<SkinnedMeshRenderer>())
                 : default;
-            if (hasLens) alignedScopeFullB.Encapsulate(alignedLensRawB);
+            float postFallbackY = Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.72f);
             Vector3 windowCenterW = hasScope
                 ? new Vector3(
                     hasLens ? alignedLensRawB.center.x : alignedScopeFullB.center.x,
-                    Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.74f),
+                    hasLens ? Mathf.Clamp(alignedLensRawB.center.y, Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.45f), Mathf.Lerp(alignedScopeFullB.min.y, alignedScopeFullB.max.y, 0.88f)) : postFallbackY,
                     hasLens ? alignedLensRawB.center.z : alignedScopeFullB.center.z)
                 : alignedScopeFullB.center;
             if (windowCenterW.y < alignedRifleB.center.y + 0.02f)
                 windowCenterW = alignedRifleB.center + new Vector3(0f, alignedRifleB.extents.y * 0.72f, -0.01f);
             Vector3 calibratedSightFromVisual = visualRoot.transform.InverseTransformPoint(windowCenterW);
-            Debug.Log($"[Arm3ViewmodelBaker] rifleSize={alignedRifleB.size}, scopePre={scopeLocalPre}, sightInVisual={calibratedSightFromVisual}, hipOffset={hipOffset}");
+            float stockBackLen = Mathf.Clamp(windowCenterW.z - alignedRifleB.min.z, 0.18f, 0.42f);
+            float safeAdsEyeDist = Mathf.Clamp(stockBackLen + 0.055f, 0.28f, 0.38f);
+            Debug.Log($"[Arm3ViewmodelBaker] rifleSize={alignedRifleB.size}, scopeSize={alignedScopeFullB.size}, lensCenter={alignedLensRawB.center}, sightInVisual={calibratedSightFromVisual}, adsEyeDist={safeAdsEyeDist:F3}");
             Bounds alignedLensB = new Bounds(windowCenterW, alignedScopeFullB.size * 0.5f);
             Bounds alignedPmagB = hasPmag
                 ? ComputeSubmeshWorldBounds(rifleSmr, FindSubmeshByMaterial(rifleSmr, "Pmag"))
@@ -836,15 +838,19 @@ namespace GTA.Editor
                 alignedLensB.center.z + 0.035f));
             ejectGo.transform.rotation = root.transform.rotation;
 
-            // Muzzle flash quad + point light
-            Material flashMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat")
-                             ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_MuzzleFlash.mat");
+            // Muzzle flash quad (compensated for Armature bone lossyScale so it stays a compact 5.8cm flash, never blown up)
+            Material flashMat = CreateOrUpdateMuzzleFlashMat();
             var flashQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             flashQuad.name = "MuzzleFlash";
             UnityEngine.Object.DestroyImmediate(flashQuad.GetComponent<Collider>());
             flashQuad.transform.SetParent(muzzleGo.transform, false);
-            flashQuad.transform.localPosition = Vector3.forward * 0.04f;
-            flashQuad.transform.localScale = new Vector3(0.08f, 0.08f, 1f);
+            Vector3 mLossy = muzzleGo.transform.lossyScale;
+            float invX = 1f / Mathf.Max(0.0005f, Mathf.Abs(mLossy.x));
+            float invY = 1f / Mathf.Max(0.0005f, Mathf.Abs(mLossy.y));
+            float invZ = 1f / Mathf.Max(0.0005f, Mathf.Abs(mLossy.z));
+            float barrelTipLocalZ = hasSilencer ? (alignedRifleB.max.z - alignedSuppB.max.z) : 0.018f;
+            flashQuad.transform.localPosition = new Vector3(0f, 0f, barrelTipLocalZ * invZ);
+            flashQuad.transform.localScale = new Vector3(0.058f * invX, 0.058f * invY, invZ);
             var flashRend = flashQuad.GetComponent<Renderer>();
             if (flashRend != null)
             {
@@ -858,8 +864,8 @@ namespace GTA.Editor
             var mLight = lightGo.AddComponent<Light>();
             mLight.type = LightType.Point;
             mLight.color = new Color(1f, 0.68f, 0.28f, 1f);
-            mLight.intensity = 1.8f;
-            mLight.range = 3.0f;
+            mLight.intensity = 0.85f;
+            mLight.range = 1.8f;
             mLight.shadows = LightShadows.None;
             mLight.enabled = false;
 
@@ -877,7 +883,7 @@ namespace GTA.Editor
             ctrl.hipLocalPos = hipOffset;
             ctrl.hipLocalRot = Quaternion.identity;
             ctrl.bakedSightOffsetFromVisual = calibratedSightFromVisual;
-            ctrl.adsEyeDistance = 0.36f;
+            ctrl.adsEyeDistance = safeAdsEyeDist;
             ctrl.reloadClipDuration = reloadDuration;
 
             if (weaponLayer >= 0)
@@ -1103,63 +1109,274 @@ namespace GTA.Editor
             }
         }
 
-        private static void TrimArmShoulderFlare(SkinnedMeshRenderer armsSmr)
+        private static Material CreateOrUpdateMuzzleFlashMat()
+        {
+            Material srcMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Weapon/GTA_MuzzleFlash.mat")
+                           ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Tac_MuzzleFlash.mat");
+            if (srcMat == null) return null;
+
+            string dstPath = $"{MatFolder}/Mat_ACR_MuzzleFlash.mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(dstPath);
+            if (mat == null)
+            {
+                mat = new Material(srcMat);
+                AssetDatabase.CreateAsset(mat, dstPath);
+            }
+            else
+            {
+                mat.CopyPropertiesFromMaterial(srcMat);
+            }
+
+            Color softWarm = new Color(1.0f, 0.72f, 0.36f, 0.58f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", softWarm);
+            if (mat.HasProperty("_TintColor")) mat.SetColor("_TintColor", softWarm);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", softWarm);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void ExtendOpenArmSleeves(SkinnedMeshRenderer armsSmr)
         {
             if (armsSmr == null || armsSmr.sharedMesh == null) return;
             Mesh src = armsSmr.sharedMesh;
             Transform[] bones = armsSmr.bones;
             BoneWeight[] bw = src.boneWeights;
-            if (bones == null || bones.Length == 0 || bw == null || bw.Length != src.vertexCount) return;
+            Matrix4x4[] bindPoses = src.bindposes;
+            if (bones == null || bones.Length == 0 || bw == null || bw.Length != src.vertexCount ||
+                bindPoses == null || bindPoses.Length != bones.Length)
+                return;
 
-            var shoulderFlags = new bool[bones.Length];
-            bool anyShoulderBone = false;
+            int upArmL = -1, forearmL = -1, upArmR = -1, forearmR = -1;
+            var upperLeftFlags = new bool[bones.Length];
+            var upperRightFlags = new bool[bones.Length];
             for (int b = 0; b < bones.Length; b++)
             {
                 if (bones[b] == null) continue;
                 string bn = bones[b].name.ToLowerInvariant();
-                if (bn == "arm_l" || bn == "arm_r")
-                {
-                    shoulderFlags[b] = true;
-                    anyShoulderBone = true;
-                }
+                if (bn == "arm_l" || bn == "uparm_l") { upperLeftFlags[b] = true; if (bn == "uparm_l" || upArmL < 0) upArmL = b; }
+                else if (bn == "arm_r" || bn == "uparm_r") { upperRightFlags[b] = true; if (bn == "uparm_r" || upArmR < 0) upArmR = b; }
+                else if (bn == "forearm_l") forearmL = b;
+                else if (bn == "forearm_r") forearmR = b;
             }
-            if (!anyShoulderBone) return;
 
-            var hideVert = new bool[src.vertexCount];
+            Vector3 dirLMesh = Vector3.zero, dirRMesh = Vector3.zero;
+            float stepScaleL = 1f, stepScaleR = 1f;
+            ComputeSleeveExtAxis(bones, bindPoses, armsSmr.transform, upArmL, forearmL, out dirLMesh, out stepScaleL);
+            ComputeSleeveExtAxis(bones, bindPoses, armsSmr.transform, upArmR, forearmR, out dirRMesh, out stepScaleR);
+            if (dirLMesh.sqrMagnitude < 1e-6f && dirRMesh.sqrMagnitude < 1e-6f) return;
+
+            Vector3[] srcVerts = src.vertices;
+            Vector3[] srcNorms = src.normals;
+            Vector4[] srcTans = src.tangents;
+            Vector2[] srcUvs = src.uv;
+            bool hasNorms = srcNorms != null && srcNorms.Length == srcVerts.Length;
+            bool hasTans = srcTans != null && srcTans.Length == srcVerts.Length;
+            bool hasUvs = srcUvs != null && srcUvs.Length == srcVerts.Length;
+
+            var sideMask = new int[srcVerts.Length]; // 1 = left cuff, 2 = right cuff
             for (int v = 0; v < bw.Length; v++)
             {
-                BoneWeight w = bw[v];
-                float sw = 0f;
-                if (w.boneIndex0 < shoulderFlags.Length && shoulderFlags[w.boneIndex0]) sw += w.weight0;
-                if (w.boneIndex1 < shoulderFlags.Length && shoulderFlags[w.boneIndex1]) sw += w.weight1;
-                if (w.boneIndex2 < shoulderFlags.Length && shoulderFlags[w.boneIndex2]) sw += w.weight2;
-                if (w.boneIndex3 < shoulderFlags.Length && shoulderFlags[w.boneIndex3]) sw += w.weight3;
-                hideVert[v] = sw > 0.62f;
+                float wl = SumFlagWeight(bw[v], upperLeftFlags);
+                float wr = SumFlagWeight(bw[v], upperRightFlags);
+                if (wl > 0.35f && wl >= wr) sideMask[v] = 1;
+                else if (wr > 0.35f) sideMask[v] = 2;
             }
 
-            var newSubTris = new List<int[]>();
-            int keptTotal = 0, origTotal = 0;
+            // Spatial weld key handles split UVs so internal UV seams aren't mistaken for open cuffs
+            float weldScale = Mathf.Clamp(1000f / Mathf.Max(0.1f, stepScaleL), 100f, 100000f);
+            var posKeyMap = new Dictionary<Vector3Int, int>(srcVerts.Length);
+            var vertPosId = new int[srcVerts.Length];
+            for (int v = 0; v < srcVerts.Length; v++)
+            {
+                Vector3 p = srcVerts[v];
+                var key = new Vector3Int(
+                    Mathf.RoundToInt(p.x * weldScale),
+                    Mathf.RoundToInt(p.y * weldScale),
+                    Mathf.RoundToInt(p.z * weldScale));
+                if (!posKeyMap.TryGetValue(key, out int id))
+                {
+                    id = posKeyMap.Count;
+                    posKeyMap[key] = id;
+                }
+                vertPosId[v] = id;
+            }
+
+            var edgeCounts = new Dictionary<ulong, int>();
             for (int s = 0; s < src.subMeshCount; s++)
             {
                 int[] tris = src.GetTriangles(s);
-                origTotal += tris.Length / 3;
-                var kept = new List<int>(tris.Length);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    CountSpatialEdge(edgeCounts, vertPosId[tris[t]], vertPosId[tris[t + 1]]);
+                    CountSpatialEdge(edgeCounts, vertPosId[tris[t + 1]], vertPosId[tris[t + 2]]);
+                    CountSpatialEdge(edgeCounts, vertPosId[tris[t + 2]], vertPosId[tris[t]]);
+                }
+            }
+
+            var leftLoopEdges = new List<(int a, int b)>();
+            var rightLoopEdges = new List<(int a, int b)>();
+            Vector3 leftCenter = Vector3.zero, rightCenter = Vector3.zero;
+            int leftCnt = 0, rightCnt = 0;
+
+            for (int s = 0; s < src.subMeshCount; s++)
+            {
+                int[] tris = src.GetTriangles(s);
                 for (int t = 0; t + 2 < tris.Length; t += 3)
                 {
                     int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
-                    if (hideVert[i0] && hideVert[i1] && hideVert[i2]) continue;
-                    kept.Add(i0); kept.Add(i1); kept.Add(i2);
+                    CheckAndRecordBoundaryEdge(i0, i1, vertPosId, edgeCounts, sideMask, leftLoopEdges, rightLoopEdges, srcVerts, ref leftCenter, ref leftCnt, ref rightCenter, ref rightCnt);
+                    CheckAndRecordBoundaryEdge(i1, i2, vertPosId, edgeCounts, sideMask, leftLoopEdges, rightLoopEdges, srcVerts, ref leftCenter, ref leftCnt, ref rightCenter, ref rightCnt);
+                    CheckAndRecordBoundaryEdge(i2, i0, vertPosId, edgeCounts, sideMask, leftLoopEdges, rightLoopEdges, srcVerts, ref leftCenter, ref leftCnt, ref rightCenter, ref rightCnt);
                 }
-                keptTotal += kept.Count / 3;
-                newSubTris.Add(kept.ToArray());
             }
 
-            if (keptTotal > origTotal / 2 && keptTotal < origTotal)
+            if (leftLoopEdges.Count == 0 && rightLoopEdges.Count == 0) return;
+            if (leftCnt > 0) leftCenter /= leftCnt;
+            if (rightCnt > 0) rightCenter /= rightCnt;
+
+            var verts = new List<Vector3>(srcVerts);
+            var norms = hasNorms ? new List<Vector3>(srcNorms) : null;
+            var tans = hasTans ? new List<Vector4>(srcTans) : null;
+            var uvs = hasUvs ? new List<Vector2>(srcUvs) : null;
+            var weights = new List<BoneWeight>(bw);
+            var extraTris = new List<int>();
+
+            EmitSleeveSkirt(leftLoopEdges, leftCenter, dirLMesh, stepScaleL, verts, norms, tans, uvs, weights, extraTris);
+            EmitSleeveSkirt(rightLoopEdges, rightCenter, dirRMesh, stepScaleR, verts, norms, tans, uvs, weights, extraTris);
+
+            if (extraTris.Count == 0) return;
+
+            Mesh ext = UnityEngine.Object.Instantiate(src);
+            ext.name = "Arm3_CleanArmsMesh";
+            ext.colors = null;
+            ext.uv2 = null;
+            ext.uv3 = null;
+            ext.uv4 = null;
+            ext.SetVertices(verts);
+            if (norms != null) ext.SetNormals(norms);
+            if (tans != null) ext.SetTangents(tans);
+            if (uvs != null) ext.SetUVs(0, uvs);
+            ext.boneWeights = weights.ToArray();
+
+            for (int s = 0; s < src.subMeshCount; s++)
             {
-                Mesh clean = CloneSkinnedMeshWithTris(src, "Arm3_CleanArmsMesh", newSubTris);
-                SaveMeshAsset(clean, $"{MeshFolder}/Arm3_CleanArmsMesh.asset");
-                armsSmr.sharedMesh = clean;
-                armsSmr.localBounds = clean.bounds;
+                int[] origT = src.GetTriangles(s);
+                if (s == 0)
+                {
+                    var combined = new List<int>(origT.Length + extraTris.Count);
+                    combined.AddRange(origT);
+                    combined.AddRange(extraTris);
+                    ext.SetTriangles(combined, 0, calculateBounds: src.subMeshCount == 1);
+                }
+                else
+                {
+                    ext.SetTriangles(origT, s, calculateBounds: s == src.subMeshCount - 1);
+                }
+            }
+            ext.RecalculateBounds();
+            SaveMeshAsset(ext, $"{MeshFolder}/Arm3_CleanArmsMesh.asset");
+            armsSmr.sharedMesh = ext;
+            armsSmr.localBounds = ext.bounds;
+        }
+
+        private static float SumFlagWeight(BoneWeight w, bool[] flags)
+        {
+            float sw = 0f;
+            if (w.boneIndex0 >= 0 && w.boneIndex0 < flags.Length && flags[w.boneIndex0]) sw += w.weight0;
+            if (w.boneIndex1 >= 0 && w.boneIndex1 < flags.Length && flags[w.boneIndex1]) sw += w.weight1;
+            if (w.boneIndex2 >= 0 && w.boneIndex2 < flags.Length && flags[w.boneIndex2]) sw += w.weight2;
+            if (w.boneIndex3 >= 0 && w.boneIndex3 < flags.Length && flags[w.boneIndex3]) sw += w.weight3;
+            return sw;
+        }
+
+        private static void ComputeSleeveExtAxis(
+            Transform[] bones, Matrix4x4[] bindPoses, Transform smrTf,
+            int upperIdx, int forearmIdx, out Vector3 dirMesh, out float unitsPerMeter)
+        {
+            dirMesh = Vector3.zero;
+            unitsPerMeter = 1f;
+            if (upperIdx < 0 || forearmIdx < 0 || bones[upperIdx] == null || bones[forearmIdx] == null) return;
+            Vector3 upMesh = bindPoses[upperIdx].inverse.MultiplyPoint3x4(Vector3.zero);
+            Vector3 foreMesh = bindPoses[forearmIdx].inverse.MultiplyPoint3x4(Vector3.zero);
+            Vector3 delta = upMesh - foreMesh;
+            if (delta.sqrMagnitude < 1e-8f) return;
+            dirMesh = delta.normalized;
+            float worldDist = Vector3.Distance(bones[upperIdx].position, bones[forearmIdx].position);
+            unitsPerMeter = delta.magnitude / Mathf.Max(0.05f, worldDist);
+        }
+
+        private static ulong SpatialEdgeKey(int p0, int p1)
+            => p0 < p1 ? ((ulong)(uint)p0 << 32) | (uint)p1 : ((ulong)(uint)p1 << 32) | (uint)p0;
+
+        private static void CountSpatialEdge(Dictionary<ulong, int> map, int p0, int p1)
+        {
+            if (p0 == p1) return;
+            ulong k = SpatialEdgeKey(p0, p1);
+            map.TryGetValue(k, out int c);
+            map[k] = c + 1;
+        }
+
+        private static void CheckAndRecordBoundaryEdge(
+            int a, int b, int[] vertPosId, Dictionary<ulong, int> edgeCounts, int[] sideMask,
+            List<(int a, int b)> leftEdges, List<(int a, int b)> rightEdges,
+            Vector3[] verts, ref Vector3 lSum, ref int lCnt, ref Vector3 rSum, ref int rCnt)
+        {
+            int pa = vertPosId[a], pb = vertPosId[b];
+            if (pa == pb) return;
+            if (!edgeCounts.TryGetValue(SpatialEdgeKey(pa, pb), out int c) || c != 1) return;
+            if (sideMask[a] == 1 && sideMask[b] == 1)
+            {
+                leftEdges.Add((a, b));
+                lSum += verts[a] + verts[b]; lCnt += 2;
+            }
+            else if (sideMask[a] == 2 && sideMask[b] == 2)
+            {
+                rightEdges.Add((a, b));
+                rSum += verts[a] + verts[b]; rCnt += 2;
+            }
+        }
+
+        private static void EmitSleeveSkirt(
+            List<(int a, int b)> edges, Vector3 cuffCenter, Vector3 dirMesh, float unitsPerMeter,
+            List<Vector3> verts, List<Vector3> norms, List<Vector4> tans, List<Vector2> uvs,
+            List<BoneWeight> weights, List<int> outTris)
+        {
+            if (edges.Count == 0 || dirMesh.sqrMagnitude < 1e-6f) return;
+
+            var midMap = new Dictionary<int, int>();
+            var farMap = new Dictionary<int, int>();
+            float dist1 = 0.14f * unitsPerMeter;
+            float dist2 = 0.30f * unitsPerMeter;
+
+            int GetExtrudedVert(int srcIdx, Dictionary<int, int> cache, float dist, float radialTaper)
+            {
+                if (cache.TryGetValue(srcIdx, out int existing)) return existing;
+                Vector3 p = verts[srcIdx];
+                Vector3 radial = p - cuffCenter;
+                Vector3 newP = cuffCenter + radial * radialTaper + dirMesh * dist;
+                int ni = verts.Count;
+                verts.Add(newP);
+                if (norms != null) norms.Add(norms[srcIdx]);
+                if (tans != null) tans.Add(tans[srcIdx]);
+                if (uvs != null) uvs.Add(uvs[srcIdx]);
+                weights.Add(weights[srcIdx]);
+                cache[srcIdx] = ni;
+                return ni;
+            }
+
+            for (int i = 0; i < edges.Count; i++)
+            {
+                var (a, b) = edges[i];
+                int am = GetExtrudedVert(a, midMap, dist1, 0.90f);
+                int bm = GetExtrudedVert(b, midMap, dist1, 0.90f);
+                int af = GetExtrudedVert(a, farMap, dist2, 0.72f);
+                int bf = GetExtrudedVert(b, farMap, dist2, 0.72f);
+
+                // Flip shared edge (b -> a) so extruded quad normal matches exterior sleeve facing
+                outTris.Add(b); outTris.Add(a); outTris.Add(am);
+                outTris.Add(b); outTris.Add(am); outTris.Add(bm);
+                outTris.Add(bm); outTris.Add(am); outTris.Add(af);
+                outTris.Add(bm); outTris.Add(af); outTris.Add(bf);
             }
         }
 
@@ -1236,8 +1453,27 @@ namespace GTA.Editor
 
         private static Bounds ComputeSkinnedWorldBounds(SkinnedMeshRenderer smr)
         {
+            if (smr == null || smr.sharedMesh == null) return new Bounds();
+            Mesh m = smr.sharedMesh;
             Vector3[] verts = BakeSkinnedLocalVertices(smr, out Matrix4x4 l2w);
-            var b = verts.Length > 0 ? new Bounds(l2w.MultiplyPoint3x4(verts[0]), Vector3.zero) : new Bounds();
+            if (verts.Length == 0) return new Bounds();
+
+            if (m.subMeshCount > 0)
+            {
+                bool hasAny = false;
+                Bounds combined = default;
+                for (int s = 0; s < m.subMeshCount; s++)
+                {
+                    int[] tris = m.GetTriangles(s);
+                    if (tris == null || tris.Length == 0) continue;
+                    Bounds sb = ComputeTriBoundsWorld(tris, verts, l2w);
+                    if (!hasAny) { combined = sb; hasAny = true; }
+                    else combined.Encapsulate(sb);
+                }
+                if (hasAny) return combined;
+            }
+
+            var b = new Bounds(l2w.MultiplyPoint3x4(verts[0]), Vector3.zero);
             for (int i = 1; i < verts.Length; i++)
                 b.Encapsulate(l2w.MultiplyPoint3x4(verts[i]));
             return b;
