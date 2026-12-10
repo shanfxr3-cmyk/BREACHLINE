@@ -66,18 +66,6 @@ namespace TacticalFPS
         private bool _lastHudReloading;
         private FireMode _lastHudFireMode;
 
-        private Camera _scopeCam;
-        private RenderTexture _scopeRt;
-        private Material _scopeLensMat;
-        private FPSWeapon _lastScopeWeapon;
-        private bool _hasActiveScope;
-
-        private MotionWarping _motionWarping;
-        private bool _isVaulting;
-        private float _vaultTimer;
-        private float _vaultDuration = 0.38f;
-        private Vector3 _vaultStartPos;
-        private Vector3 _vaultEndPos;
         private float _crouchBlend;
         private float _leanBlend;
         private float _nextGrenadeTime;
@@ -141,16 +129,6 @@ namespace TacticalFPS
         {
             FPSWeapon.OnGlobalShotFired -= HandleWeaponShotFired;
             SubscribeInput(false);
-        }
-
-        private void OnDestroy()
-        {
-            if (_scopeRt != null)
-            {
-                _scopeRt.Release();
-                Destroy(_scopeRt);
-            }
-            if (_scopeLensMat != null) Destroy(_scopeLensMat);
         }
 
         private void SubscribeInput(bool subscribe)
@@ -257,88 +235,6 @@ namespace TacticalFPS
             }
 
             PushHudIfChanged();
-            UpdatePipScope();
-        }
-
-        private void EnsurePipScopeRig()
-        {
-            if (_scopeCam != null || fpsCamera == null) return;
-            _scopeRt = new RenderTexture(512, 512, 16, RenderTextureFormat.Default);
-            _scopeRt.name = "BREACHLINE_ScopeRT";
-            _scopeRt.Create();
-            RenderTexture prevRt = RenderTexture.active;
-            RenderTexture.active = _scopeRt;
-            GL.Clear(true, true, new Color(0.06f, 0.08f, 0.10f, 1f));
-            RenderTexture.active = prevRt;
-
-            var camGo = new GameObject("PIP_ScopeCamera");
-            camGo.transform.SetParent(fpsCamera.transform, false);
-            _scopeCam = camGo.AddComponent<Camera>();
-            _scopeCam.fieldOfView = 18f;
-            _scopeCam.nearClipPlane = 0.05f;
-            _scopeCam.farClipPlane = 300f;
-            _scopeCam.cullingMask = fpsCamera.cullingMask & ~LayerMask.GetMask("Weapon");
-            _scopeCam.allowHDR = fpsCamera.allowHDR;
-            _scopeCam.allowMSAA = false;
-            _scopeCam.targetTexture = _scopeRt;
-            _scopeCam.enabled = false;
-
-            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Lit");
-            if (unlit == null) return;
-
-            _scopeLensMat = new Material(unlit);
-            if (_scopeLensMat.HasProperty("_BaseMap")) _scopeLensMat.SetTexture("_BaseMap", _scopeRt);
-            if (_scopeLensMat.HasProperty("_MainTex")) _scopeLensMat.SetTexture("_MainTex", _scopeRt);
-            if (_scopeLensMat.HasProperty("_BaseColor")) _scopeLensMat.SetColor("_BaseColor", Color.white);
-            if (_scopeLensMat.HasProperty("_Color")) _scopeLensMat.SetColor("_Color", Color.white);
-            if (_scopeLensMat.HasProperty("_Smoothness")) _scopeLensMat.SetFloat("_Smoothness", 0.9f);
-        }
-
-        private void UpdatePipScope()
-        {
-            if (fpsPlayer == null || fpsCamera == null) return;
-            FPSWeapon wep = fpsPlayer.GetActiveWeapon();
-            if (wep != _lastScopeWeapon)
-            {
-                _lastScopeWeapon = wep;
-                _hasActiveScope = false;
-                if (wep != null)
-                {
-                    EnsurePipScopeRig();
-                    string wepUpper = wep.name.ToUpperInvariant();
-                    bool isMgx5 = wepUpper.Contains("MGX5");
-                    foreach (var r in wep.GetComponentsInChildren<Renderer>(true))
-                    {
-                        var mats = r.sharedMaterials;
-                        bool changed = false;
-                        for (int i = 0; i < mats.Length; i++)
-                        {
-                            Material m = mats[i];
-                            string mName = m != null ? m.name.ToLowerInvariant() : string.Empty;
-                            bool nameMatch = mName.Contains("lens") || mName.Contains("glass");
-                            if (_scopeLensMat != null && (nameMatch || (isMgx5 && mats.Length >= 2 && i == 1)))
-                            {
-                                mats[i] = _scopeLensMat;
-                                changed = true;
-                                _hasActiveScope = true;
-                            }
-                        }
-                        if (changed) r.sharedMaterials = mats;
-                    }
-                }
-            }
-
-            if (_scopeCam != null)
-            {
-                bool active = _hasActiveScope && AdsBlend > 0.15f;
-                _scopeCam.enabled = active;
-                if (active && wep != null)
-                {
-                    Vector3 origin = wep.aimPoint != null ? wep.aimPoint.position : fpsCamera.transform.position;
-                    _scopeCam.transform.position = origin + fpsCamera.transform.forward * 0.28f;
-                    _scopeCam.transform.rotation = fpsCamera.transform.rotation;
-                }
-            }
         }
 
         private void HandleFirePressed() => fpsPlayer?.TriggerFirePressed();
@@ -348,30 +244,57 @@ namespace TacticalFPS
             fpsPlayer?.TriggerReload();
             TacticalHapticsManager.Instance?.TriggerReloadBeat();
         }
+        private static void ApplyUrpTint(GameObject go, Color color)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            if (urpLit == null) return;
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.sharedMaterial == null || r.sharedMaterial.shader == null || !r.sharedMaterial.shader.name.StartsWith("Universal Render Pipeline"))
+                {
+                    var mat = new Material(urpLit);
+                    mat.SetColor("_BaseColor", color);
+                    r.sharedMaterial = mat;
+                }
+            }
+        }
+
         private void HandleSwapPressed() => fpsPlayer?.TriggerChangeWeapon();
         private void HandleInspectPressed() => fpsPlayer?.TriggerInspect();
         private void HandleGrenadePressed()
         {
             if (fpsPlayer == null || fpsCamera == null || Time.time < _nextGrenadeTime) return;
-            _nextGrenadeTime = Time.time + 1.6f;
+            _nextGrenadeTime = Time.time + 1.8f;
             fpsPlayer.TriggerThrowGrenade();
-            StartCoroutine(SpawnGrenadeDelayed(0.28f));
+            StartCoroutine(SpawnGrenadeDelayed(0.72f));
         }
 
         private System.Collections.IEnumerator SpawnGrenadeDelayed(float delay)
         {
             yield return new WaitForSeconds(delay);
             if (fpsCamera == null) yield break;
-            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            GameObject grenPrefab = Resources.Load<GameObject>("Models/External/Prop_MK2Grenade");
+            GameObject go;
+            if (grenPrefab != null)
+            {
+                go = Instantiate(grenPrefab);
+                go.transform.localScale = Vector3.one * 0.9f;
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.transform.localScale = Vector3.one * 0.10f;
+            }
             go.name = "FragGrenade";
             go.transform.position = fpsCamera.transform.position + fpsCamera.transform.forward * 0.55f;
-            go.transform.localScale = Vector3.one * 0.09f;
-            var rb = go.AddComponent<Rigidbody>();
+            ApplyUrpTint(go, new Color(0.22f, 0.27f, 0.18f, 1f));
+            if (go.GetComponent<Collider>() == null) go.AddComponent<SphereCollider>().radius = 0.06f;
+            var rb = go.GetComponent<Rigidbody>() ?? go.AddComponent<Rigidbody>();
             rb.mass = 0.45f;
             rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
             rb.linearVelocity = fpsCamera.transform.forward * 16.5f + Vector3.up * 3.8f;
             var proj = go.AddComponent<BreachlineExplosiveProjectile>();
-            proj.Init(this, isRocket: false, fuseSeconds: 2.1f, radius: 5.5f, maxDamage: 165f);
+            proj.Init(this, isRocket: false, fuseSeconds: 1.85f, radius: 5.5f, maxDamage: 165f);
         }
         private void HandleFireModePressed()
         {
@@ -509,6 +432,7 @@ namespace TacticalFPS
                 rocketGo.transform.position = muzzleStart;
                 rocketGo.transform.rotation = fpsCamera.transform.rotation;
                 rocketGo.transform.localScale = new Vector3(0.08f, 0.08f, 0.24f);
+                ApplyUrpTint(rocketGo, new Color(0.24f, 0.28f, 0.20f, 1f));
                 var proj = rocketGo.AddComponent<BreachlineExplosiveProjectile>();
                 proj.Init(this, isRocket: true, fuseSeconds: 4.5f, radius: 6.5f, maxDamage: 220f, hitMask: hitMask);
             }

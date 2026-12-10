@@ -154,7 +154,7 @@ namespace GTA.Mobile
 
             QualitySettings.vSyncCount = 0;
             if (!enforceOverrides && _overrideShadowMode < 0)
-                TargetFrameRate = tier == GraphicsTier.Low ? 30 : 60;
+                TargetFrameRate = 60;
             Application.targetFrameRate = TargetFrameRate;
 
             // Preserve full-resolution crisp textures and 4-bone skinning across ALL tiers
