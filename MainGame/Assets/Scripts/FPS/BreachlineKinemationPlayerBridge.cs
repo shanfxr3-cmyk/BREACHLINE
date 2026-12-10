@@ -41,6 +41,7 @@ namespace TacticalFPS
         private float _adsSensMultiplier = 0.55f;
         private float _sprintTimer;
         private bool _wasAiming;
+        private bool _wasFiring;
 
         private readonly RaycastHit[] _rayBuffer = new RaycastHit[16];
         private const int MaxTracers = 16;
@@ -129,7 +130,6 @@ namespace TacticalFPS
             if (hub == null) return;
 
             hub.OnFirePressed -= HandleFirePressed;
-            hub.OnFireReleased -= HandleFireReleased;
             hub.OnReloadPressed -= HandleReloadPressed;
             hub.OnSwapWeaponPressed -= HandleSwapPressed;
             hub.OnJumpPressed -= HandleJumpPressed;
@@ -139,7 +139,6 @@ namespace TacticalFPS
             if (!subscribe) return;
 
             hub.OnFirePressed += HandleFirePressed;
-            hub.OnFireReleased += HandleFireReleased;
             hub.OnReloadPressed += HandleReloadPressed;
             hub.OnSwapWeaponPressed += HandleSwapPressed;
             hub.OnJumpPressed += HandleJumpPressed;
@@ -186,6 +185,10 @@ namespace TacticalFPS
                 if (sprinting) _sprintTimer += Time.deltaTime;
                 else _sprintTimer = 0f;
                 bool tacSprinting = sprinting && _sprintTimer > 0.45f;
+
+                if (_wasFiring && !hub.IsFiring)
+                    HandleFireReleased();
+                _wasFiring = hub.IsFiring;
 
                 fpsPlayer.SetExternalInput(move, look, aiming, sprinting, tacSprinting);
             }

@@ -536,7 +536,6 @@ namespace TacticalFPS
             if (!_postPoseSanitized && animator != null && cameraMount != null)
             {
                 _postPoseSanitized = true;
-                if (_activeArm3Viewmodel != null) return;
                 Vector3 camPos = cameraMount.position;
                 int keptVisible = 0;
                 foreach (Renderer r in animator.GetComponentsInChildren<Renderer>(true))
@@ -853,7 +852,7 @@ namespace TacticalFPS
 
         private void ApplyArmTwoBoneIK()
         {
-            if (_activeArm3Viewmodel != null || weaponController == null) return;
+            if (weaponController == null) return;
 
             Transform grip = weaponController.ActiveGripPoint;
             Transform support = weaponController.ActiveSupportPoint;
