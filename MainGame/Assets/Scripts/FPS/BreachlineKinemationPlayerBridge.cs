@@ -66,6 +66,12 @@ namespace TacticalFPS
         private bool _lastHudReloading;
         private FireMode _lastHudFireMode;
 
+        private MotionWarping _motionWarping;
+        private bool _isVaulting;
+        private float _vaultTimer;
+        private float _vaultDuration = 0.38f;
+        private Vector3 _vaultStartPos;
+        private Vector3 _vaultEndPos;
         private float _crouchBlend;
         private float _leanBlend;
         private float _nextGrenadeTime;
