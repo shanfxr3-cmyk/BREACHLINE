@@ -31,6 +31,10 @@ namespace TacticalFPS
         private static Sprite _iconSwap;
         private static Sprite _iconSuppressor;
         private static Sprite _iconGyro;
+        private static Sprite _iconGrenade;
+        private static Sprite _iconHeartPulse;
+        private static Sprite _iconLock;
+        private static Sprite _horizontalGradientLeft;
 
         private static Sprite _silSidearm;
         private static Sprite _silSmg;
@@ -38,10 +42,12 @@ namespace TacticalFPS
         private static Sprite _silShotgun;
         private static Sprite _silMarksman;
 
-        public static Sprite RoundedPill => _roundedPill != null ? _roundedPill : (_roundedPill = CreateRoundedRect("UI_PillFill", 64, 24f, 0f, isBorderOnly: false));
-        public static Sprite RoundedPanel => _roundedPanel != null ? _roundedPanel : (_roundedPanel = CreateRoundedRect("UI_PanelFill", 64, 14f, 0f, isBorderOnly: false));
-        public static Sprite RoundedPillBorder => _roundedPillBorder != null ? _roundedPillBorder : (_roundedPillBorder = CreateRoundedRect("UI_PillBorder", 64, 24f, 1.4f, isBorderOnly: true));
-        public static Sprite RoundedPanelBorder => _roundedPanelBorder != null ? _roundedPanelBorder : (_roundedPanelBorder = CreateRoundedRect("UI_PanelBorder", 64, 14f, 1.4f, isBorderOnly: true));
+        // Strict 0-2px sharp tactical corners & 1px hairline borders across all menus/cards/bars
+        public static Sprite RoundedPill => _roundedPill != null ? _roundedPill : (_roundedPill = CreateRoundedRect("UI_SharpTabFill", 64, 2.0f, 0f, isBorderOnly: false));
+        public static Sprite RoundedPanel => _roundedPanel != null ? _roundedPanel : (_roundedPanel = CreateRoundedRect("UI_SharpPanelFill", 64, 2.0f, 0f, isBorderOnly: false));
+        public static Sprite RoundedPillBorder => _roundedPillBorder != null ? _roundedPillBorder : (_roundedPillBorder = CreateRoundedRect("UI_SharpTabBorder", 64, 2.0f, 1.0f, isBorderOnly: true));
+        public static Sprite RoundedPanelBorder => _roundedPanelBorder != null ? _roundedPanelBorder : (_roundedPanelBorder = CreateRoundedRect("UI_SharpPanelBorder", 64, 2.0f, 1.0f, isBorderOnly: true));
+        public static Sprite HorizontalGradientLeft => _horizontalGradientLeft != null ? _horizontalGradientLeft : (_horizontalGradientLeft = CreateHorizontalGradientLeft("UI_LeftGrad"));
 
         public static Sprite Circle => _circle != null ? _circle : (_circle = CreateCircle("UI_Circle", 64, borderOnly: false));
         public static Sprite CircleBorder => _circleBorder != null ? _circleBorder : (_circleBorder = CreateCircle("UI_CircleBorder", 64, borderOnly: true));
@@ -61,6 +67,9 @@ namespace TacticalFPS
         public static Sprite IconSwap => _iconSwap != null ? _iconSwap : (_iconSwap = CreateSwapIcon());
         public static Sprite IconSuppressor => _iconSuppressor != null ? _iconSuppressor : (_iconSuppressor = CreateSuppressorIcon());
         public static Sprite IconGyro => _iconGyro != null ? _iconGyro : (_iconGyro = CreateGyroIcon());
+        public static Sprite IconGrenade => _iconGrenade != null ? _iconGrenade : (_iconGrenade = CreateGrenadeIcon());
+        public static Sprite IconHeartPulse => _iconHeartPulse != null ? _iconHeartPulse : (_iconHeartPulse = CreateHeartPulseIcon());
+        public static Sprite IconLock => _iconLock != null ? _iconLock : (_iconLock = CreateLockIcon());
 
         public static Sprite GetWeaponSilhouette(WeaponCategory cat)
         {
@@ -422,6 +431,55 @@ namespace TacticalFPS
                 DrawCapsule(a, w, h, new Vector2(52, 34), new Vector2(64, 34), 3.2f); // optic
             }
             return FinalizeSprite($"Sil_{cat}", w, h, a);
+        }
+
+        private static Sprite CreateHorizontalGradientLeft(string name)
+        {
+            const int w = 128, h = 4;
+            var a = new float[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    float t = x / (float)(w - 1);
+                    float smooth = Mathf.Pow(1f - t, 1.45f);
+                    a[y * w + x] = smooth;
+                }
+            }
+            return FinalizeSprite(name, w, h, a);
+        }
+
+        private static Sprite CreateGrenadeIcon()
+        {
+            const int s = 64;
+            var a = new float[s * s];
+            DrawCircleAA(a, s, s, new Vector2(32f, 26f), 11.5f);
+            DrawCapsule(a, s, s, new Vector2(28f, 38f), new Vector2(36f, 38f), 2.5f);
+            DrawCapsule(a, s, s, new Vector2(32f, 40f), new Vector2(32f, 46f), 2.0f);
+            DrawCapsule(a, s, s, new Vector2(32f, 46f), new Vector2(40f, 43f), 1.6f);
+            return FinalizeSprite("Icon_Grenade", s, s, a);
+        }
+
+        private static Sprite CreateHeartPulseIcon()
+        {
+            const int s = 64;
+            var a = new float[s * s];
+            DrawCircleAA(a, s, s, new Vector2(24f, 38f), 8.5f);
+            DrawCircleAA(a, s, s, new Vector2(40f, 38f), 8.5f);
+            DrawCapsule(a, s, s, new Vector2(18f, 33f), new Vector2(32f, 17f), 5.5f);
+            DrawCapsule(a, s, s, new Vector2(46f, 33f), new Vector2(32f, 17f), 5.5f);
+            return FinalizeSprite("Icon_HeartPulse", s, s, a);
+        }
+
+        private static Sprite CreateLockIcon()
+        {
+            const int s = 64;
+            var a = new float[s * s];
+            DrawCapsule(a, s, s, new Vector2(21f, 20f), new Vector2(43f, 20f), 8.0f);
+            DrawCapsule(a, s, s, new Vector2(24f, 30f), new Vector2(24f, 40f), 2.2f);
+            DrawCapsule(a, s, s, new Vector2(40f, 30f), new Vector2(40f, 40f), 2.2f);
+            DrawCapsule(a, s, s, new Vector2(24f, 40f), new Vector2(40f, 40f), 2.2f);
+            return FinalizeSprite("Icon_Lock", s, s, a);
         }
     }
 }

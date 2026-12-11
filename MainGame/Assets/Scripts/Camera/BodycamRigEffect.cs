@@ -45,6 +45,7 @@ namespace TacticalFPS
 
         private Text _timestampText;
         private Image _recDotImage;
+        private Canvas _timestampCanvas;
         private readonly StringBuilder _sb = new StringBuilder(64);
         private BreachlineKinemationPlayerBridge _kinBridge;
 
@@ -80,6 +81,11 @@ namespace TacticalFPS
         }
 
         private void HandleTierChanged(GTA.Mobile.GraphicsTier _) => ApplyPostSettings();
+
+        public void SetTimestampVisible(bool visible)
+        {
+            if (_timestampCanvas != null) _timestampCanvas.enabled = visible;
+        }
 
         public void SetIntensity(float value)
         {
@@ -170,7 +176,7 @@ namespace TacticalFPS
                    .Append(now.Hour.ToString("00")).Append(':')
                    .Append(now.Minute.ToString("00")).Append(':')
                    .Append(now.Second.ToString("00"))
-                   .Append("  |  ").Append(unitTag);
+                   .Append("  |  TAC-CAM 04 // OP-07");
                 _timestampText.text = _sb.ToString();
             }
         }
@@ -248,7 +254,9 @@ namespace TacticalFPS
             bool active = intensity > 0.02f;
             bool isMedOrHigh = QualityTierController.Instance == null || QualityTierController.Instance.CurrentTier != GTA.Mobile.GraphicsTier.Low;
 
-            _lens.active = false;
+            _lens.active = active && isMedOrHigh;
+            _lens.intensity.Override(-0.16f * intensity);
+            _lens.scale.Override(Mathf.Lerp(1f, 0.94f, intensity));
 
             if (_bloom != null)
             {
@@ -295,38 +303,24 @@ namespace TacticalFPS
             var canvasGo = new GameObject("Canvas_BodycamTimestamp", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.GetComponent<Canvas>();
+            _timestampCanvas = canvas;
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 95;
 
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1.0f;
 
-            var barGo = new GameObject("TimestampBar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            // Top-Right clean borderless Bodycam REC stamp (Image 4)
+            var barGo = new GameObject("TimestampBar", typeof(RectTransform));
             barGo.transform.SetParent(canvasGo.transform, false);
             var barRt = barGo.GetComponent<RectTransform>();
-            barRt.anchorMin = new Vector2(0.5f, 1f);
-            barRt.anchorMax = new Vector2(0.5f, 1f);
-            barRt.pivot = new Vector2(0.5f, 1f);
-            barRt.anchoredPosition = new Vector2(0f, -66f);
-            barRt.sizeDelta = new Vector2(400f, 28f);
-            var barImg = barGo.GetComponent<Image>();
-            barImg.sprite = ProceduralUISprites.RoundedPill;
-            barImg.type = Image.Type.Sliced;
-            barImg.color = new Color(0.05f, 0.08f, 0.12f, 0.34f);
-            barImg.raycastTarget = false;
-
-            var rimGo = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            rimGo.transform.SetParent(barGo.transform, false);
-            var rimRt = rimGo.GetComponent<RectTransform>();
-            rimRt.anchorMin = Vector2.zero; rimRt.anchorMax = Vector2.one;
-            rimRt.offsetMin = Vector2.zero; rimRt.offsetMax = Vector2.zero;
-            var rimImg = rimGo.GetComponent<Image>();
-            rimImg.sprite = ProceduralUISprites.RoundedPillBorder;
-            rimImg.type = Image.Type.Sliced;
-            rimImg.color = new Color(0.84f, 0.92f, 0.98f, 0.22f);
-            rimImg.raycastTarget = false;
+            barRt.anchorMin = new Vector2(1f, 1f);
+            barRt.anchorMax = new Vector2(1f, 1f);
+            barRt.pivot = new Vector2(1f, 1f);
+            barRt.anchoredPosition = new Vector2(-67f, -22f);
+            barRt.sizeDelta = new Vector2(520f, 28f);
 
             // Delicate bodycam corner framing L-brackets
             CreateCornerBracket(canvasGo.transform, new Vector2(0f, 1f), new Vector2(14f, -14f), 0f);

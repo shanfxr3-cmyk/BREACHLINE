@@ -21,13 +21,15 @@ namespace TacticalFPS
         private readonly Dictionary<SettingsCategory, Image> _tabAccents = new Dictionary<SettingsCategory, Image>();
         private Action _onCloseCallback;
 
-        private static readonly Color BgGlass = new Color(0.04f, 0.06f, 0.10f, 0.88f);
-        private static readonly Color CardBg = new Color(0.08f, 0.12f, 0.17f, 0.62f);
-        private static readonly Color CardRim = new Color(0.76f, 0.88f, 0.98f, 0.22f);
-        private static readonly Color TabIdleBg = new Color(0.06f, 0.09f, 0.14f, 0.56f);
-        private static readonly Color TabActiveBg = new Color(0.14f, 0.22f, 0.30f, 0.88f);
-        private static readonly Color AccentCyan = new Color(0.32f, 0.88f, 0.94f, 1f);
-        private static readonly Color AccentAmber = new Color(0.96f, 0.72f, 0.24f, 1f);
+        private static readonly Color BgGlass = new Color(0.043f, 0.059f, 0.078f, 0.90f);      // #0B0F14
+        private static readonly Color CardBg = new Color(0.078f, 0.106f, 0.137f, 0.72f);       // #141B23
+        private static readonly Color CardRim = new Color(1f, 1f, 1f, 0.14f);                    // #FFFFFF @ 14%
+        private static readonly Color TabIdleBg = new Color(0.078f, 0.106f, 0.137f, 0.65f);    // #141B23
+        private static readonly Color TabActiveBg = new Color(0.122f, 0.165f, 0.212f, 0.90f);  // #1F2A36
+        private static readonly Color AccentCyan = new Color(0.306f, 0.659f, 0.871f, 1f);      // #4EA8DE
+        private static readonly Color AccentAmber = new Color(0.898f, 0.663f, 0.231f, 1f);     // #E5A93B
+        private static readonly Color TextPrimary = new Color(0.941f, 0.957f, 0.973f, 1f);     // #F0F4F8
+        private static readonly Color TextSecondary = new Color(0.545f, 0.596f, 0.651f, 1f);   // #8B98A6
 
         public bool IsOpen => _root != null && _root.activeSelf;
 
@@ -71,25 +73,45 @@ namespace TacticalFPS
             _root.transform.SetParent(transform, false);
             Stretch(_root.GetComponent<RectTransform>(), 0f, 0f);
             var dim = _root.GetComponent<Image>();
-            dim.color = new Color(0.01f, 0.02f, 0.04f, 0.78f);
+            dim.color = new Color(0.027f, 0.039f, 0.055f, 0.72f); // #070A0E @ 72%
 
-            // Main frosted container card
+            // Main 90% x 86% frosted obsidian modal with 2px corners & 1px hairline border
             var modal = MakePanel(_root.transform, "ModalContainer",
-                new Vector2(0.08f, 0.07f), new Vector2(0.92f, 0.93f), BgGlass, new Color(0.84f, 0.92f, 1f, 0.30f), pill: false);
+                new Vector2(0.05f, 0.07f), new Vector2(0.95f, 0.93f), BgGlass, CardRim, pill: false);
 
             // Header strip
-            var title = MakeLabel(modal.transform, "Title", 28, TextAnchor.MiddleLeft, Color.white);
-            title.text = "SYSTEM OPTIONS // CONFIGURATION";
+            var title = MakeLabel(modal.transform, "Title", 26, TextAnchor.MiddleLeft, TextPrimary);
+            title.text = "SYSTEM OPTIONS  //  CONFIGURATION";
             var tRt = title.rectTransform;
             tRt.anchorMin = new Vector2(0f, 1f); tRt.anchorMax = new Vector2(0.60f, 1f);
             tRt.pivot = new Vector2(0f, 1f);
-            tRt.anchoredPosition = new Vector2(28f, -16f); tRt.sizeDelta = new Vector2(0f, 40f);
+            tRt.anchoredPosition = new Vector2(28f, -14f); tRt.sizeDelta = new Vector2(0f, 34f);
 
-            _headerSubtitle = MakeLabel(modal.transform, "LiveSummary", 14, TextAnchor.MiddleRight, AccentCyan);
+            _headerSubtitle = MakeLabel(modal.transform, "LiveSummary", 13, TextAnchor.MiddleLeft, TextSecondary);
             var hsRt = _headerSubtitle.rectTransform;
-            hsRt.anchorMin = new Vector2(0.45f, 1f); hsRt.anchorMax = new Vector2(1f, 1f);
-            hsRt.pivot = new Vector2(1f, 1f);
-            hsRt.anchoredPosition = new Vector2(-28f, -18f); hsRt.sizeDelta = new Vector2(0f, 36f);
+            hsRt.anchorMin = new Vector2(0f, 1f); hsRt.anchorMax = new Vector2(0.60f, 1f);
+            hsRt.pivot = new Vector2(0f, 1f);
+            hsRt.anchoredPosition = new Vector2(28f, -44f); hsRt.sizeDelta = new Vector2(0f, 22f);
+
+            // Top-right Input label + Square X close button
+            var inputTxt = MakeLabel(modal.transform, "InputLabel", 12, TextAnchor.MiddleRight, TextSecondary);
+            inputTxt.text = FPSInputHub.Instance != null ? $"INPUT: {FPSInputHub.Instance.ActiveTransportBadge}" : "INPUT: MOBILE TOUCH";
+            var inRt = inputTxt.rectTransform;
+            inRt.anchorMin = new Vector2(0.62f, 1f); inRt.anchorMax = new Vector2(1f, 1f);
+            inRt.pivot = new Vector2(1f, 1f);
+            inRt.anchoredPosition = new Vector2(-78f, -20f); inRt.sizeDelta = new Vector2(0f, 32f);
+
+            var closeSq = MakePanel(modal.transform, "Btn_CloseX", new Vector2(0.955f, 0.915f), new Vector2(0.985f, 0.975f), CardBg, CardRim, pill: false);
+            var xLbl = MakeLabel(closeSq.transform, "X", 18, TextAnchor.MiddleCenter, TextPrimary);
+            xLbl.text = "✕";
+            Stretch(xLbl.rectTransform, 0f, 0f);
+            closeSq.AddComponent<Button>().onClick.AddListener(() =>
+            {
+                PlayClick(0.96f);
+                GameSettingsManager.Instance?.SavePrefs();
+                Hide();
+                _onCloseCallback?.Invoke();
+            });
 
             // Top thin divider
             var div = new GameObject("Divider", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -99,7 +121,7 @@ namespace TacticalFPS
             dRt.offsetMin = new Vector2(24f, -66f); dRt.offsetMax = new Vector2(-24f, -64f);
             div.GetComponent<Image>().color = new Color(0.80f, 0.90f, 1f, 0.16f);
 
-            // Left Category Sidebar
+            // Left Category Sidebar (24% width)
             var sidebar = new GameObject("CategorySidebar", typeof(RectTransform));
             sidebar.transform.SetParent(modal.transform, false);
             var sbRt = sidebar.GetComponent<RectTransform>();
@@ -115,12 +137,29 @@ namespace TacticalFPS
                 (SettingsCategory.Accessibility, "ACCESSIBILITY", "Motion, Reticle, Text")
             };
 
-            float stepY = 1f / categories.Length;
+            float stepY = 0.88f / categories.Length;
             for (int i = 0; i < categories.Length; i++)
             {
                 var (cat, label, sub) = categories[i];
                 CreateCategoryTab(sidebar.transform, cat, label, sub, 1f - (i + 1) * stepY, 1f - i * stepY);
             }
+
+            // Sidebar bottom: side-by-side RESET SECTION and RESET ALL
+            CreateFooterButton(modal.transform, "Btn_ResetTab", "RESET SECTION", new Vector2(0f, 0f), new Vector2(24f, 20f), new Vector2(180f, 44f),
+                CardBg, CardRim, () =>
+                {
+                    PlayClick(0.88f);
+                    GameSettingsManager.Instance?.ResetCategoryToDefaults(_activeCategory);
+                    RebuildActiveTab();
+                });
+
+            CreateFooterButton(modal.transform, "Btn_ResetAll", "RESET ALL", new Vector2(0f, 0f), new Vector2(214f, 20f), new Vector2(148f, 44f),
+                CardBg, CardRim, () =>
+                {
+                    PlayClick(0.80f);
+                    GameSettingsManager.Instance?.ResetAllToDefaults(true);
+                    RebuildActiveTab();
+                });
 
             // Right Scrollable Settings Area
             var scrollGo = new GameObject("ScrollArea", typeof(RectTransform), typeof(ScrollRect), typeof(Image), typeof(Mask));
@@ -157,31 +196,15 @@ namespace TacticalFPS
             sr.movementType = ScrollRect.MovementType.Clamped;
             _contentParent = viewportContent.transform;
 
-            // Footer action buttons
-            CreateFooterButton(modal.transform, "Btn_ResetTab", "RESET SECTION", new Vector2(0f, 0f), new Vector2(24f, 18f), new Vector2(210f, 44f),
-                new Color(0.16f, 0.12f, 0.08f, 0.72f), AccentAmber, () =>
-                {
-                    PlayClick(0.88f);
-                    GameSettingsManager.Instance?.ResetCategoryToDefaults(_activeCategory);
-                    RebuildActiveTab();
-                });
-
-            CreateFooterButton(modal.transform, "Btn_ResetAll", "RESET ALL", new Vector2(0f, 0f), new Vector2(248f, 18f), new Vector2(168f, 44f),
-                new Color(0.22f, 0.09f, 0.09f, 0.72f), new Color(0.98f, 0.38f, 0.34f, 1f), () =>
-                {
-                    PlayClick(0.80f);
-                    GameSettingsManager.Instance?.ResetAllToDefaults(true);
-                    RebuildActiveTab();
-                });
-
+            // Footer Right: Solid Tactical Amber SAVE & BACK button with dark #0B0F14 bold text
             CreateFooterButton(modal.transform, "Btn_Close", "SAVE & BACK", new Vector2(1f, 0f), new Vector2(-24f, 18f), new Vector2(220f, 46f),
-                new Color(0.10f, 0.32f, 0.38f, 0.88f), AccentCyan, () =>
+                AccentAmber, AccentAmber, () =>
                 {
                     PlayClick(1.12f);
                     GameSettingsManager.Instance?.SavePrefs();
                     Hide();
                     _onCloseCallback?.Invoke();
-                }, pivotRight: true);
+                }, pivotRight: true, darkText: true);
         }
 
         private void CreateCategoryTab(Transform parent, SettingsCategory cat, string title, string subtitle, float minY, float maxY)
@@ -207,7 +230,7 @@ namespace TacticalFPS
             aRt.pivot = new Vector2(0f, 0.5f);
             aRt.anchoredPosition = new Vector2(4f, 0f); aRt.sizeDelta = new Vector2(5f, 0f);
             var aImg = accent.GetComponent<Image>();
-            aImg.color = AccentCyan;
+            aImg.color = AccentAmber;
             aImg.raycastTarget = false;
             _tabAccents[cat] = aImg;
 
@@ -537,7 +560,7 @@ namespace TacticalFPS
         }
 
         private void CreateFooterButton(Transform parent, string name, string label, Vector2 anchor, Vector2 pos, Vector2 size,
-            Color bg, Color rimCol, Action onClick, bool pivotRight = false)
+            Color bg, Color rimCol, Action onClick, bool pivotRight = false, bool darkText = false)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
@@ -560,7 +583,7 @@ namespace TacticalFPS
             rImg.color = rimCol;
             rImg.raycastTarget = false;
 
-            var lbl = MakeLabel(go.transform, "Lbl", 15, TextAnchor.MiddleCenter, Color.white);
+            var lbl = MakeLabel(go.transform, "Lbl", 15, TextAnchor.MiddleCenter, darkText ? new Color(0.043f, 0.059f, 0.078f, 1f) : TextPrimary);
             lbl.text = label;
             Stretch(lbl.rectTransform, 8f, 0f);
 

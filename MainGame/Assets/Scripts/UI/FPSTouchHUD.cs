@@ -47,6 +47,7 @@ namespace TacticalFPS
 
         // Settings & Pause Menu Integration
         private CanvasScaler _hudScaler;
+        private GameObject _hudGameplayGroup;
         private Color _reticleTint = Color.white;
         private float _reticleScale = 1f;
         private bool _highContrastHud;
@@ -429,11 +430,16 @@ namespace TacticalFPS
             _hudScaler = scaler;
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1.0f;
+
+            _hudGameplayGroup = new GameObject("HudGameplayGroup", typeof(RectTransform));
+            _hudGameplayGroup.transform.SetParent(canvasGo.transform, false);
+            StretchFull(_hudGameplayGroup.GetComponent<RectTransform>(), 0f, 0f);
+            Transform hudParent = _hudGameplayGroup.transform;
 
             // Mouse-only editor fallback look surface (ignored when Touchscreen.current != null)
             var lookZoneGo = new GameObject("TouchLookZone", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(FPSTouchLookSurface));
-            lookZoneGo.transform.SetParent(canvasGo.transform, false);
+            lookZoneGo.transform.SetParent(hudParent, false);
             var lzRt = lookZoneGo.GetComponent<RectTransform>();
             lzRt.anchorMin = new Vector2(0.36f, 0f);
             lzRt.anchorMax = Vector2.one;
@@ -443,18 +449,18 @@ namespace TacticalFPS
 
             // ALWAYS-VISIBLE LAYER (Reticle, Objectives, Hardware Bridge Chip, Weapon Card, Interactive Prompt)
             var retGo = new GameObject("CenterReticle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            retGo.transform.SetParent(canvasGo.transform, false);
+            retGo.transform.SetParent(hudParent, false);
             var retRt = retGo.GetComponent<RectTransform>();
             retRt.anchorMin = new Vector2(0.5f, 0.5f);
             retRt.anchorMax = new Vector2(0.5f, 0.5f);
             retRt.sizeDelta = new Vector2(36f, 36f);
             _crosshairReticle = retGo.GetComponent<Image>();
             _crosshairReticle.sprite = ProceduralUISprites.CrosshairReticle;
-            _crosshairReticle.color = new Color(1f, 1f, 1f, 0.65f);
+            _crosshairReticle.color = new Color(1f, 1f, 1f, 0.72f);
             _crosshairReticle.raycastTarget = false;
 
             var hmGo = new GameObject("HitMarkerX", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            hmGo.transform.SetParent(canvasGo.transform, false);
+            hmGo.transform.SetParent(hudParent, false);
             _hitmarkerRt = hmGo.GetComponent<RectTransform>();
             _hitmarkerRt.anchorMin = new Vector2(0.5f, 0.5f);
             _hitmarkerRt.anchorMax = new Vector2(0.5f, 0.5f);
@@ -466,159 +472,148 @@ namespace TacticalFPS
             _hitmarkerImg.enabled = false;
 
             // Top-Center Hardware Bridge Status Chip (USB-C OTG / BT / Wireless)
-            _hardwareChip = CreateGlassCard(canvasGo.transform, "HardwareChip", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -2f), new Vector2(360f, 20f), new Color(0.05f, 0.08f, 0.12f, 0.42f), new Color(0.36f, 0.88f, 0.90f, 0.34f), pill: true);
-            _hardwareChipText = CreateLabel(_hardwareChip.transform, "ChipText", font, 12, TextAnchor.MiddleCenter, new Color(0.74f, 0.95f, 0.96f, 0.96f));
+            _hardwareChip = CreateGlassCard(hudParent, "HardwareChip", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -2f), new Vector2(360f, 18f), new Color(0.043f, 0.059f, 0.078f, 0.78f), new Color(1f, 1f, 1f, 0.14f), pill: false);
+            _hardwareChipText = CreateLabel(_hardwareChip.transform, "ChipText", font, 11, TextAnchor.MiddleCenter, new Color(0.306f, 0.659f, 0.871f, 0.96f));
             StretchFull(_hardwareChipText.rectTransform, 10f, 0f);
             _hardwareChip.SetActive(false);
 
-            // Top-Center Frosted Objective Pill
-            var objPill = CreateGlassCard(canvasGo.transform, "ObjectivePill", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -24f), new Vector2(650f, 38f), new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.25f), pill: true);
-            _objectiveText = CreateLabel(objPill.transform, "ObjectiveText", font, 16, TextAnchor.MiddleCenter, new Color(0.95f, 0.97f, 1f, 0.96f));
+            // Top-Center Minimal Sharp Objective Box (Image 4: 2px radius, hairline border)
+            var objPill = CreateGlassCard(hudParent, "ObjectivePill", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -22f), new Vector2(620f, 36f), new Color(0.043f, 0.059f, 0.078f, 0.78f), new Color(1f, 1f, 1f, 0.14f), pill: false);
+            _objectiveText = CreateLabel(objPill.transform, "ObjectiveText", font, 15, TextAnchor.MiddleCenter, new Color(0.941f, 0.957f, 0.973f, 0.96f));
             StretchFull(_objectiveText.rectTransform, 16f, 2f);
 
             // Lower-Center Amber-Rimmed Interact Capsule
-            _promptPill = CreateGlassCard(canvasGo.transform, "PromptPill", new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(490f, 44f), new Color(0.14f, 0.10f, 0.05f, 0.48f), new Color(0.96f, 0.72f, 0.25f, 0.72f), pill: true);
+            _promptPill = CreateGlassCard(hudParent, "PromptPill", new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.33f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(490f, 42f), new Color(0.078f, 0.106f, 0.137f, 0.85f), new Color(0.898f, 0.663f, 0.231f, 0.72f), pill: false);
             _promptPillBg = _promptPill.GetComponent<Image>();
-            _promptText = CreateLabel(_promptPill.transform, "InteractPrompt", font, 18, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.42f, 1f));
+            _promptText = CreateLabel(_promptPill.transform, "InteractPrompt", font, 17, TextAnchor.MiddleCenter, new Color(0.898f, 0.663f, 0.231f, 1f));
             StretchFull(_promptText.rectTransform, 18f, 4f);
             _promptPill.SetActive(false);
 
-            _interactKeyPrompt = CreateLabel(canvasGo.transform, "InteractKeyPrompt", font, 14, TextAnchor.MiddleCenter, new Color(0.85f, 0.94f, 1f, 0.92f));
+            _interactKeyPrompt = CreateLabel(hudParent, "InteractKeyPrompt", font, 14, TextAnchor.MiddleCenter, new Color(0.85f, 0.94f, 1f, 0.92f));
             var ikRt = _interactKeyPrompt.rectTransform;
             ikRt.anchorMin = new Vector2(0.5f, 0.28f);
             ikRt.anchorMax = new Vector2(0.5f, 0.28f);
             ikRt.sizeDelta = new Vector2(260f, 24f);
             _interactKeyPrompt.gameObject.SetActive(false);
 
-            // Top-Right Frosted Weapon Card with Silhouette + Ammo Readout (tap to inspect weapon)
-            var wepCard = CreateGlassCard(canvasGo.transform, "WeaponCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-36f, -18f), new Vector2(340f, 92f), new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.25f), pill: false);
+            // Bottom-Right Compact Sharp Weapon/Ammo Bar (Image 4: M1911 [SEMI] | 07 / 028)
+            var wepCard = CreateGlassCard(hudParent, "WeaponCard", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-67f, 38f), new Vector2(360f, 44f), new Color(0.043f, 0.059f, 0.078f, 0.78f), new Color(1f, 1f, 1f, 0.14f), pill: false);
             var wepCardImg = wepCard.GetComponent<Image>();
             wepCardImg.raycastTarget = true;
             wepCard.AddComponent<FPSTouchButtonProxy>().Init(
                 wepCardImg,
-                new Color(0.05f, 0.08f, 0.12f, 0.36f),
-                new Color(0.16f, 0.28f, 0.38f, 0.52f),
+                new Color(0.043f, 0.059f, 0.078f, 0.78f),
+                new Color(0.122f, 0.165f, 0.212f, 0.88f),
                 toggle: false,
                 callback: down => { if (down) FPSInputHub.Instance?.TriggerInspect(); });
 
             var silGo = new GameObject("Silhouette", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             silGo.transform.SetParent(wepCard.transform, false);
-            var silRt = silGo.GetComponent<RectTransform>();
-            silRt.anchorMin = new Vector2(0.5f, 1f);
-            silRt.anchorMax = new Vector2(0.5f, 1f);
-            silRt.pivot = new Vector2(0.5f, 1f);
-            silRt.anchoredPosition = new Vector2(0f, -6f);
-            silRt.sizeDelta = new Vector2(160f, 46f);
             _weaponSilhouette = silGo.GetComponent<Image>();
-            _weaponSilhouette.sprite = ProceduralUISprites.GetWeaponSilhouette(WeaponCategory.Sidearm);
-            _weaponSilhouette.color = new Color(0.88f, 0.93f, 0.98f, 0.88f);
-            _weaponSilhouette.preserveAspect = true;
-            _weaponSilhouette.raycastTarget = false;
+            _weaponSilhouette.gameObject.SetActive(false);
 
-            _weaponNameText = CreateLabel(wepCard.transform, "WeaponName", font, 16, TextAnchor.MiddleLeft, new Color(0.95f, 0.97f, 1f, 0.96f));
+            _weaponNameText = CreateLabel(wepCard.transform, "WeaponName", font, 16, TextAnchor.MiddleLeft, new Color(0.941f, 0.957f, 0.973f, 0.96f));
             _weaponNameText.supportRichText = true;
             var wnRt = _weaponNameText.rectTransform;
-            wnRt.anchorMin = new Vector2(0f, 0f); wnRt.anchorMax = new Vector2(0.62f, 0.40f);
-            wnRt.offsetMin = new Vector2(14f, 4f); wnRt.offsetMax = Vector2.zero;
+            wnRt.anchorMin = new Vector2(0f, 0f); wnRt.anchorMax = new Vector2(0.62f, 1f);
+            wnRt.offsetMin = new Vector2(14f, 0f); wnRt.offsetMax = Vector2.zero;
 
-            _weaponAmmoText = CreateLabel(wepCard.transform, "WeaponAmmo", font, 20, TextAnchor.MiddleRight, Color.white);
+            _weaponAmmoText = CreateLabel(wepCard.transform, "WeaponAmmo", font, 19, TextAnchor.MiddleRight, Color.white);
             var waRt = _weaponAmmoText.rectTransform;
-            waRt.anchorMin = new Vector2(0.58f, 0f); waRt.anchorMax = new Vector2(1f, 0.40f);
-            waRt.offsetMin = Vector2.zero; waRt.offsetMax = new Vector2(-14f, -4f);
+            waRt.anchorMin = new Vector2(0.58f, 0f); waRt.anchorMax = new Vector2(1f, 1f);
+            waRt.offsetMin = Vector2.zero; waRt.offsetMax = new Vector2(-14f, 0f);
 
-            _reloadKeyPrompt = CreateLabel(wepCard.transform, "ReloadKeyPrompt", font, 12, TextAnchor.MiddleRight, new Color(0.70f, 0.92f, 0.98f, 0.92f));
+            _reloadKeyPrompt = CreateLabel(wepCard.transform, "ReloadKeyPrompt", font, 11, TextAnchor.UpperRight, new Color(0.545f, 0.596f, 0.651f, 0.92f));
             var rpRt = _reloadKeyPrompt.rectTransform;
             rpRt.anchorMin = new Vector2(0f, 1f); rpRt.anchorMax = new Vector2(1f, 1f);
-            rpRt.pivot = new Vector2(1f, 1f);
-            rpRt.anchoredPosition = new Vector2(-10f, -4f);
-            rpRt.sizeDelta = new Vector2(-20f, 20f);
+            rpRt.pivot = new Vector2(1f, 0f);
+            rpRt.anchoredPosition = new Vector2(0f, 4f);
+            rpRt.sizeDelta = new Vector2(0f, 18f);
             _reloadKeyPrompt.gameObject.SetActive(false);
 
-            // TOUCH-EXCLUSIVE CONTROLS GROUP (Fades out smoothly over 0.25s when Controller or KBM active)
+            // TOUCH-EXCLUSIVE CONTROLS GROUP (Fades out smoothly when Controller or KBM active)
             var touchGroupGo = new GameObject("TouchControlsGroup", typeof(RectTransform), typeof(CanvasGroup));
-            touchGroupGo.transform.SetParent(canvasGo.transform, false);
+            touchGroupGo.transform.SetParent(hudParent, false);
             var tgRt = touchGroupGo.GetComponent<RectTransform>();
             StretchFull(tgRt, 0f, 0f);
             _touchControlsGroup = touchGroupGo.GetComponent<CanvasGroup>();
 
-            CreateBodycamSlider(touchGroupGo.transform, font, new Vector2(-36f, -118f));
-            CreatePillButton(touchGroupGo.transform, "Btn_Gyro", font, "GYRO", ProceduralUISprites.IconGyro,
-                new Vector2(1f, 1f), new Vector2(-92f, -178f), new Vector2(112f, 34f),
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.26f),
-                _ => FPSInputHub.Instance?.ToggleGyro(), toggle: true);
+            // Bottom-Left: Joystick (24% height = 256px) + Sprint (13% = 138px) + Lean L/R (10.5% = 112px)
+            CreateVirtualStick(touchGroupGo.transform, font, new Vector2(204f, 232f));
 
-            // Bottom-Left: Joystick Dial + N/W/E/S + Sprint + Lean L/R
-            CreateVirtualStick(touchGroupGo.transform, font, new Vector2(195f, 210f));
-
-            CreateCircleButton(touchGroupGo.transform, "Btn_Sprint", font, "SPRNT", ProceduralUISprites.IconSprint,
-                new Vector2(0f, 0f), new Vector2(362f, 185f), 94f,
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
+            CreateCircleButton(touchGroupGo.transform, "Btn_Sprint", font, "SPRINT", ProceduralUISprites.IconSprint,
+                new Vector2(0f, 0f), new Vector2(394f, 206f), 138f,
+                new Color(0.722f, 0.478f, 0.169f, 0.65f), new Color(1f, 1f, 1f, 0.36f),
                 toggled => FPSInputHub.Instance?.SetSprint(toggled), toggle: true);
 
-            CreatePillButton(touchGroupGo.transform, "Btn_LeanL", font, "L  LEAN L", null,
-                new Vector2(0f, 0f), new Vector2(124f, 368f), new Vector2(116f, 44f),
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
+            CreateCircleButton(touchGroupGo.transform, "Btn_LeanL", font, "LEAN L", null,
+                new Vector2(0f, 0f), new Vector2(124f, 412f), 112f,
+                new Color(0.078f, 0.106f, 0.137f, 0.58f), new Color(1f, 1f, 1f, 0.34f),
                 down => FPSInputHub.Instance?.SetLean(down ? -1f : 0f), toggle: false);
 
-            CreatePillButton(touchGroupGo.transform, "Btn_LeanR", font, "R  LEAN R", null,
-                new Vector2(0f, 0f), new Vector2(254f, 368f), new Vector2(116f, 44f),
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
+            CreateCircleButton(touchGroupGo.transform, "Btn_LeanR", font, "LEAN R", null,
+                new Vector2(0f, 0f), new Vector2(256f, 412f), 112f,
+                new Color(0.078f, 0.106f, 0.137f, 0.58f), new Color(1f, 1f, 1f, 0.34f),
                 down => FPSInputHub.Instance?.SetLean(down ? 1f : 0f), toggle: false);
 
-            // Bottom-Right Ergonomic Combat Arc (exact Image 1 layout)
+            // Bottom-Right Ergonomic Combat Arc (Image 4: FIRE 20% = 215px, Core 13% = 138px, Sec 11% = 116px)
             CreateCircleButton(touchGroupGo.transform, "Btn_Fire", font, "FIRE", ProceduralUISprites.IconBullet,
-                new Vector2(1f, 0f), new Vector2(-150f, 165f), 146f,
-                new Color(0.76f, 0.16f, 0.16f, 0.44f), new Color(0.98f, 0.32f, 0.30f, 0.86f),
+                new Vector2(1f, 0f), new Vector2(-175f, 195f), 215f,
+                new Color(0.078f, 0.106f, 0.137f, 0.66f), new Color(1f, 1f, 1f, 0.58f),
                 down => FPSInputHub.Instance?.SetFire(down), toggle: false, withDoubleHalo: true);
 
             CreateCircleButton(touchGroupGo.transform, "Btn_Reload", font, "RLD", ProceduralUISprites.IconReload,
-                new Vector2(1f, 0f), new Vector2(-145f, 336f), 94f,
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
+                new Vector2(1f, 0f), new Vector2(-170f, 382f), 138f,
+                new Color(0.078f, 0.106f, 0.137f, 0.58f), new Color(1f, 1f, 1f, 0.34f),
                 down => { if (down) FPSInputHub.Instance?.TriggerReload(); }, toggle: false);
 
             CreateCircleButton(touchGroupGo.transform, "Btn_Jump", font, "JMP", null,
-                new Vector2(1f, 0f), new Vector2(-145f, 448f), 86f,
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
+                new Vector2(1f, 0f), new Vector2(-132f, 520f), 136f,
+                new Color(0.078f, 0.106f, 0.137f, 0.58f), new Color(1f, 1f, 1f, 0.34f),
                 down => { if (down) FPSInputHub.Instance?.TriggerJump(); }, toggle: false);
 
             CreateCircleButton(touchGroupGo.transform, "Btn_ADS", font, "ADS", ProceduralUISprites.IconScope,
-                new Vector2(1f, 0f), new Vector2(-285f, 290f), 104f,
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.32f),
+                new Vector2(1f, 0f), new Vector2(-328f, 315f), 140f,
+                new Color(0.078f, 0.106f, 0.137f, 0.58f), new Color(1f, 1f, 1f, 0.34f),
                 toggled => FPSInputHub.Instance?.SetAim(toggled), toggle: true);
             _adsBtnProxy = touchGroupGo.transform.Find("Btn_ADS")?.GetComponent<FPSTouchButtonProxy>();
 
             CreateCircleButton(touchGroupGo.transform, "Btn_Crouch", font, "CRCH", ProceduralUISprites.IconCrouch,
-                new Vector2(1f, 0f), new Vector2(-315f, 130f), 98f,
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.30f),
+                new Vector2(1f, 0f), new Vector2(-346f, 165f), 138f,
+                new Color(0.078f, 0.106f, 0.137f, 0.58f), new Color(1f, 1f, 1f, 0.34f),
                 toggled => FPSInputHub.Instance?.SetCrouch(toggled), toggle: true);
 
             CreateCircleButton(touchGroupGo.transform, "Btn_Use", font, "USE", null,
-                new Vector2(1f, 0f), new Vector2(-372f, 392f), 88f,
-                new Color(0.12f, 0.38f, 0.24f, 0.44f), new Color(0.35f, 0.88f, 0.56f, 0.56f),
+                new Vector2(1f, 0f), new Vector2(-432f, 424f), 116f,
+                new Color(0.290f, 0.420f, 0.325f, 0.55f), new Color(1f, 1f, 1f, 0.34f),
                 down => { if (down) FPSInputHub.Instance?.TriggerInteract(); }, toggle: false);
 
-            CreateCircleButton(touchGroupGo.transform, "Btn_Grenade", font, "GRN", null,
-                new Vector2(1f, 0f), new Vector2(-260f, 425f), 84f,
-                new Color(0.28f, 0.16f, 0.08f, 0.44f), new Color(0.96f, 0.62f, 0.24f, 0.65f),
+            CreateCircleButton(touchGroupGo.transform, "Btn_Grenade", font, "GRN", ProceduralUISprites.IconGrenade,
+                new Vector2(1f, 0f), new Vector2(-282f, 476f), 116f,
+                new Color(0.490f, 0.322f, 0.212f, 0.55f), new Color(1f, 1f, 1f, 0.34f),
                 down => { if (down) FPSInputHub.Instance?.TriggerGrenade(); }, toggle: false);
 
             CreatePillButton(touchGroupGo.transform, "Btn_Supp", font, "SUPP", ProceduralUISprites.IconSuppressor,
-                new Vector2(1f, 0f), new Vector2(-455f, 128f), new Vector2(102f, 44f),
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
+                new Vector2(1f, 0f), new Vector2(-525f, 136f), new Vector2(120f, 60f),
+                new Color(0.078f, 0.106f, 0.137f, 0.65f), new Color(1f, 1f, 1f, 0.22f),
                 down => { if (down) FPSInputHub.Instance?.TriggerSuppressor(); }, toggle: false);
+            var suppImg = touchGroupGo.transform.Find("Btn_Supp")?.GetComponent<Image>();
+            if (suppImg != null) suppImg.raycastPadding = new Vector4(-16f, -16f, -16f, -16f);
 
             CreatePillButton(touchGroupGo.transform, "Btn_Swap", font, "SWAP", ProceduralUISprites.IconSwap,
-                new Vector2(1f, 0f), new Vector2(-455f, 186f), new Vector2(102f, 44f),
-                new Color(0.05f, 0.08f, 0.12f, 0.36f), new Color(0.84f, 0.92f, 0.98f, 0.28f),
+                new Vector2(1f, 0f), new Vector2(-525f, 206f), new Vector2(120f, 60f),
+                new Color(0.078f, 0.106f, 0.137f, 0.65f), new Color(1f, 1f, 1f, 0.22f),
                 down => { if (down) FPSInputHub.Instance?.TriggerSwapWeapon(); }, toggle: false);
+            var swapImg = touchGroupGo.transform.Find("Btn_Swap")?.GetComponent<Image>();
+            if (swapImg != null) swapImg.raycastPadding = new Vector4(-16f, -16f, -16f, -16f);
 
-            // CONTEXTUAL HARDWARE PROMPTS GROUP (Image 2 right-hand hints shown when KBM/Gamepad active)
+            // CONTEXTUAL HARDWARE PROMPTS GROUP (shown when KBM/Gamepad active)
             var physGroupGo = new GameObject("PhysicalPromptsGroup", typeof(RectTransform), typeof(CanvasGroup));
-            physGroupGo.transform.SetParent(canvasGo.transform, false);
+            physGroupGo.transform.SetParent(hudParent, false);
             var pgRt = physGroupGo.GetComponent<RectTransform>();
             StretchFull(pgRt, 0f, 0f);
             _physicalPromptsGroup = physGroupGo.GetComponent<CanvasGroup>();
@@ -663,56 +658,71 @@ namespace TacticalFPS
 
         private void BuildPauseOverlayAndButton(Transform canvasRoot, Font font)
         {
-            // Clean tactical PAUSE / MENU button tucked cleanly between ObjectivePill and WeaponCard
-            var pauseBtn = CreateGlassCard(canvasRoot, "Btn_PauseMenu", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-392f, -20f), new Vector2(96f, 38f),
-                new Color(0.05f, 0.08f, 0.12f, 0.42f), new Color(0.84f, 0.92f, 0.98f, 0.30f), pill: true);
+            // Minimal square || Pause button tucked cleanly below top-right REC stamp
+            var pauseBtn = CreateGlassCard(_hudGameplayGroup.transform, "Btn_PauseMenu", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-67f, -58f), new Vector2(40f, 40f),
+                new Color(0.043f, 0.059f, 0.078f, 0.72f), new Color(1f, 1f, 1f, 0.18f), pill: false);
             pauseBtn.GetComponent<Image>().raycastTarget = true;
-            var pLbl = CreateLabel(pauseBtn.transform, "Lbl", font, 13, TextAnchor.MiddleCenter, Color.white);
-            pLbl.text = "||  MENU";
-            StretchFull(pLbl.rectTransform, 4f, 0f);
+            pauseBtn.GetComponent<Image>().raycastPadding = new Vector4(-12f, -12f, -12f, -12f);
+            var pLbl = CreateLabel(pauseBtn.transform, "Lbl", font, 15, TextAnchor.MiddleCenter, Color.white);
+            pLbl.text = "||";
+            StretchFull(pLbl.rectTransform, 0f, 0f);
             pauseBtn.AddComponent<Button>().onClick.AddListener(TogglePauseMenu);
 
             _pauseOverlay = new GameObject("PauseMenuOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             _pauseOverlay.transform.SetParent(canvasRoot, false);
             StretchFull(_pauseOverlay.GetComponent<RectTransform>(), 0f, 0f);
-            _pauseOverlay.GetComponent<Image>().color = new Color(0.01f, 0.02f, 0.04f, 0.76f);
+            _pauseOverlay.GetComponent<Image>().color = new Color(0.027f, 0.039f, 0.055f, 0.74f); // #070A0E @ 74%
 
             var card = CreateGlassCard(_pauseOverlay.transform, "PauseCard", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(460f, 410f),
-                new Color(0.04f, 0.07f, 0.11f, 0.92f), new Color(0.32f, 0.88f, 0.94f, 0.45f), pill: false);
+                Vector2.zero, new Vector2(480f, 440f),
+                new Color(0.043f, 0.059f, 0.078f, 0.90f), new Color(1f, 1f, 1f, 0.16f), pill: false);
 
-            var hdr = CreateLabel(card.transform, "Title", font, 26, TextAnchor.MiddleCenter, Color.white);
+            var hdr = CreateLabel(card.transform, "Title", font, 26, TextAnchor.MiddleCenter, new Color(0.941f, 0.957f, 0.973f, 1f));
             hdr.text = "MISSION PAUSED";
             hdr.rectTransform.anchorMin = new Vector2(0f, 1f); hdr.rectTransform.anchorMax = new Vector2(1f, 1f);
             hdr.rectTransform.pivot = new Vector2(0.5f, 1f);
-            hdr.rectTransform.anchoredPosition = new Vector2(0f, -22f); hdr.rectTransform.sizeDelta = new Vector2(0f, 40f);
+            hdr.rectTransform.anchoredPosition = new Vector2(0f, -24f); hdr.rectTransform.sizeDelta = new Vector2(0f, 38f);
 
-            var sub = CreateLabel(card.transform, "Sub", font, 13, TextAnchor.MiddleCenter, new Color(0.96f, 0.72f, 0.24f, 0.95f));
-            sub.text = "AEGIS-1 // OP-07: BLIND SPOT";
+            var sub = CreateLabel(card.transform, "Sub", font, 13, TextAnchor.MiddleCenter, new Color(0.898f, 0.663f, 0.231f, 0.95f));
+            sub.text = "AEGIS-1  //  OP-07: BLIND SPOT";
             sub.rectTransform.anchorMin = new Vector2(0f, 1f); sub.rectTransform.anchorMax = new Vector2(1f, 1f);
             sub.rectTransform.pivot = new Vector2(0.5f, 1f);
-            sub.rectTransform.anchoredPosition = new Vector2(0f, -62f); sub.rectTransform.sizeDelta = new Vector2(0f, 24f);
+            sub.rectTransform.anchoredPosition = new Vector2(0f, -64f); sub.rectTransform.sizeDelta = new Vector2(0f, 22f);
 
-            AddPauseAction(card.transform, font, "Btn_Resume", "RESUME OPERATION", -106f, new Color(0.10f, 0.34f, 0.40f, 0.90f),
-                () => SetPaused(false));
-            AddPauseAction(card.transform, font, "Btn_Restart", "RESTART MISSION", -174f, new Color(0.08f, 0.12f, 0.17f, 0.82f),
+            AddPauseAction(card.transform, font, "Btn_Resume", "RESUME OPERATION", -112f, new Color(0.122f, 0.165f, 0.212f, 0.90f),
+                () => SetPaused(false), new Color(0.898f, 0.663f, 0.231f, 1f));
+            AddPauseAction(card.transform, font, "Btn_Restart", "RESTART MISSION", -186f, new Color(0.078f, 0.106f, 0.137f, 0.80f),
                 () => { Time.timeScale = 1f; SceneManager.LoadScene("TacticalCQB"); });
-            AddPauseAction(card.transform, font, "Btn_PauseOptions", "OPTIONS & SETTINGS", -242f, new Color(0.08f, 0.12f, 0.17f, 0.82f),
-                () => _pauseOptionsUI?.Show(SettingsCategory.Display));
-            AddPauseAction(card.transform, font, "Btn_MainMenu", "EXIT TO MAIN MENU", -310f, new Color(0.26f, 0.10f, 0.10f, 0.82f),
-                () => { Time.timeScale = 1f; SceneManager.LoadScene("MainMenu"); });
+            AddPauseAction(card.transform, font, "Btn_PauseOptions", "OPTIONS & SETTINGS", -260f, new Color(0.078f, 0.106f, 0.137f, 0.80f),
+                () =>
+                {
+                    if (_pauseOverlay != null) _pauseOverlay.SetActive(false);
+                    _pauseOptionsUI?.Show(SettingsCategory.Display);
+                });
+            AddPauseAction(card.transform, font, "Btn_MainMenu", "EXIT TO MAIN MENU", -334f, new Color(0.078f, 0.106f, 0.137f, 0.80f),
+                () => { Time.timeScale = 1f; SceneManager.LoadScene("MainMenu"); }, new Color(0.902f, 0.224f, 0.275f, 0.90f));
 
             _pauseOverlay.SetActive(false);
             _pauseOptionsUI = TacticalOptionsUI.Create(canvasRoot, onClose: () => { if (_pauseOverlay != null) _pauseOverlay.SetActive(true); });
         }
 
-        private void AddPauseAction(Transform parent, Font font, string name, string label, float yPos, Color bg, Action onClick)
+        private void AddPauseAction(Transform parent, Font font, string name, string label, float yPos, Color bg, Action onClick, Color? leftAccent = null)
         {
             var go = CreateGlassCard(parent, name, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, yPos), new Vector2(380f, 54f), bg, new Color(0.84f, 0.92f, 0.98f, 0.32f), pill: true);
+                new Vector2(0f, yPos), new Vector2(404f, 60f), bg, new Color(1f, 1f, 1f, 0.16f), pill: false);
+            if (leftAccent.HasValue)
+            {
+                var bar = new GameObject("LeftAccent", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                bar.transform.SetParent(go.transform, false);
+                var bRt = bar.GetComponent<RectTransform>();
+                bRt.anchorMin = Vector2.zero; bRt.anchorMax = new Vector2(0f, 1f);
+                bRt.offsetMin = Vector2.zero; bRt.offsetMax = new Vector2(3f, 0f);
+                bar.GetComponent<Image>().color = leftAccent.Value;
+                bar.GetComponent<Image>().raycastTarget = false;
+            }
             go.GetComponent<Image>().raycastTarget = true;
-            var txt = CreateLabel(go.transform, "Lbl", font, 16, TextAnchor.MiddleCenter, Color.white);
+            var txt = CreateLabel(go.transform, "Lbl", font, 16, TextAnchor.MiddleCenter, new Color(0.941f, 0.957f, 0.973f, 1f));
             txt.text = label;
             StretchFull(txt.rectTransform, 8f, 0f);
             go.AddComponent<Button>().onClick.AddListener(() =>
@@ -738,6 +748,10 @@ namespace TacticalFPS
         {
             _isPaused = paused;
             Time.timeScale = paused ? 0f : 1f;
+            if (_hudGameplayGroup != null) _hudGameplayGroup.SetActive(!paused);
+            GTA.Mobile.PerformanceOverlay.Instance?.SetPausedHidden(paused);
+            FindFirstObjectByType<PlayerHealth>()?.SetHudVisible(!paused);
+            bodycamEffect?.SetTimestampVisible(!paused);
             if (_pauseOverlay != null) _pauseOverlay.SetActive(paused);
             if (!paused && _pauseOptionsUI != null && _pauseOptionsUI.IsOpen) _pauseOptionsUI.Hide();
             ResetMultiTouch();

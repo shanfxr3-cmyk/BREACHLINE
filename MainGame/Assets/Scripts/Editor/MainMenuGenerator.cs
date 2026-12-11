@@ -75,12 +75,11 @@ namespace GTA.Editor
             keyGo.transform.rotation = Quaternion.Euler(34f, -38f, 0f);
             RenderSettings.sun = key;
 
-            // Cool Cyber Rim Light on Nathan Kane
-            CreatePointLight("Menu_RimLightCyan", new Vector3(-2.6f, 2.3f, 1.8f), new Color(0.24f, 0.82f, 0.98f, 1f), 2.8f, 9f);
-            // Warm Overhead Light on Intel Table
-            CreatePointLight("Menu_IntelWarmLight", new Vector3(1.35f, 2.15f, 0.85f), new Color(1.0f, 0.66f, 0.30f, 1f), 2.4f, 6.5f);
-            // Crisp Overhead Spotlight over Armory Pedestal
-            CreatePointLight("Menu_ArmorySpotLight", new Vector3(4.40f, 2.35f, 0.25f), new Color(0.88f, 0.94f, 1.0f, 1f), 3.2f, 7.5f);
+            // Cool 5800K Overhead Fluorescent Rim + Warm 3200K Desk Lamps (AAA warm-vs-cool contrast)
+            CreatePointLight("Menu_OverheadFluorescentL", new Vector3(-1.4f, 3.3f, 0.8f), new Color(0.76f, 0.88f, 1.00f, 1f), 2.4f, 10f);
+            CreatePointLight("Menu_OverheadFluorescentR", new Vector3(3.8f, 3.3f, 1.2f), new Color(0.76f, 0.88f, 1.00f, 1f), 2.2f, 10f);
+            CreatePointLight("Menu_IntelWarmDeskLamp", new Vector3(1.85f, 1.55f, 0.95f), new Color(1.00f, 0.68f, 0.34f, 1f), 2.6f, 5.5f);
+            CreatePointLight("Menu_ArmoryWarmDeskLamp", new Vector3(5.05f, 1.65f, 0.95f), new Color(1.00f, 0.72f, 0.40f, 1f), 2.8f, 6.0f);
         }
 
         private static void CreatePointLight(string name, Vector3 pos, Color col, float intensity, float range)
@@ -147,9 +146,26 @@ namespace GTA.Editor
                     new Vector3(0.02f, 0.04f, 0.02f), new Vector3(0f, 90f, -90f));
             }
 
-            // Tactical Briefing Table & Intel Props
+            // Overhead fluorescent light fixtures + Reflection Probe for crisp gunmetal speculars
+            Material tubeMat = GetOrCreateSavedMat("Assets/Resources/Materials/Menu_FluorescentTube.mat", Color.white, metallic: 0f, smoothness: 0.1f, emission: new Color(0.85f, 0.94f, 1.0f, 1f) * 2.2f);
+            CreateStageBlock("Ceiling_Fluorescent_L", stage.transform, new Vector3(-1.4f, 3.6f, 0.8f), new Vector3(1.8f, 0.06f, 0.12f), 0f, tubeMat, castShadow: false);
+            CreateStageBlock("Ceiling_Fluorescent_R", stage.transform, new Vector3(3.8f, 3.6f, 1.2f), new Vector3(1.8f, 0.06f, 0.12f), 0f, tubeMat, castShadow: false);
+
+            var probeGo = new GameObject("Safehouse_ReflectionProbe", typeof(ReflectionProbe));
+            probeGo.transform.SetParent(stage.transform, false);
+            probeGo.transform.position = new Vector3(1.5f, 1.8f, 1.2f);
+            var probe = probeGo.GetComponent<ReflectionProbe>();
+            probe.mode = ReflectionProbeMode.Realtime;
+            probe.refreshMode = ReflectionProbeRefreshMode.OnAwake;
+            probe.size = new Vector3(18f, 8f, 14f);
+            probe.resolution = 128;
+
+            // Tactical Briefing Table & Intel Props (zero neon cyan slabs)
+            Material matRubberMat = GetOrCreateSavedMat("Assets/Resources/Materials/Menu_RubberMat.mat", new Color(0.06f, 0.07f, 0.08f, 1f), metallic: 0.05f, smoothness: 0.22f, emission: Color.black);
+            Material matDossierFolder = GetOrCreateSavedMat("Assets/Resources/Materials/Menu_DossierManila.mat", new Color(0.56f, 0.45f, 0.28f, 1f), metallic: 0f, smoothness: 0.18f, emission: Color.black);
             CreateStageBlock("Briefing_ConsoleBase", stage.transform, new Vector3(1.35f, 0.42f, 0.85f), new Vector3(1.85f, 0.84f, 0.98f), 0f, matSteel);
-            CreateStageBlock("Briefing_DriveDeck", stage.transform, new Vector3(1.15f, 0.86f, 0.82f), new Vector3(0.68f, 0.04f, 0.46f), -8f, matObjective, castShadow: false);
+            CreateStageBlock("Briefing_DeskMat", stage.transform, new Vector3(1.35f, 0.85f, 0.85f), new Vector3(1.25f, 0.015f, 0.68f), 0f, matRubberMat, castShadow: false);
+            CreateStageBlock("Briefing_DossierFolder", stage.transform, new Vector3(1.15f, 0.865f, 0.82f), new Vector3(0.36f, 0.02f, 0.26f), -12f, matDossierFolder, castShadow: false);
             var mk2 = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Models/External/Prop_MK2Grenade.prefab");
             if (mk2 != null)
             {
@@ -165,9 +181,13 @@ namespace GTA.Editor
                 NormalizeStageProp(lInst, targetHeight: 0.34f, fallbackMat: matSteel);
             }
 
-            // Armory 3D Showcase Pedestal + Weapon Rotation Pivot
-            CreateStageBlock("Armory_Pedestal", stage.transform, new Vector3(4.40f, 0.45f, 0.90f), new Vector3(1.85f, 0.90f, 1.15f), 0f, matSteel);
-            CreateStageBlock("Armory_PedestalTrim", stage.transform, new Vector3(4.40f, 0.91f, 0.90f), new Vector3(1.65f, 0.02f, 0.95f), 0f, matObjective, castShadow: false);
+            // Armory Gunsmith Workbench + Rubber Mat + Metal Gunsmith Vise (no glowing cyan slab)
+            CreateStageBlock("Armory_WorkbenchBase", stage.transform, new Vector3(4.40f, 0.45f, 0.90f), new Vector3(2.10f, 0.90f, 1.20f), 0f, matSteel);
+            CreateStageBlock("Armory_RubberWorkMat", stage.transform, new Vector3(4.40f, 0.91f, 0.90f), new Vector3(1.75f, 0.018f, 0.92f), 0f, matRubberMat, castShadow: false);
+            CreateStageBlock("Armory_ViseRail", stage.transform, new Vector3(4.40f, 0.945f, 0.90f), new Vector3(0.68f, 0.045f, 0.14f), 0f, matSteel);
+            CreateStageBlock("Armory_ViseCradleL", stage.transform, new Vector3(4.18f, 1.04f, 0.90f), new Vector3(0.055f, 0.17f, 0.08f), 0f, matSteel);
+            CreateStageBlock("Armory_ViseCradleR", stage.transform, new Vector3(4.62f, 1.04f, 0.90f), new Vector3(0.055f, 0.17f, 0.08f), 0f, matSteel);
+            CreateStageBlock("Armory_PegboardBack", stage.transform, new Vector3(4.40f, 1.95f, 1.65f), new Vector3(2.20f, 1.35f, 0.06f), 0f, matSteel);
 
             var pivotGo = new GameObject("Armory_WeaponPivot");
             pivotGo.transform.SetParent(stage.transform, false);

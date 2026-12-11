@@ -29,6 +29,7 @@ namespace GTA.Mobile
         private Text _toggleHudText;
         private bool _statsVisible = true;
         private bool _overlayEnabled = true;
+        private bool _pausedHidden = false;
 
         private readonly StringBuilder _sb = new StringBuilder(256);
         private float _accumTime;
@@ -114,67 +115,19 @@ namespace GTA.Mobile
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1.0f;
 
-            // Top-left compact translucent glass card with 1px icy-steel hairline rim
-            var panelGo = new GameObject("PerfPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            _panelGo = panelGo;
-            panelGo.transform.SetParent(canvasGo.transform, false);
-            var panelRt = panelGo.GetComponent<RectTransform>();
-            panelRt.anchorMin = new Vector2(0f, 1f);
-            panelRt.anchorMax = new Vector2(0f, 1f);
-            panelRt.pivot = new Vector2(0f, 1f);
-            panelRt.anchoredPosition = new Vector2(36f, -18f);
-            panelRt.sizeDelta = new Vector2(430f, 88f);
-
-            var panelImg = panelGo.GetComponent<Image>();
-            panelImg.sprite = ProceduralUISprites.RoundedPanel;
-            panelImg.type = Image.Type.Sliced;
-            panelImg.color = new Color(0.05f, 0.08f, 0.12f, 0.24f);
-            panelImg.raycastTarget = false;
-
-            var rimGo = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            rimGo.transform.SetParent(panelGo.transform, false);
-            var rRt = rimGo.GetComponent<RectTransform>();
-            rRt.anchorMin = Vector2.zero; rRt.anchorMax = Vector2.one;
-            rRt.offsetMin = Vector2.zero; rRt.offsetMax = Vector2.zero;
-            var rImg = rimGo.GetComponent<Image>();
-            rImg.sprite = ProceduralUISprites.RoundedPanelBorder;
-            rImg.type = Image.Type.Sliced;
-            rImg.color = new Color(0.84f, 0.92f, 0.98f, 0.26f);
-            rImg.raycastTarget = false;
-
-            // Stats label
-            _statsText = CreateText(panelGo.transform, "StatsText", font, 16, TextAnchor.UpperLeft, new Color(0.95f, 0.97f, 1f, 0.98f));
+            // Clean borderless monospace top-left telemetry (Image 4: FPS: 60 | RES: ... | OP-07: BLIND SPOT)
+            _statsText = CreateText(canvasGo.transform, "StatsText", font, 16, TextAnchor.UpperLeft, new Color(0.941f, 0.957f, 0.973f, 0.94f));
             var statsRt = _statsText.rectTransform;
-            statsRt.anchorMin = new Vector2(0f, 0.40f);
-            statsRt.anchorMax = new Vector2(1f, 1f);
-            statsRt.offsetMin = new Vector2(14f, 2f);
-            statsRt.offsetMax = new Vector2(-14f, -8f);
-
-            // Benchmark status / result label
-            _benchResultText = CreateText(panelGo.transform, "BenchText", font, 14, TextAnchor.UpperLeft, new Color(0.96f, 0.72f, 0.25f, 0.98f));
-            var benchRt = _benchResultText.rectTransform;
-            benchRt.anchorMin = new Vector2(0f, 0f);
-            benchRt.anchorMax = new Vector2(1f, 0.40f);
-            benchRt.offsetMin = new Vector2(14f, 4f);
-            benchRt.offsetMax = new Vector2(-14f, -2f);
-            _benchResultText.text = "BENCH: Ready (12s sweep)";
-
-            // Sleek glass pill buttons row directly below the card + subtle toggle to hide debug stats cleanly
-            _tierBtnText = CreateButton(canvasGo.transform, "Btn_Tier", font, new Vector2(36f, -112f), new Vector2(144f, 34f),
-                new Color(0.05f, 0.08f, 0.12f, 0.28f), new Color(0.84f, 0.92f, 0.98f, 0.24f), OnTierButtonClicked);
-            _tierBtnGo = _tierBtnText.transform.parent.gameObject;
-            _benchBtnText = CreateButton(canvasGo.transform, "Btn_Bench", font, new Vector2(188f, -112f), new Vector2(158f, 34f),
-                new Color(0.24f, 0.15f, 0.07f, 0.32f), new Color(0.96f, 0.72f, 0.25f, 0.40f), OnBenchButtonClicked);
-            _benchBtnGo = _benchBtnText.transform.parent.gameObject;
-            _toggleHudText = CreateButton(canvasGo.transform, "Btn_ToggleStats", font, new Vector2(474f, -18f), new Vector2(88f, 30f),
-                new Color(0.05f, 0.08f, 0.12f, 0.24f), new Color(0.84f, 0.92f, 0.98f, 0.20f), ToggleStatsVisibility);
-            _toggleHudText.text = "CLEAN";
+            statsRt.anchorMin = new Vector2(0f, 1f);
+            statsRt.anchorMax = new Vector2(0f, 1f);
+            statsRt.pivot = new Vector2(0f, 1f);
+            statsRt.anchoredPosition = new Vector2(67f, -24f);
+            statsRt.sizeDelta = new Vector2(680f, 34f);
 
             RefreshOverlayText();
-            if (!_overlayEnabled && _rootCanvasGo != null)
-                _rootCanvasGo.SetActive(false);
+            SyncCanvasActive();
         }
 
         public void SetOverlayEnabled(bool enabled)
@@ -182,8 +135,20 @@ namespace GTA.Mobile
             _overlayEnabled = enabled;
             if (!enabled && _isBenchmarking)
                 StopBenchmark(completed: false);
-            if (_rootCanvasGo != null && _rootCanvasGo.activeSelf != enabled)
-                _rootCanvasGo.SetActive(enabled);
+            SyncCanvasActive();
+        }
+
+        public void SetPausedHidden(bool hidden)
+        {
+            _pausedHidden = hidden;
+            SyncCanvasActive();
+        }
+
+        private void SyncCanvasActive()
+        {
+            bool vis = _overlayEnabled && !_pausedHidden;
+            if (_rootCanvasGo != null && _rootCanvasGo.activeSelf != vis)
+                _rootCanvasGo.SetActive(vis);
         }
 
         private static Text CreateText(Transform parent, string name, Font font, int size, TextAnchor anchor, Color color)
@@ -395,16 +360,11 @@ namespace GTA.Mobile
             int internalH = Mathf.RoundToInt(screenH * scale);
 
             _sb.Clear();
-            _sb.Append("FPS: ").Append(_displayFps.ToString("F1"))
-               .Append("  (").Append(_displayMs.ToString("F1")).Append(" ms)")
-               .Append("   TIER: ").Append(tierName).Append(" (").Append(cap).Append(" cap)\n")
-               .Append("RES: ").Append(internalW).Append('x').Append(internalH)
-               .Append(" (").Append(scale.ToString("F2")).Append("x of ")
-               .Append(screenW).Append('x').Append(screenH).Append(')');
+            _sb.Append("FPS: ").Append(Mathf.RoundToInt(_displayFps))
+               .Append("  |  RES: ").Append(internalW).Append('x').Append(internalH)
+               .Append("  |  OP-07: BLIND SPOT");
 
             if (_statsText != null) _statsText.text = _sb.ToString();
-            if (_tierBtnText != null) _tierBtnText.text = $"TIER: {tierName}";
-            if (_benchBtnText != null && !_isBenchmarking) _benchBtnText.text = "BENCH 12s";
         }
     }
 }

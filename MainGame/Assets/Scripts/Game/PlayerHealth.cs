@@ -19,7 +19,8 @@ namespace TacticalFPS
         private bool _isDead;
         private Image _damageFlash;
         private Text _hpText;
-        private readonly Image[] _segments = new Image[SegmentCount];
+        private Image _hpFillBar;
+        private Canvas _hpCanvas;
         private float _flashAlpha;
         private float _lastDamageTime = -100f;
         private int _lastDisplayedHealth = -1;
@@ -87,21 +88,23 @@ namespace TacticalFPS
             }
         }
 
+        public void SetHudVisible(bool visible)
+        {
+            if (_hpCanvas != null) _hpCanvas.enabled = visible;
+        }
+
         private void RefreshLabel()
         {
             float norm = Mathf.Clamp01(_health / Mathf.Max(1f, maxHealth));
             if (_hpText != null)
-                _hpText.text = $"HP {Mathf.CeilToInt(_health):000}";
+                _hpText.text = $"HP {Mathf.CeilToInt(_health)}";
 
-            Color activeCol = norm > 0.55f
-                ? new Color(0.28f, 0.90f, 0.52f, 0.95f)
-                : (norm >= 0.30f ? new Color(0.96f, 0.72f, 0.22f, 0.95f) : new Color(0.96f, 0.24f, 0.22f, 0.98f));
-
-            for (int i = 0; i < SegmentCount; i++)
+            if (_hpFillBar != null)
             {
-                if (_segments[i] == null) continue;
-                float threshold = (i + 0.5f) / SegmentCount;
-                _segments[i].color = norm >= threshold ? activeCol : new Color(0.35f, 0.42f, 0.48f, 0.25f);
+                _hpFillBar.fillAmount = norm;
+                _hpFillBar.color = norm >= 0.30f
+                    ? new Color(0.941f, 0.957f, 0.973f, 0.98f)  // #F0F4F8 crisp white
+                    : new Color(0.902f, 0.224f, 0.275f, 0.98f); // #E63946 alert red <30%
             }
         }
 
@@ -113,13 +116,14 @@ namespace TacticalFPS
             var canvasGo = new GameObject("Canvas_PlayerHealth", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.GetComponent<Canvas>();
+            _hpCanvas = canvas;
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 105;
 
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1.0f;
 
             var flashGo = new GameObject("DamageFlash", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             flashGo.transform.SetParent(canvasGo.transform, false);
@@ -132,92 +136,85 @@ namespace TacticalFPS
             _damageFlash.color = new Color(0.75f, 0.05f, 0.05f, 0f);
             _damageFlash.raycastTarget = false;
 
-            // Sleek frosted pill card at bottom-left
+            // Sharp 2px dark translucent box at bottom-left (Image 4: heart-pulse + HP 100 + solid white bar)
             var hpCard = new GameObject("HealthCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             hpCard.transform.SetParent(canvasGo.transform, false);
             var hRt = hpCard.GetComponent<RectTransform>();
             hRt.anchorMin = Vector2.zero;
             hRt.anchorMax = Vector2.zero;
             hRt.pivot = Vector2.zero;
-            hRt.anchoredPosition = new Vector2(36f, 24f);
-            hRt.sizeDelta = new Vector2(315f, 44f);
+            hRt.anchoredPosition = new Vector2(67f, 38f);
+            hRt.sizeDelta = new Vector2(360f, 44f);
             var cardImg = hpCard.GetComponent<Image>();
-            cardImg.sprite = ProceduralUISprites.RoundedPill;
+            cardImg.sprite = ProceduralUISprites.RoundedPanel;
             cardImg.type = Image.Type.Sliced;
-            cardImg.color = new Color(0.05f, 0.08f, 0.12f, 0.36f);
+            cardImg.color = new Color(0.043f, 0.059f, 0.078f, 0.78f);
             cardImg.raycastTarget = false;
 
-            // Hairline emerald-tinted glass border
             var rimGo = new GameObject("Rim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             rimGo.transform.SetParent(hpCard.transform, false);
             var rRt = rimGo.GetComponent<RectTransform>();
             rRt.anchorMin = Vector2.zero; rRt.anchorMax = Vector2.one;
             rRt.offsetMin = Vector2.zero; rRt.offsetMax = Vector2.zero;
             var rImg = rimGo.GetComponent<Image>();
-            rImg.sprite = ProceduralUISprites.RoundedPillBorder;
+            rImg.sprite = ProceduralUISprites.RoundedPanelBorder;
             rImg.type = Image.Type.Sliced;
-            rImg.color = new Color(0.45f, 0.90f, 0.65f, 0.32f);
+            rImg.color = new Color(1f, 1f, 1f, 0.14f);
             rImg.raycastTarget = false;
 
-            // Shield glyph
-            var iconGo = new GameObject("ShieldIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            var iconGo = new GameObject("HeartIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             iconGo.transform.SetParent(hpCard.transform, false);
             var iRt = iconGo.GetComponent<RectTransform>();
             iRt.anchorMin = new Vector2(0f, 0.5f);
             iRt.anchorMax = new Vector2(0f, 0.5f);
-            iRt.anchoredPosition = new Vector2(24f, 0f);
-            iRt.sizeDelta = new Vector2(22f, 22f);
+            iRt.anchoredPosition = new Vector2(22f, 0f);
+            iRt.sizeDelta = new Vector2(18f, 18f);
             var iImg = iconGo.GetComponent<Image>();
-            iImg.sprite = ProceduralUISprites.IconShieldPlus;
-            iImg.color = new Color(0.40f, 0.92f, 0.58f, 0.95f);
+            iImg.sprite = ProceduralUISprites.IconHeartPulse;
+            iImg.color = new Color(0.941f, 0.957f, 0.973f, 0.92f);
             iImg.raycastTarget = false;
 
-            // HP Text
             var hpGo = new GameObject("HealthLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text), typeof(Shadow));
             hpGo.transform.SetParent(hpCard.transform, false);
             var tRt = hpGo.GetComponent<RectTransform>();
             tRt.anchorMin = new Vector2(0f, 0f);
             tRt.anchorMax = new Vector2(0f, 1f);
             tRt.pivot = new Vector2(0f, 0.5f);
-            tRt.anchoredPosition = new Vector2(42f, 0f);
-            tRt.sizeDelta = new Vector2(96f, 0f);
+            tRt.anchoredPosition = new Vector2(40f, 0f);
+            tRt.sizeDelta = new Vector2(86f, 0f);
             _hpText = hpGo.GetComponent<Text>();
             _hpText.font = font;
-            _hpText.fontSize = 19;
+            _hpText.fontSize = 18;
             _hpText.fontStyle = FontStyle.Bold;
             _hpText.alignment = TextAnchor.MiddleLeft;
-            _hpText.color = new Color(0.92f, 0.97f, 0.94f, 0.98f);
+            _hpText.color = new Color(0.941f, 0.957f, 0.973f, 0.98f);
             _hpText.raycastTarget = false;
             var sh = hpGo.GetComponent<Shadow>();
-            sh.effectColor = new Color(0f, 0f, 0f, 0.55f);
-            sh.effectDistance = new Vector2(1f, -1f);
+            sh.effectColor = new Color(0f, 0f, 0f, 0.75f);
+            sh.effectDistance = new Vector2(0f, -1f);
 
-            // 10-segment rounded pip bar
-            var segRoot = new GameObject("Segments", typeof(RectTransform));
-            segRoot.transform.SetParent(hpCard.transform, false);
-            var srRt = segRoot.GetComponent<RectTransform>();
-            srRt.anchorMin = new Vector2(0f, 0.5f);
-            srRt.anchorMax = new Vector2(1f, 0.5f);
-            srRt.offsetMin = new Vector2(140f, -9f);
-            srRt.offsetMax = new Vector2(-16f, 9f);
+            var barBg = new GameObject("HPBarBG", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            barBg.transform.SetParent(hpCard.transform, false);
+            var bRt = barBg.GetComponent<RectTransform>();
+            bRt.anchorMin = new Vector2(0f, 0.5f);
+            bRt.anchorMax = new Vector2(1f, 0.5f);
+            bRt.offsetMin = new Vector2(130f, -5f);
+            bRt.offsetMax = new Vector2(-14f, 5f);
+            var bgImg = barBg.GetComponent<Image>();
+            bgImg.color = new Color(1f, 1f, 1f, 0.16f);
+            bgImg.raycastTarget = false;
 
-            for (int i = 0; i < SegmentCount; i++)
-            {
-                var pip = new GameObject($"Pip_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                pip.transform.SetParent(segRoot.transform, false);
-                var pRt = pip.GetComponent<RectTransform>();
-                float minX = (float)i / SegmentCount;
-                float maxX = (float)(i + 1) / SegmentCount;
-                pRt.anchorMin = new Vector2(minX, 0f);
-                pRt.anchorMax = new Vector2(maxX, 1f);
-                pRt.offsetMin = new Vector2(1.5f, 0f);
-                pRt.offsetMax = new Vector2(-1.5f, 0f);
-                var pImg = pip.GetComponent<Image>();
-                pImg.sprite = ProceduralUISprites.RoundedPanel;
-                pImg.type = Image.Type.Sliced;
-                pImg.raycastTarget = false;
-                _segments[i] = pImg;
-            }
+            var fillGo = new GameObject("HPBarFill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            fillGo.transform.SetParent(barBg.transform, false);
+            var flRt = fillGo.GetComponent<RectTransform>();
+            flRt.anchorMin = Vector2.zero; flRt.anchorMax = Vector2.one;
+            flRt.offsetMin = Vector2.zero; flRt.offsetMax = Vector2.zero;
+            _hpFillBar = fillGo.GetComponent<Image>();
+            _hpFillBar.sprite = ProceduralUISprites.RoundedPanel;
+            _hpFillBar.type = Image.Type.Filled;
+            _hpFillBar.fillMethod = Image.FillMethod.Horizontal;
+            _hpFillBar.color = new Color(0.941f, 0.957f, 0.973f, 0.98f);
+            _hpFillBar.raycastTarget = false;
         }
     }
 }
